@@ -1,0 +1,95 @@
+{
+  "phase": "phase2",
+  "source_pdf": {
+    "path": "G:\\实习工作\\lng_fastapi\\处理文件\\国家管网集团站场设备设施泄漏管理细则.pdf",
+    "sha256": "4fdceda99907d3685a8e6a2d90cfd3cb719b2da308197b7c5356b7faf6ddd84a",
+    "doc_id": "doc-4fdceda99907d368",
+    "doc_name": "国家管网集团站场设备设施泄漏管理细则",
+    "level": "集团级",
+    "valid": "现行",
+    "pages": 16
+  },
+  "split_rules": {
+    "article": "管理细则按条款切分",
+    "subclause": "（一）等子条款独立成叶子，并保留条款标题上下文",
+    "nested_number": "子条款下的 1.、2. 等编号继续独立成叶子",
+    "attachment1_matrix": "附件1按区域级别和密封点位置级别的矩阵单元切分",
+    "attachment2_method": "附件2按泄漏检测方法切分"
+  },
+  "counts": {
+    "article_count": 34,
+    "body_leaf_count": 88,
+    "attachment1_leaf_count": 12,
+    "attachment2_leaf_count": 5,
+    "total_leaf_count": 105
+  },
+  "counts_by_leaf_type": {
+    "clause": 61,
+    "definition": 6,
+    "responsibility": 12,
+    "limit": 21,
+    "step": 5
+  },
+  "counts_by_split_rule": {
+    "article": 23,
+    "subclause": 62,
+    "nested_number": 3,
+    "attachment1_matrix": 12,
+    "attachment2_method": 5
+  },
+  "counts_by_title_name": {
+    "第一章 总则": 8,
+    "第二章 机构与职责": 9,
+    "第三章 管理内容第一节 密封点管理": 11,
+    "第三章 管理内容第二节 泄漏风险分级": 8,
+    "第三章 管理内容第三节 泄漏识别、检查、检测与排查": 23,
+    "第三章 管理内容第四节 泄漏处置": 5,
+    "第三章 管理内容第五节 泄漏与腐蚀防控": 19,
+    "第四章 责任与监督": 2,
+    "第五章 附则": 3,
+    "第六章 附件附件1 泄漏风险等级表": 12,
+    "第六章 附件附件2 泄漏检测常用方法": 5
+  },
+  "leaf_schema": {
+    "field_count": 23,
+    "fields": [
+      "leaf_id",
+      "doc_id",
+      "doc_name",
+      "title_name",
+      "locator",
+      "leaf_type",
+      "question_types",
+      "text",
+      "keywords",
+      "obligation",
+      "limit_name",
+      "limit_value",
+      "limit_unit",
+      "limit_condition",
+      "work_type",
+      "post",
+      "equipment_type",
+      "area",
+      "hazard",
+      "safety_topic",
+      "level",
+      "valid",
+      "ontology_refs"
+    ]
+  },
+  "review_notes": [
+    "safety_topic 字段因仓库未提供安全主题字典而保持空数组",
+    "ontology_refs 字段因未提供本体对象 ID 映射而保持空数组",
+    "条款标题作为同一条款子叶子的上下文保留在 text 和 keywords 中",
+    "title_name 写入正式叶子：有节时拼接为章标题加节标题，例如“第三章 管理内容第一节 密封点管理”；没有节时只写章标题",
+    "文档第34条说明暂行细则同时废止，本次文档按现行版本处理"
+  ],
+  "outputs": {
+    "leaves_jsonl": "G:\\实习工作\\lng_fastapi\\artifacts\\phase2\\leaves.jsonl",
+    "review_jsonl": "G:\\实习工作\\lng_fastapi\\artifacts\\phase2\\leaf_review.jsonl",
+    "manifest_json": "G:\\实习工作\\lng_fastapi\\artifacts\\phase2\\leaf_manifest.json",
+    "validation_report": "G:\\实习工作\\lng_fastapi\\artifacts\\phase2\\validation_report.json",
+    "review_workbook": "G:\\实习工作\\lng_fastapi\\artifacts\\phase2\\leaf_review.xlsx"
+  }
+}

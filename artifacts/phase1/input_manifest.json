@@ -1,0 +1,145 @@
+{
+  "generated_at": "2026-11-24T03:48:13.662646+00:00",
+  "phase": "phase1",
+  "settings": {
+    "app_env": "local",
+    "llm_base_url": "https://maas.qianwenaiapi.com/compatible-mode/v1",
+    "llm_model": "deepseek-v4.1-flash-1017",
+    "llm_api_key_configured": true,
+    "bge_model_path": "C:\\Users\\10650\\.cache\\huggingface\\hub\\models--BAAI--bge-m3",
+    "bge_model_exists": true,
+    "kingbase_url": "jdbc:kingbase8://127.0.0.1:54321/lng_kb",
+    "milvus_uri": "http://127.0.0.1:19530"
+  },
+  "files": {
+    "security_agent_design": {
+      "path": "00输入\\安全经验知识库智能体设计.md",
+      "bytes": 34252,
+      "sha256": "8ad1d332a062d8e975e06b5c659df73f2d164ffc581303cbd022a36cd6a8b03b"
+    },
+    "langgraph_design": {
+      "path": "00输入\\LangGraph主图设计.md",
+      "bytes": 62361,
+      "sha256": "9f097dd338cd8985dc69c19348519684879902d5b1166dddc7562fdf318a2ad1"
+    },
+    "platform_architecture": {
+      "path": "00输入\\智能LNG接收站智能化平台技术架构_V1.4.pptx",
+      "bytes": 269842,
+      "sha256": "9c1b2104a03c1f1d948f92cb893815097ff6f66fa05cbb07527dfa142386196e"
+    },
+    "question_examples": {
+      "path": "00输入\\LNG接收站问答问题类型示例.xlsx",
+      "bytes": 12169,
+      "sha256": "10e4f91a19209634ae501209b7c5ee962fb9320df99cce56fca781275ccdcd54",
+      "workbook": {
+        "sheets": [
+          {
+            "name": "问题类型",
+            "rows": 20,
+            "columns": 4
+          },
+          {
+            "name": "问法",
+            "rows": 10,
+            "columns": 3
+          }
+        ]
+      }
+    },
+    "knowledge_template": {
+      "path": "00输入\\LNG接收站知识库资料整理模板.xlsx",
+      "bytes": 425610,
+      "sha256": "ed6c4e996c970916b85b417d6b5136a45bebb4e87a0b54cdb994c13aad753a51",
+      "workbook": {
+        "sheets": [
+          {
+            "name": "填写说明",
+            "rows": 27,
+            "columns": 2
+          },
+          {
+            "name": "汇总",
+            "rows": 16,
+            "columns": 16
+          },
+          {
+            "name": "法律法规类",
+            "rows": 304,
+            "columns": 23
+          },
+          {
+            "name": "标准规范类",
+            "rows": 304,
+            "columns": 23
+          },
+          {
+            "name": "管理制度类",
+            "rows": 1038,
+            "columns": 23
+          },
+          {
+            "name": "操作规程类",
+            "rows": 304,
+            "columns": 23
+          },
+          {
+            "name": "应急预案类",
+            "rows": 304,
+            "columns": 23
+          },
+          {
+            "name": "图册类",
+            "rows": 304,
+            "columns": 23
+          },
+          {
+            "name": "设备与技术资料类",
+            "rows": 304,
+            "columns": 29
+          },
+          {
+            "name": "风险分析类",
+            "rows": 304,
+            "columns": 23
+          },
+          {
+            "name": "事故案例类",
+            "rows": 304,
+            "columns": 23
+          },
+          {
+            "name": "培训资料类",
+            "rows": 304,
+            "columns": 23
+          },
+          {
+            "name": "其他类",
+            "rows": 304,
+            "columns": 23
+          },
+          {
+            "name": "字典",
+            "rows": 10,
+            "columns": 16
+          }
+        ]
+      }
+    },
+    "weagent_plugin_design": {
+      "path": "00输入\\WeAgent自定义插件编写说明.md",
+      "bytes": 10263,
+      "sha256": "00831af990cfa1673ae42a07ef8ee67ec272c1797028ae052cba1ab05678a4c3"
+    },
+    "source_pdf": {
+      "path": "处理文件\\国家管网集团站场设备设施泄漏管理细则.pdf",
+      "bytes": 288490,
+      "sha256": "4fdceda99907d3685a8e6a2d90cfd3cb719b2da308197b7c5356b7faf6ddd84a",
+      "pdf": {
+        "pages": 16,
+        "text_characters": 7315,
+        "article_markers": 34,
+        "has_text_layer": true
+      }
+    }
+  }
+}

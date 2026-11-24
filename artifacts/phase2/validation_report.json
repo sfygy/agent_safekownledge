@@ -1,0 +1,18 @@
+{
+  "jsonl": "G:\\实习工作\\lng_fastapi\\artifacts\\phase2\\leaves.jsonl",
+  "line_count": 105,
+  "unique_leaf_id_count": 105,
+  "unique_locator_count": 105,
+  "counts_by_leaf_type": {
+    "clause": 61,
+    "definition": 6,
+    "responsibility": 12,
+    "limit": 21,
+    "step": 5
+  },
+  "counts_by_valid": {
+    "现行": 105
+  },
+  "status": "valid",
+  "report": "G:\\实习工作\\lng_fastapi\\artifacts\\phase2\\validation_report.json"
+}
