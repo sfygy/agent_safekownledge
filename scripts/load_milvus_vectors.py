@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -61,6 +62,26 @@ def _ensure_collection(client: MilvusClient) -> None:
 
 
 def _kingbase_text(leaf_id: str) -> str:
+    password = os.getenv("KINGBASE_PASSWORD", "").strip()
+    if password:
+        import psycopg
+
+        with psycopg.connect(
+            host=os.getenv("KINGBASE_HOST", "127.0.0.1"),
+            port=int(os.getenv("KINGBASE_PORT", "54321")),
+            user=os.getenv("KINGBASE_USER", "system"),
+            password=password,
+            dbname=os.getenv("KINGBASE_DB", "lng_kb"),
+            connect_timeout=10,
+        ) as connection:
+            row = connection.execute(
+                "SELECT text FROM kb.kb_leaf WHERE leaf_id = %s",
+                (leaf_id,),
+            ).fetchone()
+        if row is None or row[0] is None:
+            raise SystemExit(f"kingbase leaf text missing: {leaf_id}")
+        return str(row[0])
+
     sql = f"SELECT text FROM kb.kb_leaf WHERE leaf_id = '{leaf_id}';"
     completed = subprocess.run(
         [

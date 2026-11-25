@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.agent_invoke import AgentInvokeRequest, invoke_agent
@@ -172,3 +175,16 @@ def kb_ingest(request: IngestRequest | None = None) -> dict[str, object]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception:
         return JSONResponse(status_code=503, content={"status": "failed", "error": "ingest_failed"})
+
+
+class BrainPages(StaticFiles):
+    """Serve the brain simulator at /brain without requiring index.html."""
+
+    async def get_response(self, path: str, scope):
+        if path in {"", "."}:
+            path = "brain.html"
+        return await super().get_response(path, scope)
+
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+app.mount("/brain", BrainPages(directory=str(WEB_DIR), html=True), name="brain")

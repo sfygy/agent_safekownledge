@@ -360,6 +360,7 @@ def _citation(hit: dict[str, Any]) -> dict[str, str]:
     return {
         "leaf_id": hit["leaf_id"],
         "doc_name": hit["doc_name"],
+        "title_name": str(hit.get("title_name") or ""),
         "locator": hit["locator"],
         "quote": hit["text"],
         "level": hit["level"],

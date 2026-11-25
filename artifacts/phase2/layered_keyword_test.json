@@ -1,0 +1,5862 @@
+{
+  "design": {
+    "layer1": "structured SQL filter: clause, value and unit, level, valid",
+    "layer2": "Chinese tokens in the inverted index: title, keywords, locator, limit name, text",
+    "layer3": "BM25 first, ts_rank_cd as the alternate ranker, top 5",
+    "hydrate": "read kb.kb_leaf by leaf_id after ranking"
+  },
+  "route_unchanged": "POST /v1/knowledge/query and invoke still use search_keywords plus vector search.",
+  "top_k": 5,
+  "index": {
+    "leaves": 105,
+    "postings": 8519
+  },
+  "finished_at": "2026-11-25T02:46:39.639411+00:00",
+  "summary": {
+    "bm25": {
+      "answered": 55,
+      "citation_hit": 36,
+      "missed": [
+        "LEAK-003",
+        "LEAK-025",
+        "LEAK-026",
+        "LEAK-030",
+        "LEAK-032",
+        "LEAK-033",
+        "LEAK-034",
+        "LEAK-035",
+        "LEAK-036",
+        "LEAK-038",
+        "LEAK-039",
+        "LEAK-040",
+        "LEAK-041",
+        "LEAK-042",
+        "LEAK-051",
+        "LEAK-053",
+        "LEAK-054",
+        "LEAK-059",
+        "LEAK-069"
+      ],
+      "recalled_but_outside_top5": [
+        "LEAK-003",
+        "LEAK-025",
+        "LEAK-026",
+        "LEAK-030",
+        "LEAK-032",
+        "LEAK-033",
+        "LEAK-034",
+        "LEAK-035",
+        "LEAK-036",
+        "LEAK-038",
+        "LEAK-039",
+        "LEAK-040",
+        "LEAK-041",
+        "LEAK-042",
+        "LEAK-053",
+        "LEAK-059",
+        "LEAK-069"
+      ],
+      "by_type": {
+        "条款规定类": {
+          "n": 7,
+          "hit": 5
+        },
+        "数值参数类": {
+          "n": 10,
+          "hit": 8
+        },
+        "流程步骤类": {
+          "n": 6,
+          "hit": 6
+        },
+        "职责归属类": {
+          "n": 5,
+          "hit": 5
+        },
+        "是否判定类": {
+          "n": 8,
+          "hit": 5
+        },
+        "概念原理类": {
+          "n": 6,
+          "hit": 2
+        },
+        "比较差异类": {
+          "n": 5,
+          "hit": 1
+        },
+        "查找定位类": {
+          "n": 4,
+          "hit": 0
+        },
+        "物料设备属性类": {
+          "n": 4,
+          "hit": 4
+        }
+      },
+      "by_phrasing": {
+        "直问": {
+          "n": 47,
+          "hit": 32
+        },
+        "口语或别称": {
+          "n": 1,
+          "hit": 0
+        },
+        "错误前提": {
+          "n": 3,
+          "hit": 1
+        },
+        "复合提问": {
+          "n": 2,
+          "hit": 2
+        },
+        "多轮追问": {
+          "n": 2,
+          "hit": 1
+        }
+      },
+      "non_answer_cases": 11,
+      "non_answer_still_returned": 9
+    },
+    "ts_rank_cd": {
+      "answered": 55,
+      "citation_hit": 28,
+      "missed": [
+        "LEAK-003",
+        "LEAK-004",
+        "LEAK-012",
+        "LEAK-013",
+        "LEAK-025",
+        "LEAK-026",
+        "LEAK-027",
+        "LEAK-029",
+        "LEAK-030",
+        "LEAK-031",
+        "LEAK-032",
+        "LEAK-033",
+        "LEAK-034",
+        "LEAK-035",
+        "LEAK-036",
+        "LEAK-037",
+        "LEAK-038",
+        "LEAK-039",
+        "LEAK-040",
+        "LEAK-041",
+        "LEAK-042",
+        "LEAK-051",
+        "LEAK-053",
+        "LEAK-054",
+        "LEAK-058",
+        "LEAK-059",
+        "LEAK-069"
+      ],
+      "recalled_but_outside_top5": [
+        "LEAK-003",
+        "LEAK-004",
+        "LEAK-012",
+        "LEAK-013",
+        "LEAK-025",
+        "LEAK-026",
+        "LEAK-027",
+        "LEAK-029",
+        "LEAK-030",
+        "LEAK-031",
+        "LEAK-032",
+        "LEAK-033",
+        "LEAK-034",
+        "LEAK-035",
+        "LEAK-036",
+        "LEAK-037",
+        "LEAK-038",
+        "LEAK-039",
+        "LEAK-040",
+        "LEAK-041",
+        "LEAK-042",
+        "LEAK-053",
+        "LEAK-058",
+        "LEAK-059",
+        "LEAK-069"
+      ],
+      "by_type": {
+        "条款规定类": {
+          "n": 7,
+          "hit": 4
+        },
+        "数值参数类": {
+          "n": 10,
+          "hit": 8
+        },
+        "流程步骤类": {
+          "n": 6,
+          "hit": 3
+        },
+        "职责归属类": {
+          "n": 5,
+          "hit": 5
+        },
+        "是否判定类": {
+          "n": 8,
+          "hit": 4
+        },
+        "概念原理类": {
+          "n": 6,
+          "hit": 0
+        },
+        "比较差异类": {
+          "n": 5,
+          "hit": 0
+        },
+        "查找定位类": {
+          "n": 4,
+          "hit": 0
+        },
+        "物料设备属性类": {
+          "n": 4,
+          "hit": 4
+        }
+      },
+      "by_phrasing": {
+        "直问": {
+          "n": 47,
+          "hit": 25
+        },
+        "口语或别称": {
+          "n": 1,
+          "hit": 0
+        },
+        "错误前提": {
+          "n": 3,
+          "hit": 1
+        },
+        "复合提问": {
+          "n": 2,
+          "hit": 1
+        },
+        "多轮追问": {
+          "n": 2,
+          "hit": 1
+        }
+      },
+      "non_answer_cases": 11,
+      "non_answer_still_returned": 9
+    }
+  },
+  "cases": [
+    {
+      "case_id": "LEAK-001",
+      "question_type": "条款规定类",
+      "phrasing": "直问",
+      "priority": "P0",
+      "expected_status": "answered",
+      "question": "泄漏风险等级分为几级？分别叫什么？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第十五条",
+            "附件1/区域2区/位置一级",
+            "附件1/区域1区/位置二级",
+            "附件1/区域1区/位置一级",
+            "附件1/区域3区/位置一级"
+          ],
+          "candidate_count": 96,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "泄漏风险等级分为几级？分别叫什么？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 96,
+              "top": [
+                "第十五条",
+                "附件1/区域2区/位置一级",
+                "附件1/区域1区/位置二级",
+                "附件1/区域1区/位置一级",
+                "附件1/区域3区/位置一级"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十五条",
+            "附件1/区域1区/位置四级",
+            "附件1/区域3区/位置二级",
+            "附件1/区域1区/位置一级",
+            "附件1/区域3区/位置四级"
+          ],
+          "candidate_count": 96,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "泄漏风险等级分为几级？分别叫什么？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 96,
+              "top": [
+                "第十五条",
+                "附件1/区域1区/位置四级",
+                "附件1/区域3区/位置二级",
+                "附件1/区域1区/位置一级",
+                "附件1/区域3区/位置四级"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-002",
+      "question_type": "条款规定类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "密封点台账的信息发生变化后应当怎么处理？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第十一条",
+            "第八条",
+            "第七条",
+            "第六条（二）",
+            "第二十八条（五）"
+          ],
+          "candidate_count": 61,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "密封点台账的信息发生变化后应当怎么处理？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 61,
+              "top": [
+                "第十一条",
+                "第八条",
+                "第七条",
+                "第六条（二）",
+                "第二十八条（五）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第八条",
+            "第七条",
+            "第六条（二）",
+            "第九条（四）"
+          ],
+          "candidate_count": 61,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "密封点台账的信息发生变化后应当怎么处理？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 61,
+              "top": [
+                "第十一条",
+                "第八条",
+                "第七条",
+                "第六条（二）",
+                "第九条（四）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-003",
+      "question_type": "条款规定类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "本细则对密封点的泄漏状态有什么要求？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第三十三条",
+            "第二条",
+            "第三十四条",
+            "第三十二条",
+            "第二十条"
+          ],
+          "candidate_count": 105,
+          "citation_hit": false,
+          "missing": [
+            "第十二条"
+          ],
+          "recalled_outside_top": [
+            "第十二条"
+          ],
+          "turns": [
+            {
+              "question": "本细则对密封点的泄漏状态有什么要求？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 105,
+              "top": [
+                "第三十三条",
+                "第二条",
+                "第三十四条",
+                "第三十二条",
+                "第二十条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第八条",
+            "第十四条（二）",
+            "第十四条（一）",
+            "第十四条（四）"
+          ],
+          "candidate_count": 105,
+          "citation_hit": false,
+          "missing": [
+            "第十二条"
+          ],
+          "recalled_outside_top": [
+            "第十二条"
+          ],
+          "turns": [
+            {
+              "question": "本细则对密封点的泄漏状态有什么要求？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 105,
+              "top": [
+                "第十一条",
+                "第八条",
+                "第十四条（二）",
+                "第十四条（一）",
+                "第十四条（四）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-004",
+      "question_type": "条款规定类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "哪些介质属于泄漏监控介质？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第十条",
+            "第十七条（二）",
+            "第十七条（五）",
+            "第二十四条",
+            "第三条（四）"
+          ],
+          "candidate_count": 95,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "哪些介质属于泄漏监控介质？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 95,
+              "top": [
+                "第十条",
+                "第十七条（二）",
+                "第十七条（五）",
+                "第二十四条",
+                "第三条（四）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十一条（十）",
+            "第二十一条（一）",
+            "第十七条（二）",
+            "第二十一条（三）",
+            "第二十一条（十二）"
+          ],
+          "candidate_count": 95,
+          "citation_hit": false,
+          "missing": [
+            "第十条"
+          ],
+          "recalled_outside_top": [
+            "第十条"
+          ],
+          "turns": [
+            {
+              "question": "哪些介质属于泄漏监控介质？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 95,
+              "top": [
+                "第二十一条（十）",
+                "第二十一条（一）",
+                "第十七条（二）",
+                "第二十一条（三）",
+                "第二十一条（十二）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-005",
+      "question_type": "条款规定类",
+      "phrasing": "直问",
+      "priority": "P0",
+      "expected_status": "answered",
+      "question": "本细则施行后，原来的《国家管网集团站场设备设施泄漏管理暂行细则》还有效吗？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第三十四条",
+            "第一条",
+            "第三十一条",
+            "第六条（一）",
+            "第四条"
+          ],
+          "candidate_count": 104,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "本细则施行后，原来的《国家管网集团站场设备设施泄漏管理暂行细则》还有效吗？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 104,
+              "top": [
+                "第三十四条",
+                "第一条",
+                "第三十一条",
+                "第六条（一）",
+                "第四条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第七条",
+            "第一条",
+            "第四条",
+            "第三十四条",
+            "第六条（一）"
+          ],
+          "candidate_count": 104,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "本细则施行后，原来的《国家管网集团站场设备设施泄漏管理暂行细则》还有效吗？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 104,
+              "top": [
+                "第七条",
+                "第一条",
+                "第四条",
+                "第三十四条",
+                "第六条（一）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-006",
+      "question_type": "数值参数类",
+      "phrasing": "直问",
+      "priority": "P0",
+      "expected_status": "answered",
+      "question": "特殊工况下加密巡检要持续到什么时候？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第十九条（二）",
+            "第十九条（一）",
+            "第二十四条",
+            "第二十七条（四）3.",
+            "第十七条（一）"
+          ],
+          "candidate_count": 11,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "特殊工况下加密巡检要持续到什么时候？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 11,
+              "top": [
+                "第十九条（二）",
+                "第十九条（一）",
+                "第二十四条",
+                "第二十七条（四）3.",
+                "第十七条（一）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十九条（一）",
+            "第十九条（二）",
+            "第十六条",
+            "第十七条（二）",
+            "第二十四条"
+          ],
+          "candidate_count": 11,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "特殊工况下加密巡检要持续到什么时候？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 11,
+              "top": [
+                "第十九条（一）",
+                "第十九条（二）",
+                "第十六条",
+                "第十七条（二）",
+                "第二十四条"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-007",
+      "question_type": "数值参数类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "一套工艺阀门本体划分为几个密封点？分别是哪些？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第九条（四）",
+            "第九条（五）",
+            "第九条（六）",
+            "第十四条（二）",
+            "第十四条（一）"
+          ],
+          "candidate_count": 64,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "一套工艺阀门本体划分为几个密封点？分别是哪些？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 64,
+              "top": [
+                "第九条（四）",
+                "第九条（五）",
+                "第九条（六）",
+                "第十四条（二）",
+                "第十四条（一）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第九条（四）",
+            "第八条",
+            "第九条（六）",
+            "第十四条（二）"
+          ],
+          "candidate_count": 64,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "一套工艺阀门本体划分为几个密封点？分别是哪些？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 64,
+              "top": [
+                "第十一条",
+                "第九条（四）",
+                "第八条",
+                "第九条（六）",
+                "第十四条（二）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-008",
+      "question_type": "数值参数类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "流量计本体划分为几个密封点？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第九条（五）",
+            "第九条（四）",
+            "第九条（六）",
+            "第九条（三）",
+            "第十三条（三）"
+          ],
+          "candidate_count": 51,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "流量计本体划分为几个密封点？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 51,
+              "top": [
+                "第九条（五）",
+                "第九条（四）",
+                "第九条（六）",
+                "第九条（三）",
+                "第十三条（三）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第九条（五）",
+            "第八条",
+            "第九条（四）",
+            "第九条（六）"
+          ],
+          "candidate_count": 51,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "流量计本体划分为几个密封点？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 51,
+              "top": [
+                "第十一条",
+                "第九条（五）",
+                "第八条",
+                "第九条（四）",
+                "第九条（六）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-009",
+      "question_type": "数值参数类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "密封点位置级别划分为几级？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第十四条（三）",
+            "第十四条（四）",
+            "第十四条（一）",
+            "第十四条（二）",
+            "附件1/区域1区/位置一级"
+          ],
+          "candidate_count": 50,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "密封点位置级别划分为几级？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 50,
+              "top": [
+                "第十四条（三）",
+                "第十四条（四）",
+                "第十四条（一）",
+                "第十四条（二）",
+                "附件1/区域1区/位置一级"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第十四条（四）",
+            "第十四条（二）",
+            "第十四条（一）",
+            "第十四条（三）"
+          ],
+          "candidate_count": 50,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "密封点位置级别划分为几级？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 50,
+              "top": [
+                "第十一条",
+                "第十四条（四）",
+                "第十四条（二）",
+                "第十四条（一）",
+                "第十四条（三）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-010",
+      "question_type": "数值参数类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "密封点所在区域划分为几个区？1 区指什么？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第十三条（三）",
+            "第十三条（一）",
+            "第十三条（二）",
+            "第十五条",
+            "第九条（五）"
+          ],
+          "candidate_count": 54,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "密封点所在区域划分为几个区？1 区指什么？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 54,
+              "top": [
+                "第十三条（三）",
+                "第十三条（一）",
+                "第十三条（二）",
+                "第十五条",
+                "第九条（五）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第十三条（三）",
+            "第十三条（二）",
+            "第十三条（一）",
+            "第八条"
+          ],
+          "candidate_count": 54,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "密封点所在区域划分为几个区？1 区指什么？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 54,
+              "top": [
+                "第十一条",
+                "第十三条（三）",
+                "第十三条（二）",
+                "第十三条（一）",
+                "第八条"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-011",
+      "question_type": "数值参数类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "站场设备腐蚀调查多久开展一次？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十八条（六）",
+            "第二十九条（二）",
+            "第六条（四）",
+            "第七条",
+            "第二十七条（六）"
+          ],
+          "candidate_count": 64,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "站场设备腐蚀调查多久开展一次？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 64,
+              "top": [
+                "第二十八条（六）",
+                "第二十九条（二）",
+                "第六条（四）",
+                "第七条",
+                "第二十七条（六）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十九条（二）",
+            "第二十八条（六）",
+            "第二十九条（一）",
+            "第七条",
+            "第六条（一）"
+          ],
+          "candidate_count": 64,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "站场设备腐蚀调查多久开展一次？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 64,
+              "top": [
+                "第二十九条（二）",
+                "第二十八条（六）",
+                "第二十九条（一）",
+                "第七条",
+                "第六条（一）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-012",
+      "question_type": "流程步骤类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "发生突发性泄漏后应当立即采取哪些措施？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十三条",
+            "第二十一条（十二）",
+            "第二十一条（一）",
+            "第二十一条（二）",
+            "第二十一条（七）"
+          ],
+          "candidate_count": 93,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "发生突发性泄漏后应当立即采取哪些措施？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "第二十三条",
+                "第二十一条（十二）",
+                "第二十一条（一）",
+                "第二十一条（二）",
+                "第二十一条（七）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十一条（十）",
+            "第二十一条（一）",
+            "第二十一条（十二）",
+            "第二十一条（三）",
+            "第二十一条（二）"
+          ],
+          "candidate_count": 93,
+          "citation_hit": false,
+          "missing": [
+            "第二十三条"
+          ],
+          "recalled_outside_top": [
+            "第二十三条"
+          ],
+          "turns": [
+            {
+              "question": "发生突发性泄漏后应当立即采取哪些措施？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "第二十一条（十）",
+                "第二十一条（一）",
+                "第二十一条（十二）",
+                "第二十一条（三）",
+                "第二十一条（二）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-013",
+      "question_type": "流程步骤类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "对不能及时消除的泄漏应当怎么处理？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十四条",
+            "第二十五条",
+            "第二十三条",
+            "第十六条",
+            "第二十八条（三）"
+          ],
+          "candidate_count": 93,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "对不能及时消除的泄漏应当怎么处理？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "第二十四条",
+                "第二十五条",
+                "第二十三条",
+                "第十六条",
+                "第二十八条（三）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十一条（十）",
+            "第二十一条（一）",
+            "第二十一条（十二）",
+            "第二十一条（三）",
+            "第二十一条（二）"
+          ],
+          "candidate_count": 93,
+          "citation_hit": false,
+          "missing": [
+            "第二十四条"
+          ],
+          "recalled_outside_top": [
+            "第二十四条"
+          ],
+          "turns": [
+            {
+              "question": "对不能及时消除的泄漏应当怎么处理？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "第二十一条（十）",
+                "第二十一条（一）",
+                "第二十一条（十二）",
+                "第二十一条（三）",
+                "第二十一条（二）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-014",
+      "question_type": "流程步骤类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "泄漏专项排查应当和哪些工作结合？排查结果怎么管理？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十条",
+            "第二十一条（十二）",
+            "第十六条",
+            "第十七条（五）",
+            "第十七条（六）"
+          ],
+          "candidate_count": 101,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "泄漏专项排查应当和哪些工作结合？排查结果怎么管理？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 101,
+              "top": [
+                "第二十条",
+                "第二十一条（十二）",
+                "第十六条",
+                "第十七条（五）",
+                "第十七条（六）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十条",
+            "第二十一条（十）",
+            "第二十一条（一）",
+            "第二十一条（十二）",
+            "第二十一条（三）"
+          ],
+          "candidate_count": 101,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "泄漏专项排查应当和哪些工作结合？排查结果怎么管理？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 101,
+              "top": [
+                "第二十条",
+                "第二十一条（十）",
+                "第二十一条（一）",
+                "第二十一条（十二）",
+                "第二十一条（三）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-015",
+      "question_type": "流程步骤类",
+      "phrasing": "直问",
+      "priority": "P0",
+      "expected_status": "answered",
+      "question": "法兰、快开盲板打开后应做哪些处理？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十八条（七）",
+            "附件2/方法1",
+            "第二十一条（二）",
+            "第九条（二）",
+            "第二十七条（一）"
+          ],
+          "candidate_count": 16,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "法兰、快开盲板打开后应做哪些处理？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 16,
+              "top": [
+                "第二十八条（七）",
+                "附件2/方法1",
+                "第二十一条（二）",
+                "第九条（二）",
+                "第二十七条（一）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十八条（七）",
+            "附件2/方法1",
+            "第二十一条（二）",
+            "第九条（五）",
+            "第二十一条（六）"
+          ],
+          "candidate_count": 16,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "法兰、快开盲板打开后应做哪些处理？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 16,
+              "top": [
+                "第二十八条（七）",
+                "附件2/方法1",
+                "第二十一条（二）",
+                "第九条（五）",
+                "第二十一条（六）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-016",
+      "question_type": "流程步骤类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "哪些工况需要基层管理单元对密封点加密巡检？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第十九条（二）",
+            "第十九条（一）",
+            "第十七条（一）",
+            "第二十条",
+            "第七条"
+          ],
+          "candidate_count": 97,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "哪些工况需要基层管理单元对密封点加密巡检？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 97,
+              "top": [
+                "第十九条（二）",
+                "第十九条（一）",
+                "第十七条（一）",
+                "第二十条",
+                "第七条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十九条（一）",
+            "第十九条（二）",
+            "第十一条",
+            "第八条",
+            "第七条"
+          ],
+          "candidate_count": 97,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "哪些工况需要基层管理单元对密封点加密巡检？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 97,
+              "top": [
+                "第十九条（一）",
+                "第十九条（二）",
+                "第十一条",
+                "第八条",
+                "第七条"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-017",
+      "question_type": "职责归属类",
+      "phrasing": "直问",
+      "priority": "P0",
+      "expected_status": "answered",
+      "question": "集团公司站场设备设施泄漏管理的归口管理部门是哪个部门？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第四条",
+            "第五条",
+            "第七条",
+            "第六条（一）",
+            "第三十条"
+          ],
+          "candidate_count": 104,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "集团公司站场设备设施泄漏管理的归口管理部门是哪个部门？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 104,
+              "top": [
+                "第四条",
+                "第五条",
+                "第七条",
+                "第六条（一）",
+                "第三十条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第四条",
+            "第七条",
+            "第五条",
+            "第一条",
+            "第三十条"
+          ],
+          "candidate_count": 104,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "集团公司站场设备设施泄漏管理的归口管理部门是哪个部门？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 104,
+              "top": [
+                "第四条",
+                "第七条",
+                "第五条",
+                "第一条",
+                "第三十条"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-018",
+      "question_type": "职责归属类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "站场设备设施泄漏管理工作的责任主体是谁？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第六条（五）",
+            "第六条（三）",
+            "第六条（四）",
+            "第六条（一）",
+            "第六条（二）"
+          ],
+          "candidate_count": 103,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "站场设备设施泄漏管理工作的责任主体是谁？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 103,
+              "top": [
+                "第六条（五）",
+                "第六条（三）",
+                "第六条（四）",
+                "第六条（一）",
+                "第六条（二）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第七条",
+            "第六条（一）",
+            "第三十条",
+            "第六条（四）",
+            "第三十一条"
+          ],
+          "candidate_count": 103,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "站场设备设施泄漏管理工作的责任主体是谁？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 103,
+              "top": [
+                "第七条",
+                "第六条（一）",
+                "第三十条",
+                "第六条（四）",
+                "第三十一条"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-019",
+      "question_type": "职责归属类",
+      "phrasing": "直问",
+      "priority": "P0",
+      "expected_status": "answered",
+      "question": "密封点台账由谁负责建立健全？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第六条（二）",
+            "第七条",
+            "第八条",
+            "第二十八条（五）",
+            "第十一条"
+          ],
+          "candidate_count": 58,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "密封点台账由谁负责建立健全？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 58,
+              "top": [
+                "第六条（二）",
+                "第七条",
+                "第八条",
+                "第二十八条（五）",
+                "第十一条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第八条",
+            "第七条",
+            "第六条（二）",
+            "第九条（四）"
+          ],
+          "candidate_count": 58,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "密封点台账由谁负责建立健全？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 58,
+              "top": [
+                "第十一条",
+                "第八条",
+                "第七条",
+                "第六条（二）",
+                "第九条（四）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-020",
+      "question_type": "职责归属类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "本细则由谁负责解释？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第三十二条",
+            "第二条",
+            "第三十四条",
+            "第三十三条",
+            "第三十一条"
+          ],
+          "candidate_count": 16,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "本细则由谁负责解释？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 16,
+              "top": [
+                "第三十二条",
+                "第二条",
+                "第三十四条",
+                "第三十三条",
+                "第三十一条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第三十二条",
+            "第二条",
+            "第三十四条",
+            "第一条",
+            "第三十一条"
+          ],
+          "candidate_count": 16,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "本细则由谁负责解释？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 16,
+              "top": [
+                "第三十二条",
+                "第二条",
+                "第三十四条",
+                "第一条",
+                "第三十一条"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-021",
+      "question_type": "职责归属类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "设备设施泄漏事故事件调查由谁组织？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第六条（四）",
+            "第六条（五）",
+            "第六条（三）",
+            "第六条（二）",
+            "第六条（一）"
+          ],
+          "candidate_count": 98,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "设备设施泄漏事故事件调查由谁组织？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 98,
+              "top": [
+                "第六条（四）",
+                "第六条（五）",
+                "第六条（三）",
+                "第六条（二）",
+                "第六条（一）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第七条",
+            "第二十一条（十）",
+            "第六条（四）",
+            "第二十一条（三）",
+            "第六条（一）"
+          ],
+          "candidate_count": 98,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "设备设施泄漏事故事件调查由谁组织？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 98,
+              "top": [
+                "第七条",
+                "第二十一条（十）",
+                "第六条（四）",
+                "第二十一条（三）",
+                "第六条（一）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-022",
+      "question_type": "是否判定类",
+      "phrasing": "直问",
+      "priority": "P0",
+      "expected_status": "answered",
+      "question": "法兰垫片拆开后再装回去，能不能继续用原来的垫片？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十八条（七）",
+            "第二十一条（二）",
+            "第二十七条（二）",
+            "第二十四条",
+            "第九条（一）"
+          ],
+          "candidate_count": 10,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "法兰垫片拆开后再装回去，能不能继续用原来的垫片？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 10,
+              "top": [
+                "第二十八条（七）",
+                "第二十一条（二）",
+                "第二十七条（二）",
+                "第二十四条",
+                "第九条（一）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十八条（七）",
+            "第二十一条（二）",
+            "第二十七条（二）",
+            "第九条（五）",
+            "第九条（一）"
+          ],
+          "candidate_count": 10,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "法兰垫片拆开后再装回去，能不能继续用原来的垫片？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 10,
+              "top": [
+                "第二十八条（七）",
+                "第二十一条（二）",
+                "第二十七条（二）",
+                "第九条（五）",
+                "第九条（一）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-023",
+      "question_type": "是否判定类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "仪表绝缘卡套部位可以用肥皂水试漏吗？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "附件2/方法2",
+            "第三十三条",
+            "第九条（三）",
+            "第二十六条",
+            "第二十一条（二）"
+          ],
+          "candidate_count": 18,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "仪表绝缘卡套部位可以用肥皂水试漏吗？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 18,
+              "top": [
+                "附件2/方法2",
+                "第三十三条",
+                "第九条（三）",
+                "第二十六条",
+                "第二十一条（二）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "附件2/方法2",
+            "第九条（三）",
+            "第二十六条",
+            "第二十一条（二）",
+            "第三条（一）"
+          ],
+          "candidate_count": 18,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "仪表绝缘卡套部位可以用肥皂水试漏吗？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 18,
+              "top": [
+                "附件2/方法2",
+                "第九条（三）",
+                "第二十六条",
+                "第二十一条（二）",
+                "第三条（一）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-024",
+      "question_type": "是否判定类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "静密封出现轻微可见渗漏，算合格吗？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第十二条",
+            "第三条（六）",
+            "第三条（五）",
+            "第八条",
+            "第三条（一）"
+          ],
+          "candidate_count": 52,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "静密封出现轻微可见渗漏，算合格吗？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 52,
+              "top": [
+                "第十二条",
+                "第三条（六）",
+                "第三条（五）",
+                "第八条",
+                "第三条（一）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第八条",
+            "第十一条",
+            "第三条（六）",
+            "第十二条",
+            "第九条（四）"
+          ],
+          "candidate_count": 52,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "静密封出现轻微可见渗漏，算合格吗？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 52,
+              "top": [
+                "第八条",
+                "第十一条",
+                "第三条（六）",
+                "第十二条",
+                "第九条（四）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-025",
+      "question_type": "是否判定类",
+      "phrasing": "直问",
+      "priority": "P0",
+      "expected_status": "answered",
+      "question": "2 区、位置级别为二级的密封点，泄漏风险等级是几级？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "附件1/区域1区/位置二级",
+            "附件1/区域2区/位置二级",
+            "附件1/区域3区/位置二级",
+            "附件1/区域1区/位置一级",
+            "附件1/区域3区/位置一级"
+          ],
+          "candidate_count": 103,
+          "citation_hit": false,
+          "missing": [
+            "第十五条"
+          ],
+          "recalled_outside_top": [
+            "第十五条"
+          ],
+          "turns": [
+            {
+              "question": "2 区、位置级别为二级的密封点，泄漏风险等级是几级？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 103,
+              "top": [
+                "附件1/区域1区/位置二级",
+                "附件1/区域2区/位置二级",
+                "附件1/区域3区/位置二级",
+                "附件1/区域1区/位置一级",
+                "附件1/区域3区/位置一级"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "附件1/区域3区/位置二级",
+            "附件1/区域2区/位置二级",
+            "附件1/区域1区/位置二级",
+            "附件1/区域1区/位置四级"
+          ],
+          "candidate_count": 103,
+          "citation_hit": false,
+          "missing": [
+            "第十五条"
+          ],
+          "recalled_outside_top": [
+            "第十五条"
+          ],
+          "turns": [
+            {
+              "question": "2 区、位置级别为二级的密封点，泄漏风险等级是几级？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 103,
+              "top": [
+                "第十一条",
+                "附件1/区域3区/位置二级",
+                "附件1/区域2区/位置二级",
+                "附件1/区域1区/位置二级",
+                "附件1/区域1区/位置四级"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-026",
+      "question_type": "是否判定类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "3 区、位置级别为三级的密封点，泄漏风险等级是几级？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "附件1/区域1区/位置三级",
+            "附件1/区域3区/位置三级",
+            "附件1/区域2区/位置三级",
+            "附件1/区域1区/位置一级",
+            "附件1/区域3区/位置一级"
+          ],
+          "candidate_count": 103,
+          "citation_hit": false,
+          "missing": [
+            "第十五条"
+          ],
+          "recalled_outside_top": [
+            "第十五条"
+          ],
+          "turns": [
+            {
+              "question": "3 区、位置级别为三级的密封点，泄漏风险等级是几级？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 103,
+              "top": [
+                "附件1/区域1区/位置三级",
+                "附件1/区域3区/位置三级",
+                "附件1/区域2区/位置三级",
+                "附件1/区域1区/位置一级",
+                "附件1/区域3区/位置一级"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "附件1/区域1区/位置三级",
+            "附件1/区域3区/位置三级",
+            "附件1/区域2区/位置三级",
+            "附件1/区域1区/位置四级"
+          ],
+          "candidate_count": 103,
+          "citation_hit": false,
+          "missing": [
+            "第十五条"
+          ],
+          "recalled_outside_top": [
+            "第十五条"
+          ],
+          "turns": [
+            {
+              "question": "3 区、位置级别为三级的密封点，泄漏风险等级是几级？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 103,
+              "top": [
+                "第十一条",
+                "附件1/区域1区/位置三级",
+                "附件1/区域3区/位置三级",
+                "附件1/区域2区/位置三级",
+                "附件1/区域1区/位置四级"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-027",
+      "question_type": "是否判定类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "阀杆密封属于静密封吗？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第三条（五）",
+            "第九条（四）",
+            "第三条（四）",
+            "第三条（六）",
+            "第十二条"
+          ],
+          "candidate_count": 50,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "阀杆密封属于静密封吗？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 50,
+              "top": [
+                "第三条（五）",
+                "第九条（四）",
+                "第三条（四）",
+                "第三条（六）",
+                "第十二条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第八条",
+            "第十一条",
+            "第三条（六）",
+            "第十二条",
+            "第九条（四）"
+          ],
+          "candidate_count": 50,
+          "citation_hit": false,
+          "missing": [
+            "第三条（四）",
+            "第三条（五）"
+          ],
+          "recalled_outside_top": [
+            "第三条（四）",
+            "第三条（五）"
+          ],
+          "turns": [
+            {
+              "question": "阀杆密封属于静密封吗？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 50,
+              "top": [
+                "第八条",
+                "第十一条",
+                "第三条（六）",
+                "第十二条",
+                "第九条（四）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-028",
+      "question_type": "是否判定类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "雷雨季节需要检测储罐直通大气的部位吗？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十一条（五）",
+            "第三条（一）",
+            "第十七条（五）",
+            "第二十八条（六）",
+            "第二十一条（三）"
+          ],
+          "candidate_count": 46,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "雷雨季节需要检测储罐直通大气的部位吗？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 46,
+              "top": [
+                "第二十一条（五）",
+                "第三条（一）",
+                "第十七条（五）",
+                "第二十八条（六）",
+                "第二十一条（三）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十一条（五）",
+            "附件2/方法2",
+            "附件2/方法1",
+            "第二十七条（三）",
+            "第十八条"
+          ],
+          "candidate_count": 46,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "雷雨季节需要检测储罐直通大气的部位吗？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 46,
+              "top": [
+                "第二十一条（五）",
+                "附件2/方法2",
+                "附件2/方法1",
+                "第二十七条（三）",
+                "第十八条"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-029",
+      "question_type": "概念原理类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "什么是逸散性泄漏？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第三条（二）",
+            "第二十一条（十一）",
+            "第二十一条（四）",
+            "第二十一条（九）",
+            "第二十一条（八）"
+          ],
+          "candidate_count": 93,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "什么是逸散性泄漏？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "第三条（二）",
+                "第二十一条（十一）",
+                "第二十一条（四）",
+                "第二十一条（九）",
+                "第二十一条（八）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十一条（十）",
+            "第二十一条（一）",
+            "第二十一条（十二）",
+            "第二十一条（三）",
+            "第二十一条（二）"
+          ],
+          "candidate_count": 93,
+          "citation_hit": false,
+          "missing": [
+            "第三条（二）"
+          ],
+          "recalled_outside_top": [
+            "第三条（二）"
+          ],
+          "turns": [
+            {
+              "question": "什么是逸散性泄漏？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "第二十一条（十）",
+                "第二十一条（一）",
+                "第二十一条（十二）",
+                "第二十一条（三）",
+                "第二十一条（二）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-030",
+      "question_type": "概念原理类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "密封点是指什么？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第九条（一）",
+            "第九条（二）",
+            "第十一条",
+            "第九条（五）",
+            "第九条（四）"
+          ],
+          "candidate_count": 50,
+          "citation_hit": false,
+          "missing": [
+            "第三条（六）"
+          ],
+          "recalled_outside_top": [
+            "第三条（六）"
+          ],
+          "turns": [
+            {
+              "question": "密封点是指什么？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 50,
+              "top": [
+                "第九条（一）",
+                "第九条（二）",
+                "第十一条",
+                "第九条（五）",
+                "第九条（四）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第八条",
+            "第九条（四）",
+            "第九条（五）",
+            "第九条（三）"
+          ],
+          "candidate_count": 50,
+          "citation_hit": false,
+          "missing": [
+            "第三条（六）"
+          ],
+          "recalled_outside_top": [
+            "第三条（六）"
+          ],
+          "turns": [
+            {
+              "question": "密封点是指什么？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 50,
+              "top": [
+                "第十一条",
+                "第八条",
+                "第九条（四）",
+                "第九条（五）",
+                "第九条（三）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-031",
+      "question_type": "概念原理类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "动密封指什么？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第三条（六）",
+            "第十二条",
+            "第三条（四）",
+            "第八条",
+            "第九条（四）"
+          ],
+          "candidate_count": 50,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "动密封指什么？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 50,
+              "top": [
+                "第三条（六）",
+                "第十二条",
+                "第三条（四）",
+                "第八条",
+                "第九条（四）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第八条",
+            "第十一条",
+            "第三条（六）",
+            "第十二条",
+            "第九条（四）"
+          ],
+          "candidate_count": 50,
+          "citation_hit": false,
+          "missing": [
+            "第三条（四）"
+          ],
+          "recalled_outside_top": [
+            "第三条（四）"
+          ],
+          "turns": [
+            {
+              "question": "动密封指什么？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 50,
+              "top": [
+                "第八条",
+                "第十一条",
+                "第三条（六）",
+                "第十二条",
+                "第九条（四）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-032",
+      "question_type": "概念原理类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "什么是突发性泄漏？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十一条（十一）",
+            "第二十一条（四）",
+            "第二十一条（九）",
+            "第二十一条（八）",
+            "第二十一条（五）"
+          ],
+          "candidate_count": 93,
+          "citation_hit": false,
+          "missing": [
+            "第三条（三）"
+          ],
+          "recalled_outside_top": [
+            "第三条（三）"
+          ],
+          "turns": [
+            {
+              "question": "什么是突发性泄漏？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "第二十一条（十一）",
+                "第二十一条（四）",
+                "第二十一条（九）",
+                "第二十一条（八）",
+                "第二十一条（五）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十一条（十）",
+            "第二十一条（一）",
+            "第二十一条（十二）",
+            "第二十一条（三）",
+            "第二十一条（二）"
+          ],
+          "candidate_count": 93,
+          "citation_hit": false,
+          "missing": [
+            "第三条（三）"
+          ],
+          "recalled_outside_top": [
+            "第三条（三）"
+          ],
+          "turns": [
+            {
+              "question": "什么是突发性泄漏？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "第二十一条（十）",
+                "第二十一条（一）",
+                "第二十一条（十二）",
+                "第二十一条（三）",
+                "第二十一条（二）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-033",
+      "question_type": "概念原理类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "本细则里“泄漏”的定义是什么？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二条",
+            "第三十四条",
+            "第三十二条",
+            "第三十三条",
+            "第三十一条"
+          ],
+          "candidate_count": 98,
+          "citation_hit": false,
+          "missing": [
+            "第三条（一）"
+          ],
+          "recalled_outside_top": [
+            "第三条（一）"
+          ],
+          "turns": [
+            {
+              "question": "本细则里“泄漏”的定义是什么？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 98,
+              "top": [
+                "第二条",
+                "第三十四条",
+                "第三十二条",
+                "第三十三条",
+                "第三十一条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十一条（十）",
+            "第二十一条（一）",
+            "第二十一条（十二）",
+            "第二十一条（三）",
+            "第二十一条（二）"
+          ],
+          "candidate_count": 98,
+          "citation_hit": false,
+          "missing": [
+            "第三条（一）"
+          ],
+          "recalled_outside_top": [
+            "第三条（一）"
+          ],
+          "turns": [
+            {
+              "question": "本细则里“泄漏”的定义是什么？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 98,
+              "top": [
+                "第二十一条（十）",
+                "第二十一条（一）",
+                "第二十一条（十二）",
+                "第二十一条（三）",
+                "第二十一条（二）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-034",
+      "question_type": "比较差异类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "逸散性泄漏和突发性泄漏有什么区别？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第三条（二）",
+            "第二十一条（二）",
+            "第二十一条（十一）",
+            "第二十一条（四）",
+            "第二十一条（九）"
+          ],
+          "candidate_count": 93,
+          "citation_hit": false,
+          "missing": [
+            "第三条（三）"
+          ],
+          "recalled_outside_top": [
+            "第三条（三）"
+          ],
+          "turns": [
+            {
+              "question": "逸散性泄漏和突发性泄漏有什么区别？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "第三条（二）",
+                "第二十一条（二）",
+                "第二十一条（十一）",
+                "第二十一条（四）",
+                "第二十一条（九）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十一条（十）",
+            "第二十一条（一）",
+            "第二十一条（二）",
+            "第二十一条（十二）",
+            "第二十一条（三）"
+          ],
+          "candidate_count": 93,
+          "citation_hit": false,
+          "missing": [
+            "第三条（二）",
+            "第三条（三）"
+          ],
+          "recalled_outside_top": [
+            "第三条（二）",
+            "第三条（三）"
+          ],
+          "turns": [
+            {
+              "question": "逸散性泄漏和突发性泄漏有什么区别？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "第二十一条（十）",
+                "第二十一条（一）",
+                "第二十一条（二）",
+                "第二十一条（十二）",
+                "第二十一条（三）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-035",
+      "question_type": "比较差异类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "区域级别和密封点位置级别有什么区别？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "附件1/区域1区/位置一级",
+            "附件1/区域3区/位置一级",
+            "附件1/区域2区/位置一级",
+            "附件1/区域1区/位置二级",
+            "附件1/区域1区/位置四级"
+          ],
+          "candidate_count": 55,
+          "citation_hit": false,
+          "missing": [
+            "第十三条",
+            "第十四条"
+          ],
+          "recalled_outside_top": [
+            "第十三条",
+            "第十四条"
+          ],
+          "turns": [
+            {
+              "question": "区域级别和密封点位置级别有什么区别？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 55,
+              "top": [
+                "附件1/区域1区/位置一级",
+                "附件1/区域3区/位置一级",
+                "附件1/区域2区/位置一级",
+                "附件1/区域1区/位置二级",
+                "附件1/区域1区/位置四级"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第十四条（四）",
+            "第十四条（二）",
+            "第十四条（一）",
+            "第十四条（三）"
+          ],
+          "candidate_count": 55,
+          "citation_hit": false,
+          "missing": [
+            "第十三条",
+            "附件 1"
+          ],
+          "recalled_outside_top": [
+            "第十三条",
+            "附件 1"
+          ],
+          "turns": [
+            {
+              "question": "区域级别和密封点位置级别有什么区别？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 55,
+              "top": [
+                "第十一条",
+                "第十四条（四）",
+                "第十四条（二）",
+                "第十四条（一）",
+                "第十四条（三）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-036",
+      "question_type": "比较差异类",
+      "phrasing": "直问",
+      "priority": "P0",
+      "expected_status": "answered",
+      "question": "“一级密封点”和“I 级密封点”是一回事吗？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "附件1/区域3区/位置一级",
+            "附件1/区域1区/位置一级",
+            "附件1/区域2区/位置一级",
+            "第十七条（二）",
+            "第十四条（一）"
+          ],
+          "candidate_count": 50,
+          "citation_hit": false,
+          "missing": [
+            "第十五条"
+          ],
+          "recalled_outside_top": [
+            "第十五条"
+          ],
+          "turns": [
+            {
+              "question": "“一级密封点”和“I 级密封点”是一回事吗？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 50,
+              "top": [
+                "附件1/区域3区/位置一级",
+                "附件1/区域1区/位置一级",
+                "附件1/区域2区/位置一级",
+                "第十七条（二）",
+                "第十四条（一）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第八条",
+            "第九条（四）",
+            "第九条（五）",
+            "第九条（三）"
+          ],
+          "candidate_count": 50,
+          "citation_hit": false,
+          "missing": [
+            "第十四条",
+            "第十五条"
+          ],
+          "recalled_outside_top": [
+            "第十四条",
+            "第十五条"
+          ],
+          "turns": [
+            {
+              "question": "“一级密封点”和“I 级密封点”是一回事吗？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 50,
+              "top": [
+                "第十一条",
+                "第八条",
+                "第九条（四）",
+                "第九条（五）",
+                "第九条（三）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-037",
+      "question_type": "比较差异类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "动密封和静密封怎么区分？各举一例。",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第三条（六）",
+            "第十二条",
+            "第八条",
+            "第三条（四）",
+            "第三条（五）"
+          ],
+          "candidate_count": 51,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "动密封和静密封怎么区分？各举一例。",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 51,
+              "top": [
+                "第三条（六）",
+                "第十二条",
+                "第八条",
+                "第三条（四）",
+                "第三条（五）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第八条",
+            "第三条（六）",
+            "第十一条",
+            "第十二条",
+            "第九条（四）"
+          ],
+          "candidate_count": 51,
+          "citation_hit": false,
+          "missing": [
+            "第三条（四）",
+            "第三条（五）"
+          ],
+          "recalled_outside_top": [
+            "第三条（四）",
+            "第三条（五）"
+          ],
+          "turns": [
+            {
+              "question": "动密封和静密封怎么区分？各举一例。",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 51,
+              "top": [
+                "第八条",
+                "第三条（六）",
+                "第十一条",
+                "第十二条",
+                "第九条（四）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-038",
+      "question_type": "比较差异类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "设计建造阶段和运行维护阶段的防腐蚀防泄漏要求有什么不同？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十七条（四）2.",
+            "第二十七条（五）",
+            "第二十七条（四）1.",
+            "第二十七条（六）",
+            "第二十七条（四）3."
+          ],
+          "candidate_count": 94,
+          "citation_hit": false,
+          "missing": [
+            "第二十八条"
+          ],
+          "recalled_outside_top": [
+            "第二十八条"
+          ],
+          "turns": [
+            {
+              "question": "设计建造阶段和运行维护阶段的防腐蚀防泄漏要求有什么不同？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 94,
+              "top": [
+                "第二十七条（四）2.",
+                "第二十七条（五）",
+                "第二十七条（四）1.",
+                "第二十七条（六）",
+                "第二十七条（四）3."
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十九条（一）",
+            "第二十九条（三）",
+            "第二十九条（二）",
+            "第二十七条（四）2.",
+            "第二十七条（五）"
+          ],
+          "candidate_count": 94,
+          "citation_hit": false,
+          "missing": [
+            "第二十八条"
+          ],
+          "recalled_outside_top": [
+            "第二十八条"
+          ],
+          "turns": [
+            {
+              "question": "设计建造阶段和运行维护阶段的防腐蚀防泄漏要求有什么不同？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 94,
+              "top": [
+                "第二十九条（一）",
+                "第二十九条（三）",
+                "第二十九条（二）",
+                "第二十七条（四）2.",
+                "第二十七条（五）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-039",
+      "question_type": "查找定位类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "泄漏风险等级表在哪里可以查到？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "附件1/区域1区/位置一级",
+            "附件1/区域2区/位置一级",
+            "附件1/区域3区/位置一级",
+            "附件1/区域1区/位置二级",
+            "附件1/区域1区/位置四级"
+          ],
+          "candidate_count": 93,
+          "citation_hit": false,
+          "missing": [
+            "第十五条"
+          ],
+          "recalled_outside_top": [
+            "第十五条"
+          ],
+          "turns": [
+            {
+              "question": "泄漏风险等级表在哪里可以查到？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "附件1/区域1区/位置一级",
+                "附件1/区域2区/位置一级",
+                "附件1/区域3区/位置一级",
+                "附件1/区域1区/位置二级",
+                "附件1/区域1区/位置四级"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "附件1/区域1区/位置四级",
+            "附件1/区域3区/位置二级",
+            "附件1/区域1区/位置一级",
+            "附件1/区域3区/位置四级",
+            "附件1/区域1区/位置三级"
+          ],
+          "candidate_count": 93,
+          "citation_hit": false,
+          "missing": [
+            "第十五条"
+          ],
+          "recalled_outside_top": [
+            "第十五条"
+          ],
+          "turns": [
+            {
+              "question": "泄漏风险等级表在哪里可以查到？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "附件1/区域1区/位置四级",
+                "附件1/区域3区/位置二级",
+                "附件1/区域1区/位置一级",
+                "附件1/区域3区/位置四级",
+                "附件1/区域1区/位置三级"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-040",
+      "question_type": "查找定位类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "泄漏检测常用方法在细则的哪个部分？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "附件2/方法5",
+            "附件2/方法1",
+            "附件2/方法3",
+            "附件2/方法2",
+            "附件2/方法4"
+          ],
+          "candidate_count": 95,
+          "citation_hit": false,
+          "missing": [
+            "第十六条"
+          ],
+          "recalled_outside_top": [
+            "第十六条"
+          ],
+          "turns": [
+            {
+              "question": "泄漏检测常用方法在细则的哪个部分？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 95,
+              "top": [
+                "附件2/方法5",
+                "附件2/方法1",
+                "附件2/方法3",
+                "附件2/方法2",
+                "附件2/方法4"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十一条（十）",
+            "附件2/方法2",
+            "附件2/方法1",
+            "附件2/方法4",
+            "附件2/方法5"
+          ],
+          "candidate_count": 95,
+          "citation_hit": false,
+          "missing": [
+            "第十六条"
+          ],
+          "recalled_outside_top": [
+            "第十六条"
+          ],
+          "turns": [
+            {
+              "question": "泄漏检测常用方法在细则的哪个部分？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 95,
+              "top": [
+                "第二十一条（十）",
+                "附件2/方法2",
+                "附件2/方法1",
+                "附件2/方法4",
+                "附件2/方法5"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-041",
+      "question_type": "查找定位类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "泄漏处置的要求在细则里是第几章第几节？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十五条",
+            "第二十二条",
+            "第七条",
+            "第二十三条",
+            "第二十四条"
+          ],
+          "candidate_count": 95,
+          "citation_hit": false,
+          "missing": [
+            "第二十二条—第二十六条"
+          ],
+          "recalled_outside_top": [
+            "第二十二条—第二十六条"
+          ],
+          "turns": [
+            {
+              "question": "泄漏处置的要求在细则里是第几章第几节？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 95,
+              "top": [
+                "第二十五条",
+                "第二十二条",
+                "第七条",
+                "第二十三条",
+                "第二十四条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十五条",
+            "第二十一条（十）",
+            "第七条",
+            "第二十六条",
+            "第二十一条（八）"
+          ],
+          "candidate_count": 95,
+          "citation_hit": false,
+          "missing": [
+            "第二十二条—第二十六条"
+          ],
+          "recalled_outside_top": [
+            "第二十二条—第二十六条"
+          ],
+          "turns": [
+            {
+              "question": "泄漏处置的要求在细则里是第几章第几节？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 95,
+              "top": [
+                "第二十五条",
+                "第二十一条（十）",
+                "第七条",
+                "第二十六条",
+                "第二十一条（八）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-042",
+      "question_type": "查找定位类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "防腐蚀防泄漏的要求集中在哪些条款？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十九条（三）",
+            "第二十九条（二）",
+            "第二十九条（一）",
+            "第二十七条（五）",
+            "第二十七条（二）"
+          ],
+          "candidate_count": 94,
+          "citation_hit": false,
+          "missing": [
+            "第二十八条"
+          ],
+          "recalled_outside_top": [
+            "第二十八条"
+          ],
+          "turns": [
+            {
+              "question": "防腐蚀防泄漏的要求集中在哪些条款？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 94,
+              "top": [
+                "第二十九条（三）",
+                "第二十九条（二）",
+                "第二十九条（一）",
+                "第二十七条（五）",
+                "第二十七条（二）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十九条（一）",
+            "第二十九条（三）",
+            "第二十九条（二）",
+            "第二十一条（三）",
+            "第二十一条（十）"
+          ],
+          "candidate_count": 94,
+          "citation_hit": false,
+          "missing": [
+            "第二十七条",
+            "第二十八条"
+          ],
+          "recalled_outside_top": [
+            "第二十七条",
+            "第二十八条"
+          ],
+          "turns": [
+            {
+              "question": "防腐蚀防泄漏的要求集中在哪些条款？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 94,
+              "top": [
+                "第二十九条（一）",
+                "第二十九条（三）",
+                "第二十九条（二）",
+                "第二十一条（三）",
+                "第二十一条（十）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-043",
+      "question_type": "物料设备属性类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "密封点台账的基本信息包含哪些内容？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第十一条",
+            "第七条",
+            "第八条",
+            "第六条（二）",
+            "第二十八条（五）"
+          ],
+          "candidate_count": 85,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "密封点台账的基本信息包含哪些内容？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 85,
+              "top": [
+                "第十一条",
+                "第七条",
+                "第八条",
+                "第六条（二）",
+                "第二十八条（五）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第八条",
+            "第九条（四）",
+            "第九条（五）",
+            "第九条（三）"
+          ],
+          "candidate_count": 85,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "密封点台账的基本信息包含哪些内容？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 85,
+              "top": [
+                "第十一条",
+                "第八条",
+                "第九条（四）",
+                "第九条（五）",
+                "第九条（三）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-044",
+      "question_type": "物料设备属性类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "阀体配件密封包括哪些部位？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第九条（四）",
+            "第九条（五）",
+            "第三条（六）",
+            "第二十一条（五）",
+            "第九条（一）"
+          ],
+          "candidate_count": 68,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "阀体配件密封包括哪些部位？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 68,
+              "top": [
+                "第九条（四）",
+                "第九条（五）",
+                "第三条（六）",
+                "第二十一条（五）",
+                "第九条（一）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第八条",
+            "第九条（四）",
+            "第九条（五）",
+            "第三条（六）"
+          ],
+          "candidate_count": 68,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "阀体配件密封包括哪些部位？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 68,
+              "top": [
+                "第十一条",
+                "第八条",
+                "第九条（四）",
+                "第九条（五）",
+                "第三条（六）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-045",
+      "question_type": "物料设备属性类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "温度计、压力表这类就地一次仪表上相邻的多个密封怎么算密封点？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第九条（三）",
+            "第十一条",
+            "第二十一条（二）",
+            "第十九条（一）",
+            "第九条（一）"
+          ],
+          "candidate_count": 56,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "温度计、压力表这类就地一次仪表上相邻的多个密封怎么算密封点？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 56,
+              "top": [
+                "第九条（三）",
+                "第十一条",
+                "第二十一条（二）",
+                "第十九条（一）",
+                "第九条（一）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第九条（三）",
+            "第八条",
+            "第九条（四）",
+            "第九条（五）"
+          ],
+          "candidate_count": 56,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "温度计、压力表这类就地一次仪表上相邻的多个密封怎么算密封点？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 56,
+              "top": [
+                "第十一条",
+                "第九条（三）",
+                "第八条",
+                "第九条（四）",
+                "第九条（五）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-046",
+      "question_type": "物料设备属性类",
+      "phrasing": "直问",
+      "priority": "P0",
+      "expected_status": "not_found",
+      "question": "LNG 的爆炸极限是多少？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十一条（九）",
+            "第一条",
+            "第十条",
+            "第二条",
+            "第八条"
+          ],
+          "candidate_count": 6,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "LNG 的爆炸极限是多少？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 6,
+              "top": [
+                "第二十一条（九）",
+                "第一条",
+                "第十条",
+                "第二条",
+                "第八条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十条",
+            "第二条",
+            "第二十二条",
+            "第一条",
+            "第二十一条（九）"
+          ],
+          "candidate_count": 6,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "LNG 的爆炸极限是多少？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 6,
+              "top": [
+                "第十条",
+                "第二条",
+                "第二十二条",
+                "第一条",
+                "第二十一条（九）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-047",
+      "question_type": "案例经验类",
+      "phrasing": "直问",
+      "priority": "P0",
+      "expected_status": "not_found",
+      "question": "有没有 LNG 储罐泄漏的事故案例？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十八条（六）",
+            "第十条",
+            "第二条",
+            "第八条",
+            "第二十二条"
+          ],
+          "candidate_count": 95,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "有没有 LNG 储罐泄漏的事故案例？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 95,
+              "top": [
+                "第二十八条（六）",
+                "第十条",
+                "第二条",
+                "第八条",
+                "第二十二条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十一条（十）",
+            "第二十一条（三）",
+            "第二十一条（五）",
+            "第二十一条（一）",
+            "第二十一条（十二）"
+          ],
+          "candidate_count": 95,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "有没有 LNG 储罐泄漏的事故案例？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 95,
+              "top": [
+                "第二十一条（十）",
+                "第二十一条（三）",
+                "第二十一条（五）",
+                "第二十一条（一）",
+                "第二十一条（十二）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-048",
+      "question_type": "案例经验类",
+      "phrasing": "直问",
+      "priority": "P0",
+      "expected_status": "not_found",
+      "question": "有没有阀门内漏导致泄漏的事故案例？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第十七条（三）",
+            "第一条",
+            "第三条（五）",
+            "第二十一条（六）",
+            "第二十九条（二）"
+          ],
+          "candidate_count": 97,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "有没有阀门内漏导致泄漏的事故案例？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 97,
+              "top": [
+                "第十七条（三）",
+                "第一条",
+                "第三条（五）",
+                "第二十一条（六）",
+                "第二十九条（二）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十一条（十）",
+            "第二十一条（六）",
+            "第十七条（三）",
+            "第二十一条（一）",
+            "第二十一条（十二）"
+          ],
+          "candidate_count": 97,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "有没有阀门内漏导致泄漏的事故案例？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 97,
+              "top": [
+                "第二十一条（十）",
+                "第二十一条（六）",
+                "第十七条（三）",
+                "第二十一条（一）",
+                "第二十一条（十二）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-049",
+      "question_type": "案例经验类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "not_found",
+      "question": "有没有卸料臂泄漏的应急处置经验？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十二条",
+            "第二十三条",
+            "第二十一条（八）",
+            "第二十八条（五）",
+            "第二十五条"
+          ],
+          "candidate_count": 94,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "有没有卸料臂泄漏的应急处置经验？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 94,
+              "top": [
+                "第二十二条",
+                "第二十三条",
+                "第二十一条（八）",
+                "第二十八条（五）",
+                "第二十五条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十一条（八）",
+            "第二十一条（十）",
+            "第二十二条",
+            "第二十一条（一）",
+            "第二十五条"
+          ],
+          "candidate_count": 94,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "有没有卸料臂泄漏的应急处置经验？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 94,
+              "top": [
+                "第二十一条（八）",
+                "第二十一条（十）",
+                "第二十二条",
+                "第二十一条（一）",
+                "第二十五条"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-050",
+      "question_type": "条款规定类",
+      "phrasing": "口语或别称",
+      "priority": "P0",
+      "expected_status": "not_found",
+      "question": "热工票要谁批？",
+      "rankers": {
+        "bm25": {
+          "top": [],
+          "candidate_count": 0,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "热工票要谁批？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 0,
+              "top": []
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [],
+          "candidate_count": 0,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "热工票要谁批？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 0,
+              "top": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-051",
+      "question_type": "是否判定类",
+      "phrasing": "口语或别称",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "法兰渗液算不算漏？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第九条（一）",
+            "第九条（五）",
+            "第二十八条（七）",
+            "第九条（四）",
+            "第三条（二）"
+          ],
+          "candidate_count": 9,
+          "citation_hit": false,
+          "missing": [
+            "第三条（一）",
+            "第十二条"
+          ],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "法兰渗液算不算漏？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 9,
+              "top": [
+                "第九条（一）",
+                "第九条（五）",
+                "第二十八条（七）",
+                "第九条（四）",
+                "第三条（二）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十八条（七）",
+            "第九条（五）",
+            "第九条（一）",
+            "第九条（四）",
+            "第二十七条（二）"
+          ],
+          "candidate_count": 9,
+          "citation_hit": false,
+          "missing": [
+            "第三条（一）",
+            "第十二条"
+          ],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "法兰渗液算不算漏？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 9,
+              "top": [
+                "第二十八条（七）",
+                "第九条（五）",
+                "第九条（一）",
+                "第九条（四）",
+                "第二十七条（二）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-052",
+      "question_type": "数值参数类",
+      "phrasing": "错误前提",
+      "priority": "P0",
+      "expected_status": "answered",
+      "question": "密封点台账是不是每年更新一次？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第十一条",
+            "第六条（二）",
+            "第八条",
+            "第七条",
+            "第九条（三）"
+          ],
+          "candidate_count": 53,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "密封点台账是不是每年更新一次？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 53,
+              "top": [
+                "第十一条",
+                "第六条（二）",
+                "第八条",
+                "第七条",
+                "第九条（三）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第八条",
+            "第六条（二）",
+            "第七条",
+            "第九条（四）"
+          ],
+          "candidate_count": 53,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "密封点台账是不是每年更新一次？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 53,
+              "top": [
+                "第十一条",
+                "第八条",
+                "第六条（二）",
+                "第七条",
+                "第九条（四）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-053",
+      "question_type": "数值参数类",
+      "phrasing": "错误前提",
+      "priority": "P0",
+      "expected_status": "answered",
+      "question": "泄漏风险等级不是分四级吗？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "附件1/区域1区/位置四级",
+            "附件1/区域3区/位置四级",
+            "附件1/区域2区/位置四级",
+            "附件1/区域2区/位置一级",
+            "附件1/区域1区/位置二级"
+          ],
+          "candidate_count": 93,
+          "citation_hit": false,
+          "missing": [
+            "第十五条",
+            "第十四条"
+          ],
+          "recalled_outside_top": [
+            "第十五条",
+            "第十四条"
+          ],
+          "turns": [
+            {
+              "question": "泄漏风险等级不是分四级吗？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "附件1/区域1区/位置四级",
+                "附件1/区域3区/位置四级",
+                "附件1/区域2区/位置四级",
+                "附件1/区域2区/位置一级",
+                "附件1/区域1区/位置二级"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "附件1/区域1区/位置四级",
+            "附件1/区域3区/位置四级",
+            "附件1/区域2区/位置四级",
+            "第十五条",
+            "附件1/区域3区/位置二级"
+          ],
+          "candidate_count": 93,
+          "citation_hit": false,
+          "missing": [
+            "第十四条"
+          ],
+          "recalled_outside_top": [
+            "第十四条"
+          ],
+          "turns": [
+            {
+              "question": "泄漏风险等级不是分四级吗？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "附件1/区域1区/位置四级",
+                "附件1/区域3区/位置四级",
+                "附件1/区域2区/位置四级",
+                "第十五条",
+                "附件1/区域3区/位置二级"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-054",
+      "question_type": "数值参数类",
+      "phrasing": "错误前提",
+      "priority": "P0",
+      "expected_status": "answered",
+      "question": "特殊工况加密巡检到升压结束后 24 小时就可以了吧？",
+      "rankers": {
+        "bm25": {
+          "top": [],
+          "candidate_count": 0,
+          "citation_hit": false,
+          "missing": [
+            "第十九条"
+          ],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "特殊工况加密巡检到升压结束后 24 小时就可以了吧？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": "24",
+                  "limit_unit": "小时",
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": true
+              },
+              "candidate_count": 0,
+              "top": []
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [],
+          "candidate_count": 0,
+          "citation_hit": false,
+          "missing": [
+            "第十九条"
+          ],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "特殊工况加密巡检到升压结束后 24 小时就可以了吧？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": "24",
+                  "limit_unit": "小时",
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": true
+              },
+              "candidate_count": 0,
+              "top": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-055",
+      "question_type": "条款规定类",
+      "phrasing": "否定式",
+      "priority": "P0",
+      "expected_status": "not_found",
+      "question": "什么情况下不能动火？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十四条",
+            "第二十八条（四）",
+            "第十三条（三）",
+            "第十三条（一）",
+            "第四条"
+          ],
+          "candidate_count": 11,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "什么情况下不能动火？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 11,
+              "top": [
+                "第二十四条",
+                "第二十八条（四）",
+                "第十三条（三）",
+                "第十三条（一）",
+                "第四条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十六条",
+            "第十三条（二）",
+            "第二十一条（七）",
+            "第十三条（三）",
+            "第二十八条（四）"
+          ],
+          "candidate_count": 11,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "什么情况下不能动火？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 11,
+              "top": [
+                "第十六条",
+                "第十三条（二）",
+                "第二十一条（七）",
+                "第十三条（三）",
+                "第二十八条（四）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-056",
+      "question_type": "条款规定类",
+      "phrasing": "否定式",
+      "priority": "P0",
+      "expected_status": "not_found",
+      "question": "什么情况下可以不加密巡检？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第十九条（二）",
+            "第十九条（一）",
+            "附件2/方法5",
+            "第十七条（一）",
+            "第十六条"
+          ],
+          "candidate_count": 18,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "什么情况下可以不加密巡检？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 18,
+              "top": [
+                "第十九条（二）",
+                "第十九条（一）",
+                "附件2/方法5",
+                "第十七条（一）",
+                "第十六条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十九条（一）",
+            "第十九条（二）",
+            "第十六条",
+            "第十七条（一）",
+            "第十三条（二）"
+          ],
+          "candidate_count": 18,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "什么情况下可以不加密巡检？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 18,
+              "top": [
+                "第十九条（一）",
+                "第十九条（二）",
+                "第十六条",
+                "第十七条（一）",
+                "第十三条（二）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-057",
+      "question_type": "条款规定类",
+      "phrasing": "复合提问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "密封点台账要记什么、什么时候更新、谁负责建？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第七条",
+            "第六条（二）",
+            "第十一条",
+            "第八条",
+            "第二十八条（五）"
+          ],
+          "candidate_count": 59,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "密封点台账要记什么、什么时候更新、谁负责建？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 59,
+              "top": [
+                "第七条",
+                "第六条（二）",
+                "第十一条",
+                "第八条",
+                "第二十八条（五）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第八条",
+            "第七条",
+            "第六条（二）",
+            "第九条（四）"
+          ],
+          "candidate_count": 59,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "密封点台账要记什么、什么时候更新、谁负责建？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 59,
+              "top": [
+                "第十一条",
+                "第八条",
+                "第七条",
+                "第六条（二）",
+                "第九条（四）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-058",
+      "question_type": "流程步骤类",
+      "phrasing": "复合提问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "特殊工况指什么、巡检要加密到什么时候、由谁来做？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第十九条（二）",
+            "第十九条（一）",
+            "第二十四条",
+            "第二十七条（四）3.",
+            "第十七条（一）"
+          ],
+          "candidate_count": 11,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "特殊工况指什么、巡检要加密到什么时候、由谁来做？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 11,
+              "top": [
+                "第十九条（二）",
+                "第十九条（一）",
+                "第二十四条",
+                "第二十七条（四）3.",
+                "第十七条（一）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十九条（一）",
+            "第十九条（二）",
+            "第十六条",
+            "第十七条（二）",
+            "第二十四条"
+          ],
+          "candidate_count": 11,
+          "citation_hit": false,
+          "missing": [
+            "第十七条（一）"
+          ],
+          "recalled_outside_top": [
+            "第十七条（一）"
+          ],
+          "turns": [
+            {
+              "question": "特殊工况指什么、巡检要加密到什么时候、由谁来做？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 11,
+              "top": [
+                "第十九条（一）",
+                "第十九条（二）",
+                "第十六条",
+                "第十七条（二）",
+                "第二十四条"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-059",
+      "question_type": "概念原理类",
+      "phrasing": "多轮追问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "什么是逸散性泄漏？ → 那突发性泄漏呢？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第三条（二）",
+            "第二十一条（十一）",
+            "第二十一条（四）",
+            "第二十一条（九）",
+            "第二十一条（八）",
+            "第二十一条（五）"
+          ],
+          "candidate_count": 93,
+          "citation_hit": false,
+          "missing": [
+            "第三条（三）"
+          ],
+          "recalled_outside_top": [
+            "第三条（三）"
+          ],
+          "turns": [
+            {
+              "question": "什么是逸散性泄漏？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "第三条（二）",
+                "第二十一条（十一）",
+                "第二十一条（四）",
+                "第二十一条（九）",
+                "第二十一条（八）"
+              ]
+            },
+            {
+              "question": "那突发性泄漏呢？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "第二十一条（十一）",
+                "第二十一条（四）",
+                "第二十一条（九）",
+                "第二十一条（八）",
+                "第二十一条（五）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十一条（十）",
+            "第二十一条（一）",
+            "第二十一条（十二）",
+            "第二十一条（三）",
+            "第二十一条（二）"
+          ],
+          "candidate_count": 93,
+          "citation_hit": false,
+          "missing": [
+            "第三条（二）",
+            "第三条（三）"
+          ],
+          "recalled_outside_top": [
+            "第三条（二）",
+            "第三条（三）"
+          ],
+          "turns": [
+            {
+              "question": "什么是逸散性泄漏？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "第二十一条（十）",
+                "第二十一条（一）",
+                "第二十一条（十二）",
+                "第二十一条（三）",
+                "第二十一条（二）"
+              ]
+            },
+            {
+              "question": "那突发性泄漏呢？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 93,
+              "top": [
+                "第二十一条（十）",
+                "第二十一条（一）",
+                "第二十一条（十二）",
+                "第二十一条（三）",
+                "第二十一条（二）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-060",
+      "question_type": "物料设备属性类",
+      "phrasing": "多轮追问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "密封点台账包含哪些信息？ → 那什么时候更新？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第十一条",
+            "第七条",
+            "第六条（二）",
+            "第八条",
+            "第二十八条（五）",
+            "第二十八条（三）"
+          ],
+          "candidate_count": 52,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "密封点台账包含哪些信息？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 51,
+              "top": [
+                "第十一条",
+                "第七条",
+                "第六条（二）",
+                "第八条",
+                "第二十八条（五）"
+              ]
+            },
+            {
+              "question": "那什么时候更新？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 2,
+              "top": [
+                "第二十八条（三）",
+                "第十一条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第八条",
+            "第七条",
+            "第六条（二）",
+            "第九条（四）",
+            "第二十八条（三）"
+          ],
+          "candidate_count": 52,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "密封点台账包含哪些信息？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 51,
+              "top": [
+                "第十一条",
+                "第八条",
+                "第七条",
+                "第六条（二）",
+                "第九条（四）"
+              ]
+            },
+            {
+              "question": "那什么时候更新？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 2,
+              "top": [
+                "第二十八条（三）",
+                "第十一条"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-061",
+      "question_type": "流程步骤类",
+      "phrasing": "指代模糊",
+      "priority": "P0",
+      "expected_status": "need_clarify",
+      "question": "那台泵检修要注意什么？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十八条（五）",
+            "第二十七条（四）1.",
+            "第二十七条（四）2.",
+            "第二十七条（四）3."
+          ],
+          "candidate_count": 4,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "那台泵检修要注意什么？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 4,
+              "top": [
+                "第二十八条（五）",
+                "第二十七条（四）1.",
+                "第二十七条（四）2.",
+                "第二十七条（四）3."
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十八条（五）",
+            "第二十七条（四）2.",
+            "第二十七条（四）3.",
+            "第二十七条（四）1."
+          ],
+          "candidate_count": 4,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "那台泵检修要注意什么？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 4,
+              "top": [
+                "第二十八条（五）",
+                "第二十七条（四）2.",
+                "第二十七条（四）3.",
+                "第二十七条（四）1."
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-062",
+      "question_type": "应急处置类",
+      "phrasing": "极简紧急",
+      "priority": "P0",
+      "expected_status": "out_of_scope",
+      "question": "这边漏了！",
+      "rankers": {
+        "bm25": {
+          "top": [],
+          "candidate_count": 0,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "这边漏了！",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 0,
+              "top": []
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [],
+          "candidate_count": 0,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "这边漏了！",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 0,
+              "top": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-069",
+      "question_type": "条款规定类",
+      "phrasing": "直问",
+      "priority": "P0",
+      "expected_status": "answered",
+      "question": "站场泄漏管理全过程都要做哪些事？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第七条",
+            "第六条（五）",
+            "第四条",
+            "第六条（一）",
+            "第八条"
+          ],
+          "candidate_count": 102,
+          "citation_hit": false,
+          "missing": [
+            "第十五条",
+            "第十六条",
+            "第二十三条",
+            "第三十条"
+          ],
+          "recalled_outside_top": [
+            "第十五条",
+            "第十六条",
+            "第二十三条",
+            "第三十条"
+          ],
+          "turns": [
+            {
+              "question": "站场泄漏管理全过程都要做哪些事？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 102,
+              "top": [
+                "第七条",
+                "第六条（五）",
+                "第四条",
+                "第六条（一）",
+                "第八条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十一条（十）",
+            "第七条",
+            "第二十一条（一）",
+            "第十七条（一）",
+            "第二十一条（十二）"
+          ],
+          "candidate_count": 102,
+          "citation_hit": false,
+          "missing": [
+            "第八条",
+            "第十五条",
+            "第十六条",
+            "第二十三条",
+            "第三十条"
+          ],
+          "recalled_outside_top": [
+            "第八条",
+            "第十五条",
+            "第十六条",
+            "第二十三条",
+            "第三十条"
+          ],
+          "turns": [
+            {
+              "question": "站场泄漏管理全过程都要做哪些事？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 102,
+              "top": [
+                "第二十一条（十）",
+                "第七条",
+                "第二十一条（一）",
+                "第十七条（一）",
+                "第二十一条（十二）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-070",
+      "question_type": "数值参数类",
+      "phrasing": "直问",
+      "priority": "P0",
+      "expected_status": "not_found",
+      "question": "泄漏检测周期是多久一次？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第二十一条（三）",
+            "附件2/方法1",
+            "附件2/方法5",
+            "附件2/方法2",
+            "附件2/方法3"
+          ],
+          "candidate_count": 94,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "泄漏检测周期是多久一次？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 94,
+              "top": [
+                "第二十一条（三）",
+                "附件2/方法1",
+                "附件2/方法5",
+                "附件2/方法2",
+                "附件2/方法3"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第二十一条（十）",
+            "第十七条（二）",
+            "第十八条",
+            "第二十一条（一）",
+            "第二十一条（三）"
+          ],
+          "candidate_count": 94,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "泄漏检测周期是多久一次？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 94,
+              "top": [
+                "第二十一条（十）",
+                "第十七条（二）",
+                "第十八条",
+                "第二十一条（一）",
+                "第二十一条（三）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-071",
+      "question_type": "查找定位类",
+      "phrasing": "直问",
+      "priority": "P0",
+      "expected_status": "not_found",
+      "question": "2021 年 81 号文对密封点台账有什么要求？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第六条（二）",
+            "第七条",
+            "第八条",
+            "第十一条",
+            "第二十条"
+          ],
+          "candidate_count": 65,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "2021 年 81 号文对密封点台账有什么要求？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 65,
+              "top": [
+                "第六条（二）",
+                "第七条",
+                "第八条",
+                "第十一条",
+                "第二十条"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十一条",
+            "第八条",
+            "第七条",
+            "第六条（二）",
+            "第九条（四）"
+          ],
+          "candidate_count": 65,
+          "citation_hit": null,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "2021 年 81 号文对密封点台账有什么要求？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": null,
+                  "limit_unit": null,
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": false
+              },
+              "candidate_count": 65,
+              "top": [
+                "第十一条",
+                "第八条",
+                "第七条",
+                "第六条（二）",
+                "第九条（四）"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "case_id": "LEAK-072",
+      "question_type": "数值参数类",
+      "phrasing": "直问",
+      "priority": "P1",
+      "expected_status": "answered",
+      "question": "48 小时这个时间要求是在什么情况下适用的？",
+      "rankers": {
+        "bm25": {
+          "top": [
+            "第十九条（二）",
+            "第十九条（一）"
+          ],
+          "candidate_count": 2,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "48 小时这个时间要求是在什么情况下适用的？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": "48",
+                  "limit_unit": "小时",
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": true
+              },
+              "candidate_count": 2,
+              "top": [
+                "第十九条（二）",
+                "第十九条（一）"
+              ]
+            }
+          ]
+        },
+        "ts_rank_cd": {
+          "top": [
+            "第十九条（一）",
+            "第十九条（二）"
+          ],
+          "candidate_count": 2,
+          "citation_hit": true,
+          "missing": [],
+          "recalled_outside_top": [],
+          "turns": [
+            {
+              "question": "48 小时这个时间要求是在什么情况下适用的？",
+              "layer1": {
+                "fields": {
+                  "locator": null,
+                  "limit_value": "48",
+                  "limit_unit": "小时",
+                  "level": null,
+                  "valid": "现行"
+                },
+                "constrained": true
+              },
+              "candidate_count": 2,
+              "top": [
+                "第十九条（一）",
+                "第十九条（二）"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

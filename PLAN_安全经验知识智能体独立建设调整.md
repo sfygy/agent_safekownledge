@@ -2,7 +2,7 @@
 
 更新时间为 2026-11-24。
 
-本文件根据当前用户要求，对 [PLAN.MD](<G:/实习工作/lng_fastapi/PLAN.MD>) 的执行边界进行调整。原计划和输入目录中的设计文档保留作为历史依据与接口参考。安全经验知识智能体按独立服务继续建设，场站智能大脑的 LangGraph 主图由导师负责交付，本智能体只保留与大脑对接所需的调用契约。
+本文件根据当前用户要求，对 [PLAN.MD](G:/实习工作/lng_fastapi/PLAN.MD) 的执行边界进行调整。原计划和输入目录中的设计文档保留作为历史依据与接口参考。安全经验知识智能体按独立服务继续建设，场站智能大脑的 LangGraph 主图由导师负责交付，本智能体只保留与大脑对接所需的调用契约。
 
 ## 一、调整后的目标
 
@@ -14,20 +14,20 @@
 
 ## 二、当前进度核对
 
-| 工作域               | 当前状态     | 现有证据                                                                                  | 调整后的处理                      |
-| ----------------- | -------- | ------------------------------------------------------------------------------------- | --------------------------- |
-| 工程初始化与输入基线        | 已完成      | `artifacts/phase1/input_manifest.json`、`scripts/validate_inputs.py`、FastAPI 健康检查      | 保留                          |
-| PDF 原子叶子切分与人工复核   | 已完成      | `artifacts/phase2/leaves.jsonl`、`leaf_review.xlsx`、`validation_report.json`，共 105 条叶子 | 保留                          |
-| KingbaseES 叶子存储   | 计划记录为已完成 | `app/retrieval.py`、`scripts/load_kb_leaves.py`、`sql/kb_leaf.sql`                      | 保留，待运行环境恢复后复核               |
-| Milvus 向量检索       | 计划记录为已完成 | `app/retrieval.py`、`app/milvus_admin.py`、`scripts/load_milvus_vectors.py`             | 保留，待运行环境恢复后复核               |
-| 关键词检索与语义检索        | 已实现      | `POST /v1/knowledge/search`、`app/keyword_modes/`、`app/retrieval.py`                   | 作为智能体内部能力                   |
-| 原文引用问答            | 已实现      | `POST /v1/knowledge/query`、`app/query.py`                                             | 作为智能体核心执行入口                 |
-| 空本体适配器            | 已实现      | `app/ontology.py`、`tests/test_ontology.py`                                            | 保留四个只读方法，等待真实本体接入           |
-| 叶子回看与 Milvus 只读查看 | 已实现      | `GET /v1/kb/leaves/{leaf_id}`、`/v1/admin/milvus/*`                                    | 作为内部运维和验收能力                 |
-| 复核叶子幂等入库          | 已实现      | `POST /v1/kb/ingest`、`app/ingest.py`、`tests/test_ingest.py`                           | 保留                          |
-| LangGraph 八节点主图   | 已从本仓库删除  | 不再保留 `app/graph.py`、`app/snapshots.py`、`tests/test_graph.py`、`POST /v1/brain/tasks` | 由导师侧大脑服务交付，本进度不再记录          |
-| 大脑交互接口            | 已留出工人契约  | `POST /v1/agent/safety_experience_kb/invoke`、`app/agent_invoke.py`、`tests/test_agent_invoke.py` | 作为本智能体的唯一集成边界               |
-| 本地部署运行验证          | 当前受环境阻塞  | Docker Desktop Linux 引擎当前无法连接                                                         | 恢复 Docker 后重新执行数据库、向量库和接口验收 |
+| 工作域                     | 当前状态         | 现有证据                                                                                          | 调整后的处理                                   |
+| -------------------------- | ---------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| 工程初始化与输入基线       | 已完成           | `artifacts/phase1/input_manifest.json`、`scripts/validate_inputs.py`、FastAPI 健康检查            | 保留                                           |
+| PDF 原子叶子切分与人工复核 | 已完成           | `artifacts/phase2/leaves.jsonl`、`leaf_review.xlsx`、`validation_report.json`，共 105 条叶子      | 保留                                           |
+| KingbaseES 叶子存储        | 计划记录为已完成 | `app/retrieval.py`、`scripts/load_kb_leaves.py`、`sql/kb_leaf.sql`                                | 保留，待运行环境恢复后复核                     |
+| Milvus 向量检索            | 计划记录为已完成 | `app/retrieval.py`、`app/milvus_admin.py`、`scripts/load_milvus_vectors.py`                       | 保留，待运行环境恢复后复核                     |
+| 关键词检索与语义检索       | 已实现           | `POST /v1/knowledge/search`、`app/keyword_modes/`、`app/retrieval.py`                             | 作为智能体内部能力                             |
+| 原文引用问答               | 已实现           | `POST /v1/knowledge/query`、`app/query.py`                                                        | 作为智能体核心执行入口                         |
+| 空本体适配器               | 已实现           | `app/ontology.py`、`tests/test_ontology.py`                                                       | 保留四个只读方法，等待真实本体接入             |
+| 叶子回看与 Milvus 只读查看 | 已实现           | `GET /v1/kb/leaves/{leaf_id}`、`/v1/admin/milvus/*`                                               | 作为内部运维和验收能力                         |
+| 复核叶子幂等入库           | 已实现           | `POST /v1/kb/ingest`、`app/ingest.py`、`tests/test_ingest.py`                                     | 保留                                           |
+| LangGraph 八节点主图       | 已从本仓库删除   | 不再保留 `app/graph.py`、`app/snapshots.py`、`tests/test_graph.py`、`POST /v1/brain/tasks`        | 由导师侧大脑服务交付，本进度不再记录           |
+| 大脑交互接口               | 已留出工人契约   | `POST /v1/agent/safety_experience_kb/invoke`、`app/agent_invoke.py`、`tests/test_agent_invoke.py` | 作为本智能体的唯一集成边界                     |
+| 本地部署运行验证           | 当前受环境阻塞   | Docker Desktop Linux 引擎当前无法连接                                                             | 恢复 Docker 后重新执行数据库、向量库和接口验收 |
 
 完整测试在本次核对中运行了 60 项，其中 58 项通过。`test_current_leaf_matches_kingbase_text` 和 `test_missing_leaf_is_not_found` 依赖 Docker 引擎，当前分别报错和返回 503。该结果反映运行依赖尚未就绪，叶子回看逻辑需要在服务恢复后复核。
 
@@ -132,7 +132,7 @@
 
 ## 五、后续实施节点
 
-### 节点一  独立接口层
+### 节点一 独立接口层
 
 本节点已落地。
 
@@ -141,14 +141,14 @@
 - 问答结果封装为大脑工人契约，并回传任务标识。
 - `/v1/knowledge/query` 保留为本地知识问答入口，`/v1/agent/safety_experience_kb/invoke` 是大脑调用入口。
 
-### 节点二  智能体核心解耦
+### 节点二 智能体核心解耦
 
 - 保持 `app/query.py`、`app/retrieval.py`、`app/ontology.py` 的知识问答职责。
 - 智能体执行路径直接调用知识问答能力，状态边界保持在当前请求内。
 - 本服务不再依赖 `langgraph`，也不再编译主图或写入任务快照。
 - 主图节点、主图检查点和跨智能体调度由导师侧的大脑服务承载。
 
-### 节点三  契约验收
+### 节点三 契约验收
 
 - 正常问答返回完整引用，引用正文与叶子原文逐字一致。
 - `mode = slice` 能使用大脑传入的知识问题和 `ontology_pack`。
@@ -158,7 +158,7 @@
 - Milvus 故障时继续使用关键词路径回答。
 - 请求元数据在响应中保持一致，跨智能体调用由大脑侧发起。
 
-### 节点四  运行环境复核
+### 节点四 运行环境复核
 
 - 恢复 Docker Desktop Linux 引擎。
 - 复核 KingbaseES 105 条叶子与 Milvus 105 条向量的一致性。
@@ -173,7 +173,7 @@
 - [x] 独立的安全经验智能体请求响应模型完成。
 - [x] 大脑调用入口与原主图入口解耦完成，主图代码已删除。
 - [x] `answer` 和 `slice` 的请求映射与响应信封已有单元测试。现行原文对照仍在 Docker 恢复后复核。
-- [ ] Docker 依赖恢复后完成 KingbaseES、Milvus 和接口运行复核。
+- [x] Docker 依赖恢复后完成 KingbaseES、Milvus 和接口运行复核。
 - [x] 更新 `docs/执行进度.md`，主图进度已去除，并记录独立调用入口。
 
 ## 七、当前依赖与待确认项

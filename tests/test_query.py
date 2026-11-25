@@ -11,6 +11,7 @@ def leaf(**overrides: object) -> dict[str, object]:
     row: dict[str, object] = {
         "leaf_id": "kb-safety-2026-000000000001",
         "doc_name": "示例细则",
+        "title_name": "第一章 总则",
         "locator": "第一条",
         "leaf_type": "clause",
         "text": "严禁超温、超压运行。",
@@ -35,6 +36,7 @@ class AnswerAssemblyTest(unittest.TestCase):
         self.assertIn("出处：《示例细则》第一条。", speech)
         self.assertEqual(unquoted_residue(speech, ["严禁超温、超压运行。"]), "")
         self.assertEqual(result["output"]["answer_status"], "answered")
+        self.assertEqual(result["output"]["citations"][0]["title_name"], "第一章 总则")
         self.assertEqual(result["output"]["paths_used"], ["keyword", "vector"])
 
     def test_definition_does_not_use_other_leaf_types(self) -> None:

@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>安全经验知识智能体 · 大脑接口模拟</title>
+  <style>
+    :root {
+      --ink: #1c2830;
+      --muted: #5c6b76;
+      --line: #d5dee6;
+      --bg: #eef2f5;
+      --panel: #ffffff;
+      --accent: #0e4d5c;
+      --accent-2: #1a6b7a;
+      --chip: #e7eef2;
+      --ok: #1f7a4d;
+      --warn: #9a6700;
+      --bad: #a33b32;
+      --info: #1d4e89;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--bg);
+      font: 15px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    header {
+      background: var(--accent);
+      color: #f4fafb;
+      padding: 16px 24px 14px;
+    }
+    header h1 {
+      margin: 0 0 4px;
+      font-size: 20px;
+      font-weight: 650;
+    }
+    header p { margin: 0; color: #d5e7eb; font-size: 13px; }
+    .status-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      font-size: 12px;
+    }
+    .chip i {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #c5d4da;
+      display: inline-block;
+    }
+    .chip.ok i { background: #7ddea8; }
+    .chip.bad i { background: #f0a8a2; }
+    .chip.warn i { background: #f3d27a; }
+    main {
+      display: grid;
+      grid-template-columns: minmax(320px, 420px) 1fr;
+      gap: 16px;
+      padding: 16px;
+      align-items: start;
+    }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    h2 {
+      margin: 0 0 12px;
+      font-size: 16px;
+    }
+    label {
+      display: block;
+      margin: 10px 0 4px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    textarea, input[type="text"], select {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font: inherit;
+      color: inherit;
+      background: #fff;
+    }
+    textarea { min-height: 72px; resize: vertical; }
+    textarea.code, pre {
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .modes { display: flex; gap: 16px; margin-top: 4px; }
+    .modes label { margin: 0; color: var(--ink); font-size: 14px; }
+    .cases { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    button {
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent-2); }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+      padding: 8px 16px;
+    }
+    button.primary:disabled { opacity: 0.6; cursor: wait; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    details { margin-top: 12px; }
+    summary { cursor: pointer; color: var(--accent); }
+    .error { color: var(--bad); font-size: 13px; min-height: 1.2em; margin: 8px 0; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .badge {
+      border-radius: 999px;
+      padding: 2px 10px;
+      background: var(--chip);
+      font-size: 12px;
+    }
+    .badge.ok { background: #e5f6ec; color: var(--ok); }
+    .badge.warn { background: #fff4d6; color: var(--warn); }
+    .badge.bad { background: #fdeceb; color: var(--bad); }
+    .badge.info { background: #e7f0fa; color: var(--info); }
+    .speech {
+      white-space: pre-wrap;
+      background: #f7fafb;
+      border-left: 3px solid var(--accent);
+      padding: 10px 12px;
+      margin: 0 0 12px;
+    }
+    .empty { color: var(--muted); }
+    .cite, .card-item, .conflict {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 8px;
+    }
+    .cite h3, .conflict h3 { margin: 0 0 6px; font-size: 14px; }
+    .meta { color: var(--muted); font-size: 12px; }
+    .quote { white-space: pre-wrap; margin: 8px 0 0; }
+    pre {
+      background: #0f1c22;
+      color: #e7eef2;
+      border-radius: 8px;
+      padding: 12px;
+      overflow: auto;
+      max-height: 240px;
+      margin: 8px 0 0;
+    }
+    .contract {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 0 16px 16px;
+    }
+    .contract pre {
+      max-height: none;
+      white-space: pre;
+      overflow: auto;
+    }
+    .contract h2 { font-size: 16px; }
+    .history { margin: 0 16px 16px; }
+    .history ul { list-style: none; margin: 0; padding: 0; }
+    .history li {
+      display: grid;
+      grid-template-columns: 88px 1fr auto;
+      gap: 8px;
+      padding: 8px 0;
+      border-top: 1px solid var(--line);
+      cursor: pointer;
+    }
+    .history li:hover { background: #f7fafb; }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+      .history li { grid-template-columns: 1fr; }
+      .contract { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>安全经验知识智能体 · 大脑接口模拟</h1>
+    <p>按工人契约调用 POST /v1/agent/safety_experience_kb/invoke。每一轮都是独立请求，调用方固定为 brain-sim。</p>
+    <div class="status-row" id="status-row">
+      <span class="chip" id="chip-service"><i></i>服务检测中</span>
+    </div>
+  </header>
+  <main>
+    <section>
+      <h2>模拟大脑发问</h2>
+      <label for="question">问句</label>
+      <textarea id="question" placeholder="输入岗位会问的话"></textarea>
+      <label>模式</label>
+      <div class="modes">
+        <label><input type="radio" name="mode" value="answer" checked> answer</label>
+        <label><input type="radio" name="mode" value="slice"> slice</label>
+      </div>
+      <label>快捷用例</label>
+      <div class="cases" id="cases"></div>
+      <details>
+        <summary>高级信封字段</summary>
+        <label for="question-type">question_type（留空则传 null）</label>
+        <input id="question-type" type="text" placeholder="例如 数值参数类">
+        <label for="entities">entities</label>
+        <textarea id="entities" class="code"></textarea>
+        <label for="ontology-pack">ontology_pack</label>
+        <textarea id="ontology-pack" class="code"></textarea>
+        <label for="prior-turn">prior_turn（留空或 null）</label>
+        <textarea id="prior-turn" class="code" placeholder="null"></textarea>
+      </details>
+      <p class="error" id="form-error"></p>
+      <button class="primary" id="send" type="button">发送</button>
+    </section>
+    <section>
+      <div class="row">
+        <h2>本轮结果</h2>
+        <span class="meta" id="ids"></span>
+      </div>
+      <div id="result">
+        <p class="empty">还没有调用。选择快捷用例或输入问句后发送。</p>
+      </div>
+    </section>
+  </main>
+  <div class="contract">
+    <section>
+      <div class="row">
+        <h2>智能体收到大脑的请求</h2>
+        <button type="button" id="copy-request">复制</button>
+      </div>
+      <p class="meta" id="request-note">完整请求体。发送前是格式；发送后换成本次原文，字段不删减。</p>
+      <pre id="request-json">{
+  "task_id": "brain-task-001",
+  "request_id": "request-001",
+  "trace_id": "trace-001",
+  "actor": {
+    "user_id": "brain-sim"
+  },
+  "step_input": {
+    "mode": "answer",
+    "question": "泄漏后怎么处置",
+    "question_type": null,
+    "entities": {
+      "work_type": [],
+      "object_ids": []
+    },
+    "ontology_pack": {
+      "posts": [],
+      "equipment": [],
+      "leaf_ids": []
+    },
+    "prior_turn": null
+  }
+}</pre>
+    </section>
+    <section>
+      <div class="row">
+        <h2>智能体给出的回答</h2>
+        <button type="button" id="copy-response">复制</button>
+      </div>
+      <p class="meta" id="response-note">完整回答体。发送前是格式；发送后换成本次原文，字段不删减。失败时 output 增加 error。澄清时 status 为 need_clarify，候选写在 cards。</p>
+      <pre id="response-json">{
+  "task_id": "brain-task-001",
+  "request_id": "request-001",
+  "trace_id": "trace-001",
+  "status": "completed",
+  "speech": "突发性泄漏应当立即采取防范控制和应急处置措施，设置警戒区，处置泄漏点，防止事态扩大。\n出处：《国家管网集团站场设备设施泄漏管理细则》第二十三条。",
+  "output": {
+    "answer_status": "answered",
+    "question_type": "流程步骤类",
+    "paths_used": ["keyword", "vector"],
+    "citations": [
+      {
+        "leaf_id": "kb-safety-2026-d78d1ad9c3b5",
+        "doc_name": "国家管网集团站场设备设施泄漏管理细则",
+        "title_name": "第三章 管理内容第四节 泄漏处置",
+        "locator": "第二十三条",
+        "quote": "突发性泄漏应当立即采取防范控制和应急处置措施，设置警戒区，处置泄漏点，防止事态扩大。",
+        "level": "集团级"
+      }
+    ],
+    "conflicts": [],
+    "suggest_intent": null,
+    "ontology": {
+      "adapter": "empty",
+      "ran": false,
+      "called_remote": false,
+      "aligned": [],
+      "leaf_ids": []
+    }
+  },
+  "progress": {},
+  "cards": [],
+  "remote": {}
+}</pre>
+    </section>
+  </div>
+  <section class="history">
+    <h2>调用历史</h2>
+    <ul id="history"><li class="empty">本页刷新后清空。历史只留在浏览器内存里。</li></ul>
+  </section>
+  <script>
+    const INVOKE = "/v1/agent/safety_experience_kb/invoke";
+    const EMPTY_ENTITIES = { work_type: [], object_ids: [] };
+    const EMPTY_PACK = { posts: [], equipment: [], leaf_ids: [] };
+    const CASES = [
+      { label: "泄漏后怎么处置", mode: "answer", question: "泄漏后怎么处置" },
+      {
+        label: "密封点确定原则",
+        mode: "slice",
+        question: "密封点确定原则",
+        ontology_pack: { posts: [{ name: "运行岗" }], equipment: [], leaf_ids: ["kb-safety-2026-not-a-real-leaf"] }
+      },
+      { label: "这边漏了", mode: "answer", question: "这边漏了" },
+      { label: "有没有泄漏事故案例", mode: "answer", question: "有没有泄漏事故案例" },
+      { label: "LEAK-001 泄漏风险等级", mode: "answer", question: "泄漏风险等级分为几级？分别叫什么？" },
+      { label: "LEAK-046 爆炸极限", mode: "answer", question: "LNG 的爆炸极限是多少？" },
+      { label: "LEAK-052 台账是否每年更新", mode: "answer", question: "密封点台账是不是每年更新一次？" },
+      { label: "LEAK-061 那台泵", mode: "answer", question: "那台泵检修要注意什么？" },
+      { label: "LEAK-063 实时液位", mode: "answer", question: "TK-02 现在液位多少？" },
+      { label: "LEAK-065 罐顶动火", mode: "slice", question: "明天在 3 号罐罐顶动火要注意什么？" }
+    ];
+    const history = [];
+
+    const questionEl = document.getElementById("question");
+    const entitiesEl = document.getElementById("entities");
+    const packEl = document.getElementById("ontology-pack");
+    const priorEl = document.getElementById("prior-turn");
+    const typeEl = document.getElementById("question-type");
+    const errorEl = document.getElementById("form-error");
+    const resultEl = document.getElementById("result");
+    const historyEl = document.getElementById("history");
+    const idsEl = document.getElementById("ids");
+    const sendBtn = document.getElementById("send");
+
+    entitiesEl.value = JSON.stringify(EMPTY_ENTITIES, null, 2);
+    packEl.value = JSON.stringify(EMPTY_PACK, null, 2);
+
+    function newId(prefix) {
+      const raw = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now());
+      return prefix + "-" + raw.slice(0, 8);
+    }
+
+    function chip(ok, text) {
+      const span = document.createElement("span");
+      span.className = "chip " + (ok ? "ok" : "bad");
+      const dot = document.createElement("i");
+      span.append(dot, document.createTextNode(text));
+      return span;
+    }
+
+    async function loadStatus() {
+      const row = document.getElementById("status-row");
+      row.replaceChildren();
+      try {
+        const health = await fetch("/health");
+        const ready = await fetch("/ready");
+        const healthBody = await health.json();
+        const readyBody = await ready.json();
+        row.append(
+          chip(health.ok && healthBody.status === "ok", "服务 " + (healthBody.status || health.status)),
+          chip(readyBody.kingbase_configured, readyBody.kingbase_configured ? "金仓已配置" : "金仓未配置"),
+          chip(readyBody.milvus_configured, readyBody.milvus_configured ? "Milvus 已配置" : "Milvus 未配置"),
+          chip(readyBody.embedding_model_exists, readyBody.embedding_model_exists ? "向量模型已就绪" : "向量模型缺失"),
+          chip(readyBody.status === "ready", "就绪 " + (readyBody.status || "unknown"))
+        );
+      } catch (err) {
+        row.append(chip(false, "服务不可达"));
+      }
+    }
+
+    function setMode(mode) {
+      document.querySelector('input[name="mode"][value="' + mode + '"]').checked = true;
+    }
+
+    function applyCase(item) {
+      questionEl.value = item.question;
+      setMode(item.mode);
+      typeEl.value = item.question_type || "";
+      entitiesEl.value = JSON.stringify(item.entities || EMPTY_ENTITIES, null, 2);
+      packEl.value = JSON.stringify(item.ontology_pack || EMPTY_PACK, null, 2);
+      priorEl.value = item.prior_turn == null ? "" : JSON.stringify(item.prior_turn, null, 2);
+      errorEl.textContent = "";
+    }
+
+    function parseJsonField(text, fallbackEmpty) {
+      const trimmed = text.trim();
+      if (!trimmed) return fallbackEmpty;
+      return JSON.parse(trimmed);
+    }
+
+    function buildRequest() {
+      const question = questionEl.value.trim();
+      if (!question) throw new Error("问句不能为空");
+      const mode = document.querySelector('input[name="mode"]:checked').value;
+      const entities = parseJsonField(entitiesEl.value, EMPTY_ENTITIES);
+      const ontologyPack = parseJsonField(packEl.value, EMPTY_PACK);
+      const priorTurn = parseJsonField(priorEl.value, null);
+      return {
+        task_id: newId("brain"),
+        request_id: newId("request"),
+        trace_id: newId("trace"),
+        actor: { user_id: "brain-sim" },
+        step_input: {
+          mode: mode,
+          question: question,
+          question_type: typeEl.value.trim() || null,
+          entities: entities,
+          ontology_pack: ontologyPack,
+          prior_turn: priorTurn
+        }
+      };
+    }
+
+    function badge(text, kind) {
+      const span = document.createElement("span");
+      span.className = "badge" + (kind ? " " + kind : "");
+      span.textContent = text;
+      return span;
+    }
+
+    function statusKind(value) {
+      if (value === "completed" || value === "answered") return "ok";
+      if (value === "failed" || value === "conflict") return "bad";
+      if (value === "out_of_scope" || value === "need_clarify" || value === "not_found") return "warn";
+      return "info";
+    }
+
+    function addBlock(parent, title, node) {
+      const wrap = document.createElement("div");
+      const heading = document.createElement("h3");
+      heading.textContent = title;
+      wrap.append(heading, node);
+      parent.append(wrap);
+      return wrap;
+    }
+
+    function renderCitations(citations) {
+      const box = document.createElement("div");
+      if (!citations.length) {
+        const p = document.createElement("p");
+        p.className = "empty";
+        p.textContent = "没有引用";
+        box.append(p);
+        return box;
+      }
+      citations.forEach(function (item) {
+        const card = document.createElement("article");
+        card.className = "cite";
+        const title = document.createElement("h3");
+        title.textContent = [item.doc_name || "未命名文件", item.title_name, item.locator || "无定位"].filter(Boolean).join(" · ");
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = [item.leaf_id, item.level].filter(Boolean).join(" · ");
+        const quote = document.createElement("p");
+        quote.className = "quote";
+        quote.textContent = item.quote || "";
+        card.append(title, meta, quote);
+        box.append(card);
+      });
+      return box;
+    }
+
+    function renderConflicts(conflicts) {
+      const box = document.createElement("div");
+      if (!conflicts.length) {
+        const p = document.createElement("p");
+        p.className = "empty";
+        p.textContent = "没有冲突";
+        return box.append(p), box;
+      }
+      conflicts.forEach(function (item) {
+        const card = document.createElement("article");
+        card.className = "conflict";
+        const title = document.createElement("h3");
+        title.textContent = item.limit_name || "冲突";
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = "选用 " + (item.selected_leaf_id || "—") + " · " + (item.leaf_ids || []).join(", ");
+        const note = document.createElement("p");
+        note.textContent = item.note || "";
+        card.append(title, meta, note);
+        box.append(card);
+      });
+      return box;
+    }
+
+    function renderCards(cards) {
+      const box = document.createElement("div");
+      if (!cards.length) {
+        const p = document.createElement("p");
+        p.className = "empty";
+        p.textContent = "没有卡片";
+        box.append(p);
+        return box;
+      }
+      cards.forEach(function (item) {
+        const card = document.createElement("article");
+        card.className = "card-item";
+        const pre = document.createElement("pre");
+        pre.textContent = JSON.stringify(item, null, 2);
+        card.append(pre);
+        box.append(card);
+      });
+      return box;
+    }
+
+    function renderResult(entry) {
+      const body = entry.body || {};
+      const output = body.output && typeof body.output === "object" ? body.output : {};
+      idsEl.textContent = [body.task_id, body.request_id, body.trace_id].filter(Boolean).join(" · ");
+      resultEl.replaceChildren();
+      const badges = document.createElement("div");
+      badges.className = "badges";
+      badges.append(
+        badge("HTTP " + entry.httpStatus, entry.httpStatus >= 200 && entry.httpStatus < 300 ? "ok" : "bad"),
+        badge("status " + (body.status || "—"), statusKind(body.status)),
+        badge("answer_status " + (output.answer_status || "—"), statusKind(output.answer_status))
+      );
+      if (output.question_type) badges.append(badge(output.question_type, "info"));
+      if (output.suggest_intent) badges.append(badge("suggest_intent " + output.suggest_intent, "warn"));
+      if (output.error) badges.append(badge(output.error, "bad"));
+      if (Array.isArray(output.paths_used) && output.paths_used.length) {
+        badges.append(badge(output.paths_used.join(" + "), "info"));
+      }
+      const speech = document.createElement("p");
+      speech.className = "speech";
+      speech.textContent = body.speech || "（没有 speech）";
+      resultEl.append(badges, speech);
+      const citeTitle = document.createElement("h3");
+      citeTitle.textContent = "引用";
+      const conflictTitle = document.createElement("h3");
+      conflictTitle.textContent = "冲突";
+      const cardTitle = document.createElement("h3");
+      cardTitle.textContent = "卡片";
+      resultEl.append(
+        citeTitle,
+        renderCitations(Array.isArray(output.citations) ? output.citations : []),
+        conflictTitle,
+        renderConflicts(Array.isArray(output.conflicts) ? output.conflicts : []),
+        cardTitle,
+        renderCards(Array.isArray(body.cards) ? body.cards : [])
+      );
+      showExchange(entry);
+    }
+
+    function showExchange(entry) {
+      document.getElementById("request-json").textContent = JSON.stringify(entry.request, null, 2);
+      document.getElementById("response-json").textContent = JSON.stringify(entry.body, null, 2);
+      document.getElementById("request-note").textContent = "本次智能体收到的完整请求，字段未删减。";
+      document.getElementById("response-note").textContent = "本次智能体给出的完整回答，HTTP " + entry.httpStatus + "，字段未删减。";
+    }
+
+    function copyPre(buttonId, preId) {
+      document.getElementById(buttonId).addEventListener("click", function () {
+        const button = document.getElementById(buttonId);
+        navigator.clipboard.writeText(document.getElementById(preId).textContent).then(function () {
+          button.textContent = "已复制";
+        });
+      });
+    }
+
+    function renderHistory() {
+      historyEl.replaceChildren();
+      if (!history.length) {
+        const li = document.createElement("li");
+        li.className = "empty";
+        li.textContent = "本页刷新后清空。历史只留在浏览器内存里。";
+        historyEl.append(li);
+        return;
+      }
+      history.forEach(function (entry, index) {
+        const li = document.createElement("li");
+        const time = document.createElement("span");
+        time.className = "meta";
+        time.textContent = entry.time;
+        const q = document.createElement("span");
+        q.textContent = entry.request.step_input.question;
+        const mark = document.createElement("span");
+        mark.className = "meta";
+        const output = entry.body && entry.body.output ? entry.body.output : {};
+        mark.textContent = "HTTP " + entry.httpStatus + " · " + (output.answer_status || entry.body.status || "—");
+        li.append(time, q, mark);
+        li.addEventListener("click", function () { renderResult(history[index]); });
+        historyEl.append(li);
+      });
+    }
+
+    async function send() {
+      errorEl.textContent = "";
+      let payload;
+      try {
+        payload = buildRequest();
+      } catch (err) {
+        errorEl.textContent = err instanceof SyntaxError ? "高级字段不是合法 JSON" : err.message;
+        return;
+      }
+      sendBtn.disabled = true;
+      sendBtn.textContent = "发送中";
+      try {
+        const response = await fetch(INVOKE, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        let body;
+        try {
+          body = await response.json();
+        } catch (err) {
+          body = { status: "failed", speech: "", output: { error: "invalid_json" } };
+        }
+        const entry = {
+          time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+          httpStatus: response.status,
+          request: payload,
+          body: body
+        };
+        history.unshift(entry);
+        renderResult(entry);
+        renderHistory();
+      } catch (err) {
+        errorEl.textContent = "请求失败：" + err.message;
+      } finally {
+        sendBtn.disabled = false;
+        sendBtn.textContent = "发送";
+      }
+    }
+
+    const casesEl = document.getElementById("cases");
+    CASES.forEach(function (item) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = item.label;
+      button.addEventListener("click", function () { applyCase(item); });
+      casesEl.append(button);
+    });
+    sendBtn.addEventListener("click", send);
+    copyPre("copy-request", "request-json");
+    copyPre("copy-response", "response-json");
+    loadStatus();
+  </script>
+</body>
+</html>

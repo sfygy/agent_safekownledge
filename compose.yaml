@@ -1,0 +1,133 @@
+# 导师交付编排。应用镜像由 docker build 或 docker load 得到，不会从仓库拉取。
+# Kingbase 镜像使用导师机器上已有的本地镜像，不包含在应用 tar 里。
+
+services:
+  app:
+    image: lng-safety-kb:0.1.0
+    pull_policy: never
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      KINGBASE_HOST: kingbase
+      KINGBASE_PORT: "54321"
+      KINGBASE_USER: ${KINGBASE_USER:-system}
+      KINGBASE_DB: ${KINGBASE_DB:-lng_kb}
+      KINGBASE_PASSWORD: ${KINGBASE_PASSWORD:?Set KINGBASE_PASSWORD in .env}
+      KINGBASE_URL: jdbc:kingbase8://kingbase:54321/lng_kb
+      MILVUS_URI: http://milvus:19530
+      BGE_MODEL_PATH: /models/bge-m3
+    volumes:
+      - ${BGE_MODEL_HOST_PATH:-./models/bge-m3}:/models/bge-m3:ro
+    depends_on:
+      kingbase:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  kingbase:
+    image: kingbase_v009r001c010b0004_single_x86:v1
+    pull_policy: never
+    container_name: kingbase
+    ports:
+      - "127.0.0.1:54321:54321"
+    environment:
+      NEED_START: "yes"
+      DB_USER: ${KINGBASE_USER:-system}
+      DB_PASSWORD: ${KINGBASE_PASSWORD:?Set KINGBASE_PASSWORD in .env}
+      DB_MODE: pg
+      ENCODING: utf8
+    volumes:
+      - kingbase_data:/home/kingbase/userdata
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "export PGPASSWORD=\"$$DB_PASSWORD\"; ksql=/home/kingbase/install/kingbase/bin/ksql; for db in lng_kb kingbase test template1 postgres; do \"$$ksql\" -U \"$$DB_USER\" -d \"$$db\" -tA -c 'SELECT 1' >/dev/null 2>&1 && exit 0; done; exit 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.25
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
+      ETCD_SNAPSHOT_COUNT: "50000"
+    volumes:
+      - lng_milvus_etcd:/etcd
+    command: etcd -advertise-client-urls=http://etcd:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    restart: unless-stopped
+
+  minio:
+    image: quay.io/minio/minio:RELEASE.2024-12-18T13-15-44Z
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - lng_milvus_minio:/minio_data
+    command: server /minio_data --console-address ":9001"
+    restart: unless-stopped
+
+  milvus:
+    image: milvusdb/milvus:v3.0.2
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      MINIO_ADDRESS: minio:9000
+      MINIO_ACCESS_KEY_ID: minioadmin
+      MINIO_SECRET_ACCESS_KEY: minioadmin
+    volumes:
+      - lng_milvus_data:/var/lib/milvus
+    ports:
+      - "127.0.0.1:19530:19530"
+    depends_on:
+      - etcd
+      - minio
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 40s
+
+  attu:
+    profiles: ["view"]
+    image: zilliz/attu:v3.0.2
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      MILVUS_ADDRESS: milvus:19530
+      MILVUS_NAME: lng-milvus
+      ATTU_AUTH_MODE: none
+    depends_on:
+      - milvus
+    restart: unless-stopped
+
+volumes:
+  kingbase_data:
+  lng_milvus_etcd:
+  lng_milvus_minio:
+  lng_milvus_data:
