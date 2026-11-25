@@ -1,7 +1,7 @@
 [project]
 name = "lng-safety-kb"
 version = "0.1.0"
-description = "FastAPI and LangGraph service for LNG safety experience knowledge retrieval"
+description = "FastAPI service for the LNG safety experience knowledge agent"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115",
@@ -20,7 +20,6 @@ exclude = ["00输入*", "处理文件*", "artifacts*"]
 
 [project.optional-dependencies]
 runtime = [
-  "langgraph>=0.2",
   "langchain-openai>=0.2",
   "pymilvus>=2.5",
   "sentence-transformers>=3.0",

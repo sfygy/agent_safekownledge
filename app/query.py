@@ -430,6 +430,19 @@ def answer_from_hits(
     return _completed(speech, output)
 
 
+def out_of_scope_result(query: str) -> dict[str, Any]:
+    """Return the fixed out-of-scope response without searching."""
+
+    return _out_of_scope(classify_query(query))
+
+
+def not_found_result(question_type: str | None) -> dict[str, Any]:
+    """Return a fixed not-found response with no citations."""
+
+    output = _empty_output(question_type, [], None)
+    return _completed(_not_found_speech(question_type), output)
+
+
 def _out_of_scope(intent: QueryIntent) -> dict[str, Any]:
     speech = "这个问题交给应急处置。" if intent.scope == "emergency" else "这个问题交给实时或统计查询。"
     output = _empty_output(None, [], intent.suggest_intent)
@@ -454,13 +467,22 @@ def answer_question(
     limit: int = 5,
     keyword_search: Any = None,
     vector_search: Any = None,
+    ontology_client: Any = None,
+    ontology_pack: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Run path 2 and path 3, then cite KingbaseES text."""
+    """Run path 2 and path 3, and consult the empty path 1 adapter when needed.
+
+    Path 1 may record leaf ids. Those ids are not citations. Quotes still come
+    from the KingbaseES rows found by keyword or vector search.
+    """
 
     intent = classify_query(query)
     if intent.scope != "knowledge_qa":
         return _out_of_scope(intent)
 
+    from app.ontology import run_path1
+
+    path1 = run_path1(query, intent.question_type, client=ontology_client, ontology_pack=ontology_pack)
     if keyword_search is None or vector_search is None:
         from app.retrieval import search_keywords, search_vectors
 
@@ -481,10 +503,18 @@ def answer_question(
     except Exception:
         vector_hits = []
         vector_ok = False
-    return answer_from_hits(
+    result = answer_from_hits(
         query,
         keyword_hits,
         vector_hits,
         limit=bounded,
         vector_ok=vector_ok,
     )
+    allowed = {hit["leaf_id"] for hit in keyword_hits + vector_hits}
+    output = result.get("output")
+    if isinstance(output, dict):
+        citations = output.get("citations")
+        if isinstance(citations, list):
+            output["citations"] = [item for item in citations if item.get("leaf_id") in allowed]
+        output["ontology"] = path1
+    return result

@@ -18,7 +18,7 @@ from psycopg.rows import dict_row
 from pymilvus import MilvusClient
 
 from app.config import load_settings
-from app.storage_mapping import MILVUS_COLLECTION, MILVUS_PRIMARY_KEY
+from app.storage_mapping import KINGBASE_LEAF_FIELDS, MILVUS_COLLECTION, MILVUS_PRIMARY_KEY
 from app.text_embedder import BgeTextEmbedder
 
 
@@ -95,6 +95,12 @@ FROM kb.kb_leaf
 WHERE valid = '现行' AND leaf_id = ANY(%(ids)s)
 """.format(columns=", ".join(LEAF_COLUMNS))
 
+_CURRENT_LEAF_SQL = """
+SELECT {columns}
+FROM kb.kb_leaf
+WHERE leaf_id = %(leaf_id)s AND valid = '现行'
+""".format(columns=", ".join(KINGBASE_LEAF_FIELDS))
+
 
 def _kingbase_password() -> str:
     configured = os.getenv("KINGBASE_PASSWORD", "")
@@ -146,6 +152,19 @@ def fetch_leaves(leaf_ids: list[str]) -> dict[str, dict[str, Any]]:
     with connect_kingbase() as connection:
         rows = connection.execute(_BY_IDS_SQL, {"ids": leaf_ids}).fetchall()
     return {row["leaf_id"]: row for row in rows}
+
+
+def get_current_leaf(leaf_id: str) -> dict[str, Any] | None:
+    """Return one current KingbaseES leaf, or None when it is missing or repealed."""
+
+    normalized = leaf_id.strip()
+    if not normalized:
+        return None
+    with connect_kingbase() as connection:
+        row = connection.execute(_CURRENT_LEAF_SQL, {"leaf_id": normalized}).fetchone()
+    if row is None:
+        return None
+    return {column: row[column] for column in KINGBASE_LEAF_FIELDS}
 
 
 @lru_cache(maxsize=1)

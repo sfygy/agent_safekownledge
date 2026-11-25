@@ -2,7 +2,7 @@
 
 ## Summary
 
-完成路径 2 和路径 3 的可运行服务，并保留 LangGraph 八节点主图骨架。
+完成路径 2 和路径 3 的可运行服务。本服务是安全经验知识智能体，按工人契约接受大脑调用，不实现场站智能大脑的 LangGraph 八节点主图。
 
 - 路径 2 使用 KingbaseES 关键词检索。
 - 路径 3 使用 Milvus＋bge-m3 语义检索。
@@ -14,7 +14,7 @@
 
 ## 当前执行状态
 
-更新时间为 2026-11-24，当前阶段为 **阶段二：PDF 叶子切分与 JSONL 校验**。阶段一已完成，阶段二工作节点一、叶子人工复核、KingbaseES 叶子入库、Milvus 正文向量入库、路径 2 与路径 3 检索，以及原文引用问答已完成。
+更新时间为 2026-11-25，当前阶段为 **阶段二：PDF 叶子切分与 JSONL 校验**。阶段一已完成。阶段二已完成叶子切分、人工复核、金仓入库、向量入库、两条检索路径、原文引用问答、按叶子 ID 回看原文、Milvus 只读查看、复核叶子的幂等入库、路径 1 的空本体适配器、DBeaver 只读查看说明，以及面向大脑的一次调用接口。Docker Desktop Linux 引擎恢复后，已复核金仓 105 条现行叶子与 Milvus 105 条向量的叶子 ID 一致。模拟大脑已完成正常回答、`slice`、`out_of_scope`、`not_found` 和依赖失败五类接口验收。八节点主图、主图检查点和 `POST /v1/brain/tasks` 已从本仓库去除。
 
 已验证的环境事实如下。
 
@@ -76,7 +76,19 @@
 
 阶段二路径 2 和路径 3 已可检索。关键词检索走 `kb.kb_leaf`，向量检索走 `clause_chunks` 后按 `leaf_id` 回查金仓原文。接口是 `POST /v1/knowledge/search`。
 
-阶段二原文引用问答已可调用。接口是 `POST /v1/knowledge/query`。默认同时跑路径 2 和路径 3，`speech` 引用金仓原文，不改写叶子里的数字和义务词。下一工作节点是 LangGraph 八节点最小闭环，节点 7 验收这些引用。
+阶段二原文引用问答已可调用。接口是 `POST /v1/knowledge/query`。默认同时跑路径 2 和路径 3，`speech` 引用金仓原文，不改写叶子里的数字和义务词。
+
+阶段二面向大脑的调用入口是 `POST /v1/agent/safety_experience_kb/invoke`。请求使用 `task_id`、`request_id`、`trace_id`、`actor` 和 `step_input`。`step_input.mode` 取 `answer` 或 `slice`。响应按工人契约返回 `status`、`speech`、`output`、`progress`、`cards` 和 `remote`，并回传上述三个标识。幂等、确认卡、定时续跑和跨智能体调度由大脑负责。
+
+阶段二可以按叶子 ID 回看现行原文。接口是 `GET /v1/kb/leaves/{leaf_id}`，正文来自 `kb.kb_leaf.text`。
+
+阶段二可以只读查看 Milvus。集合列表、抽样和向量检索都不返回条款正文。
+
+阶段二可以幂等导入复核通过的叶子。接口是 `POST /v1/kb/ingest`。重复导入按原 `leaf_id` 更新，不新增叶子 ID。正文未变化时不重算向量。
+
+阶段二路径 1 使用空本体适配器。四个只读方法不访问真实本体。空结果不进入引用，条款正文仍来自金仓。
+
+阶段二可以按 DBeaver 指南用只读用户 `kb_reader` 查看金仓叶子正文。示例连接不保存真实密码。Milvus 仍走只读接口，不作为引用。下一工作节点是本地部署运行手册。
 
 人工复核工作簿按页码、`title_name` 和 `locator` 对照 PDF，复核结论填写在 `复核清单` 页的 `复核状态`、`切分结论`、`字段修订`、`复核人` 和 `复核日期` 列。正文或标签修订时保持 `locator` 不变，叶子 ID 可以继续沿用。
 
@@ -108,21 +120,23 @@ KingbaseES 本节点已建立：
 - `kb.kb_ingest_batch`
 - `kb.v_kb_leaf_overview`
 
-后续仍保留：
+后续仍保留的查看视图：
 
-- `brain.lg_checkpoint`
 - `brain.kb_vector_audit`
 - `brain.v_kb_vector_overview`
 - `brain.v_kb_ingest_status`
 - `brain.v_kb_search_trace`
 
-### FastAPI 和 LangGraph
+主图检查点由大脑服务维护，不在本仓库建表。
+
+### FastAPI
 
 提供以下接口。
 
 - `POST /v1/kb/ingest`
+- `POST /v1/knowledge/search`
 - `POST /v1/knowledge/query`
-- `POST /v1/brain/tasks`
+- `POST /v1/agent/safety_experience_kb/invoke`
 - `GET /v1/kb/leaves/{leaf_id}`
 - `GET /v1/admin/milvus/collections`
 - `GET /v1/admin/milvus/collections/{name}/sample`
@@ -130,13 +144,7 @@ KingbaseES 本节点已建立：
 - `GET /health`
 - `GET /ready`
 
-LangGraph 实现节点 1、2、3、4、5、6、7、8 的最小闭环。
-
-- 节点 2 识别 `knowledge_qa` 和问题类型。
-- 节点 3 只派发 `safety_experience_kb`。
-- 节点 6 并行执行关键词检索和语义检索。
-- 节点 7 校验引用、数值、义务词和输出结构。
-- 不属于知识问答的问题返回 `out_of_scope` 或 `suggest_intent`。
+大脑调用入口遵循《场站智能大脑异构智能体接入方案》的工人契约。本服务处理当前一次 `step_input`，返回结构化 `output` 和 `speech`。应急和实时问题返回 `out_of_scope` 与 `suggest_intent`，由大脑改派。本仓库不编译八节点主图。
 
 ### DBeaver 查看能力
 
@@ -167,7 +175,7 @@ DBeaver 官方支持列表没有 Milvus 条目，因此 Milvus 通过两种方�
 
 提供本地 Docker Compose 配置。
 
-- FastAPI＋LangGraph
+- FastAPI 安全经验知识智能体
 - Milvus
 - etcd
 - MinIO

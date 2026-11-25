@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
+from app.agent_invoke import AgentInvokeRequest, invoke_agent
 from app.config import load_settings
 
 
@@ -25,6 +26,8 @@ def ready() -> dict[str, object]:
         "embedding_model_exists": settings.embedding_configured,
         "kingbase_configured": bool(settings.kingbase_url),
         "milvus_configured": bool(settings.milvus_uri),
+        "ontology_adapter": "empty",
+        "ontology_remote": False,
     }
 
 
@@ -36,6 +39,78 @@ class KnowledgeSearchRequest(BaseModel):
 class KnowledgeQueryRequest(BaseModel):
     query: str = Field(min_length=1)
     limit: int = Field(default=5, ge=1, le=5)
+
+
+@app.get("/v1/kb/leaves/{leaf_id}")
+def kb_leaf(leaf_id: str) -> dict[str, object]:
+    from fastapi import HTTPException
+    from fastapi.responses import JSONResponse
+
+    from app.retrieval import get_current_leaf
+
+    try:
+        leaf = get_current_leaf(leaf_id)
+    except Exception:
+        return JSONResponse(
+            status_code=503,
+            content={"status": "failed", "error": "kingbase_unavailable"},
+        )
+    if leaf is None:
+        raise HTTPException(status_code=404, detail="现行叶子不存在")
+    return leaf
+
+
+class MilvusSearchRequest(BaseModel):
+    query: str = Field(min_length=1)
+    collection: str = "clause_chunks"
+    limit: int = Field(default=5, ge=1, le=20)
+
+
+@app.get("/v1/admin/milvus/collections")
+def milvus_collections() -> dict[str, object]:
+    from fastapi.responses import JSONResponse
+
+    from app.milvus_admin import list_collections
+
+    try:
+        return list_collections()
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "failed", "error": "milvus_unavailable"})
+
+
+@app.get("/v1/admin/milvus/collections/{name}/sample")
+def milvus_sample(name: str, limit: int = 5) -> dict[str, object]:
+    from fastapi import HTTPException
+    from fastapi.responses import JSONResponse
+
+    from app.milvus_admin import sample_collection
+
+    bounded = min(max(limit, 1), 20)
+    try:
+        sample = sample_collection(name, limit=bounded)
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "failed", "error": "milvus_unavailable"})
+    if sample is None:
+        raise HTTPException(status_code=404, detail="集合不存在")
+    return sample
+
+
+@app.post("/v1/admin/milvus/search")
+def milvus_search(request: MilvusSearchRequest) -> dict[str, object]:
+    from fastapi import HTTPException
+    from fastapi.responses import JSONResponse
+
+    from app.milvus_admin import search_collection
+
+    if len(request.query.strip()) < 2:
+        raise HTTPException(status_code=400, detail="问句至少两个字")
+    try:
+        result = search_collection(request.collection, request.query, limit=request.limit)
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "failed", "error": "milvus_unavailable"})
+    if result is None:
+        raise HTTPException(status_code=404, detail="集合不存在")
+    return result
 
 
 @app.post("/v1/knowledge/search")
@@ -55,3 +130,45 @@ def knowledge_query(request: KnowledgeQueryRequest) -> dict[str, object]:
     if result["status"] == "failed":
         return JSONResponse(status_code=503, content=result)
     return result
+
+
+@app.post("/v1/agent/safety_experience_kb/invoke")
+def safety_experience_invoke(request: AgentInvokeRequest) -> dict[str, object]:
+    from fastapi.responses import JSONResponse
+
+    result = invoke_agent(request)
+    if result["status"] == "failed":
+        return JSONResponse(status_code=503, content=result)
+    return result
+
+
+class IngestRequest(BaseModel):
+    leaves_path: str | None = None
+    review_path: str | None = None
+    manifest_path: str | None = None
+
+
+@app.post("/v1/kb/ingest")
+def kb_ingest(request: IngestRequest | None = None) -> dict[str, object]:
+    from fastapi import HTTPException
+    from fastapi.responses import JSONResponse
+
+    from app.ingest import DEFAULT_LEAVES, DEFAULT_MANIFEST, DEFAULT_REVIEW, PROJECT_ROOT, ingest_reviewed
+
+    payload = request or IngestRequest()
+
+    def resolve(value: str | None, default):
+        if not value:
+            return default
+        return PROJECT_ROOT / value
+
+    try:
+        return ingest_reviewed(
+            resolve(payload.leaves_path, DEFAULT_LEAVES),
+            resolve(payload.review_path, DEFAULT_REVIEW),
+            resolve(payload.manifest_path, DEFAULT_MANIFEST),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "failed", "error": "ingest_failed"})
