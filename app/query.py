@@ -1,8 +1,8 @@
-"""Answer a question from path 2 and path 3.
+"""Answer one question from the internal graph.
 
-Both paths run for a knowledge question. The spoken answer is assembled from
-KingbaseES leaf text. Numbers and obligation words stay inside those
-sentences; this module does not paraphrase them.
+Path 1, path 2, and path 3 run together for a knowledge question. The spoken
+answer is assembled from KingbaseES leaf text. Numbers and obligation words
+stay inside those sentences; this module does not paraphrase them.
 """
 
 from __future__ import annotations
@@ -73,6 +73,10 @@ _BOOST_LEAF_TYPES = {
     "物料设备属性类": frozenset({"limit"}),
     "是否判定类": frozenset({"clause", "limit"}),
 }
+# Path 3 still runs for these types, but a vector leaf can be merged only when
+# path 2 returned the same leaf. The other seven knowledge types may cite a
+# vector leaf after its KingbaseES lookup has succeeded.
+_VECTOR_RECALL_ONLY = frozenset({"条款规定类", "数值参数类", "物料设备属性类"})
 
 _LOWER_BOUND = re.compile(r"不低于|不小于|大于等于|不少于|以上")
 _UPPER_BOUND = re.compile(r"不超过|不高于|不大于|小于等于|以下")
@@ -101,6 +105,25 @@ def classify_query(query: str) -> QueryIntent:
         if any(marker in compact for marker in markers):
             return QueryIntent("knowledge_qa", question_type, None)
     return QueryIntent("knowledge_qa", "条款规定类", None)
+
+
+def filter_vector_hits(
+    question_type: str | None,
+    keyword_hits: list[dict[str, Any]],
+    vector_hits: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Drop vector-only leaves for the three recall-only question types.
+
+    Clause, numeric, and material questions keep a vector leaf only when its
+    ``leaf_id`` is also in the keyword hits. The other seven types keep every
+    vector leaf that was already resolved to a KingbaseES row.
+    """
+
+    kind = question_type or "条款规定类"
+    if kind not in _VECTOR_RECALL_ONLY:
+        return list(vector_hits)
+    keyword_ids = {hit.get("leaf_id") for hit in keyword_hits if hit.get("leaf_id")}
+    return [hit for hit in vector_hits if hit.get("leaf_id") in keyword_ids]
 
 
 def merge_hits(
@@ -471,51 +494,26 @@ def answer_question(
     ontology_client: Any = None,
     ontology_pack: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Run path 2 and path 3, and consult the empty path 1 adapter when needed.
+    """Classify locally and invoke the internal graph for this one question.
 
-    Path 1 may record leaf ids. Those ids are not citations. Quotes still come
-    from the KingbaseES rows found by keyword or vector search.
+    The graph runs path 1, path 2, and path 3 together. Path 1 may record leaf
+    ids. Those ids are not citations. Quotes still come from keyword hits and
+    from vector hits that pass the question-type rule.
     """
 
-    intent = classify_query(query)
-    if intent.scope != "knowledge_qa":
-        return _out_of_scope(intent)
-
-    from app.ontology import run_path1
-
-    path1 = run_path1(query, intent.question_type, client=ontology_client, ontology_pack=ontology_pack)
-    if keyword_search is None or vector_search is None:
-        from app.retrieval import search_keywords, search_vectors
-
-        if keyword_search is None:
-            keyword_search = search_keywords
-        if vector_search is None:
-            vector_search = search_vectors
+    from app.agent_graph import get_agent_graph
 
     bounded = max(1, min(limit, MAX_CITATIONS))
     recall = max(bounded, _RECALL_FLOOR)
-    try:
-        keyword_hits = keyword_search(query, limit=recall)
-    except Exception:
-        return _store_failed(intent)
-    try:
-        vector_hits = vector_search(query, limit=recall)
-        vector_ok = True
-    except Exception:
-        vector_hits = []
-        vector_ok = False
-    result = answer_from_hits(
-        query,
-        keyword_hits,
-        vector_hits,
-        limit=bounded,
-        vector_ok=vector_ok,
+    final = get_agent_graph().invoke(
+        {"query": query, "limit": bounded, "recall": recall},
+        config={
+            "configurable": {
+                "keyword_search": keyword_search,
+                "vector_search": vector_search,
+                "ontology_client": ontology_client,
+                "ontology_pack": ontology_pack,
+            }
+        },
     )
-    allowed = {hit["leaf_id"] for hit in keyword_hits + vector_hits}
-    output = result.get("output")
-    if isinstance(output, dict):
-        citations = output.get("citations")
-        if isinstance(citations, list):
-            output["citations"] = [item for item in citations if item.get("leaf_id") in allowed]
-        output["ontology"] = path1
-    return result
+    return final["result"]

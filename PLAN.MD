@@ -76,7 +76,7 @@
 
 阶段二路径 2 和路径 3 已可检索。关键词检索走 `kb.kb_leaf`，向量检索走 `clause_chunks` 后按 `leaf_id` 回查金仓原文。接口是 `POST /v1/knowledge/search`。
 
-阶段二原文引用问答已可调用。接口是 `POST /v1/knowledge/query`。默认同时跑路径 2 和路径 3，`speech` 引用金仓原文，不改写叶子里的数字和义务词。
+阶段二原文引用问答已可调用。接口是 `POST /v1/knowledge/query`。阶段二当时是同一次请求内先后调用路径 2 和路径 3，并行和题型限制见阶段三。`speech` 引用金仓原文，不改写叶子里的数字和义务词。
 
 阶段二面向大脑的调用入口是 `POST /v1/agent/safety_experience_kb/invoke`。请求使用 `task_id`、`request_id`、`trace_id`、`actor` 和 `step_input`。`step_input.mode` 取 `answer` 或 `slice`。响应按工人契约返回 `status`、`speech`、`output`、`progress`、`cards` 和 `remote`，并回传上述三个标识。幂等、确认卡、定时续跑和跨智能体调度由大脑负责。
 
@@ -252,3 +252,25 @@ DBeaver 官方支持列表没有 Milvus 条目，因此 Milvus 通过两种方�
 - 当前 Docker 已加载 KingbaseES 镜像，启动容器前需要确认持久化目录和本地端口未被占用。
 - DBeaver 需求已纳入当前计划，KingbaseES 使用 JDBC 连接，Milvus 使用审计视图和只读管理接口查看。
 - 向量库只保留主键 `leaf_id` 和正文 `text` 的向量。`title_name` 是相对设计文档补充的叶子属性，写入 KingbaseES，不写入 Milvus。
+
+## 阶段三 智能体内部工作流
+
+本服务内用一张 LangGraph 编排一次知识问答。图在 `app/agent_graph.py`，不挂检查点，也不中断等待。`answer_question` 组初始状态并调用这张图。入口、工人信封和 `speech` 拼接保持原样。
+
+知识问答同时启动三条路径：
+
+- 路径 1 调用现有空本体适配器。概念题和比较题仍立即返回 `ran: false`。异常时 `leaf_ids` 和 `aligned` 为空，不阻断另外两路。路径 1 的空结果和 `leaf_ids` 不进入引用。
+- 路径 2 为金仓关键词检索。失败时返回 `failed` / `kingbase_unavailable`，异常文本不进入 `speech`。
+- 路径 3 为向量召回后回查金仓。检索失败时不写入 `vector`。检索跑通后，即使筛选掉全部向量命中，`paths_used` 仍保留 `vector`。
+
+路径 3 每次知识问答都启动。下面三类只作召回：向量叶子必须同时出现在路径 2 中，才进入合并和引用。仅向量命中的叶子不进入 `citations`，其正文中的数字也不会写进回答。
+
+- 条款规定类（无标记时的默认类）
+- 数值参数类
+- 物料设备属性类
+
+其余七类允许引用回查成功的向量叶子：流程步骤类、概念原理类、比较差异类、案例经验类、职责归属类、是否判定类、查找定位类。数值题仍优先使用带 `limit_value`、`limit_unit`、`limit_condition` 的路径 2 叶子。
+
+`speech` 仍先贴金仓原文，再写出处，不改写叶子里的数字和义务词。
+
+大脑的八节点主图、主图检查点和 WeAgent 工作流仍不在本仓库。LangGraph 只编排本智能体这一次问答。

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from app.query import answer_from_hits, answer_question, unquoted_residue
+from app.query import answer_from_hits, answer_question, filter_vector_hits, unquoted_residue
 
 
 def leaf(**overrides: object) -> dict[str, object]:
@@ -254,6 +254,113 @@ class AnswerAssemblyTest(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["output"]["error"], "kingbase_unavailable")
         self.assertNotIn("secret", result["speech"])
+        self.assertNotIn("secret", str(result["output"]))
+
+    def test_recall_only_types_drop_vector_only_leaves(self) -> None:
+        shared = leaf(leaf_id="shared", text="两边都有的条款。", score=8)
+        only_vector = leaf(leaf_id="vector-only", locator="第二条", text="仅向量命中。", path="vector", score=0.9)
+        for question_type in ("条款规定类", "数值参数类", "物料设备属性类", None):
+            kept = filter_vector_hits(question_type, [shared], [dict(shared), only_vector])
+            self.assertEqual([item["leaf_id"] for item in kept], ["shared"])
+        kept = filter_vector_hits("流程步骤类", [shared], [dict(shared), only_vector])
+        self.assertEqual([item["leaf_id"] for item in kept], ["shared", "vector-only"])
+
+    def test_numeric_question_does_not_quote_a_vector_only_number(self) -> None:
+        keyword = leaf(
+            leaf_id="path2-limit",
+            leaf_type="limit",
+            locator="第1条",
+            text="氧含量不低于19.5%。",
+            obligation="shall",
+            limit_name="氧含量",
+            limit_value="19.5",
+            limit_unit="%",
+            limit_condition="受限空间",
+            score=10,
+        )
+        vector_only = leaf(
+            leaf_id="vector-only",
+            leaf_type="limit",
+            locator="第9条",
+            text="氧含量不超过18%。",
+            obligation="shall",
+            limit_name="氧含量",
+            limit_value="18",
+            limit_unit="%",
+            limit_condition="受限空间",
+            path="vector",
+            score=0.99,
+        )
+        result = answer_question(
+            "氧含量多少",
+            keyword_search=lambda _query, limit: [keyword],
+            vector_search=lambda _query, limit: [vector_only],
+        )
+        self.assertEqual(result["output"]["question_type"], "数值参数类")
+        self.assertEqual([item["leaf_id"] for item in result["output"]["citations"]], ["path2-limit"])
+        self.assertEqual(result["output"]["answer_status"], "answered")
+        self.assertIn("氧含量不低于19.5%。", result["speech"])
+        self.assertNotIn("18%", result["speech"])
+        self.assertEqual(result["output"]["paths_used"], ["keyword", "vector"])
+
+    def test_clause_and_material_questions_drop_vector_only_leaves(self) -> None:
+        cases = (
+            ("密封点确定原则", "条款规定类", "密封点按法兰核算。"),
+            ("垫片材质", "物料设备属性类", "法兰垫片采用金属缠绕垫。"),
+        )
+        for query, question_type, keyword_text in cases:
+            keyword = leaf(leaf_id="path2", text=keyword_text, score=8)
+            vector_only = leaf(
+                leaf_id="vector-only",
+                locator="第二条",
+                text="仅向量命中的 18% 说明。",
+                path="vector",
+                score=0.99,
+            )
+            result = answer_question(
+                query,
+                keyword_search=lambda _query, limit, row=keyword: [row],
+                vector_search=lambda _query, limit: [vector_only],
+            )
+            self.assertEqual(result["output"]["question_type"], question_type)
+            self.assertEqual([item["leaf_id"] for item in result["output"]["citations"]], ["path2"])
+            self.assertIn(keyword_text, result["speech"])
+            self.assertNotIn("仅向量命中", result["speech"])
+            self.assertNotIn("18%", result["speech"])
+            self.assertEqual(result["output"]["paths_used"], ["keyword", "vector"])
+
+    def test_filtered_vector_hits_still_record_vector_path(self) -> None:
+        result = answer_question(
+            "密封点确定原则",
+            keyword_search=lambda _query, limit: [],
+            vector_search=lambda _query, limit: [
+                leaf(leaf_id="vector-only", text="仅向量命中的条款。", path="vector", score=0.8)
+            ],
+        )
+        self.assertEqual(result["output"]["answer_status"], "not_found")
+        self.assertEqual(result["output"]["citations"], [])
+        self.assertEqual(result["output"]["paths_used"], ["keyword", "vector"])
+        self.assertNotIn("仅向量命中", result["speech"])
+
+    def test_disposal_still_ranks_the_recalled_vector_step_first(self) -> None:
+        weak = leaf(leaf_id="weak", locator="第七条", text="负责建立健全泄漏记录。", score=6)
+        vector = leaf(
+            leaf_id="disposal",
+            locator="第二十三条",
+            leaf_type="step",
+            text="突发性泄漏应当立即采取防范控制和应急处置措施，设置警戒区，处置泄漏点，防止事态扩大。",
+            obligation="shall",
+            path="vector",
+            score=0.78,
+        )
+        result = answer_question(
+            "泄漏后怎么处置",
+            keyword_search=lambda _query, limit: [weak],
+            vector_search=lambda _query, limit: [vector],
+        )
+        self.assertEqual(result["output"]["question_type"], "流程步骤类")
+        self.assertEqual(result["output"]["citations"][0]["leaf_id"], "disposal")
+        self.assertIn("应当立即采取防范控制和应急处置措施", result["speech"])
 
 
 if __name__ == "__main__":
