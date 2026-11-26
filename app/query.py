@@ -493,6 +493,7 @@ def answer_question(
     vector_search: Any = None,
     ontology_client: Any = None,
     ontology_pack: dict[str, Any] | None = None,
+    conclude: Any = None,
 ) -> dict[str, Any]:
     """Classify locally and invoke the internal graph for this one question.
 
@@ -516,4 +517,9 @@ def answer_question(
             }
         },
     )
-    return final["result"]
+    result = final["result"]
+    if conclude is not None:
+        from app.conclude import attach_conclusion
+
+        result = attach_conclusion(result, query, conclude)
+    return result

@@ -1,5 +1,5 @@
-# 导师交付编排。应用镜像由 docker build 或 docker load 得到，不会从仓库拉取。
-# Kingbase 镜像使用导师机器上已有的本地镜像，不包含在应用 tar 里。
+# 离线运行编排。应用镜像由 docker build 或 docker load 得到，不会从仓库拉取。
+# KingbaseES 使用本机已有镜像 kingbase_v009r001c010b0004_single_x86:v1，不包含在应用 tar 里。
 
 services:
   app:

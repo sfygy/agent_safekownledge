@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.conclude import configured_conclude
 from app.query import answer_question, unquoted_residue
 
 
@@ -19,9 +20,13 @@ def main() -> int:
     parser.add_argument("query")
     parser.add_argument("--limit", type=int, default=5)
     args = parser.parse_args()
-    result = answer_question(args.query, limit=args.limit)
+    result = answer_question(args.query, limit=args.limit, conclude=configured_conclude())
     quotes = [item["quote"] for item in result["output"]["citations"]]
-    residue = unquoted_residue(result["speech"], quotes)
+    speech = result["speech"]
+    conclusion = result["output"].get("conclusion")
+    if conclusion and speech.startswith(conclusion):
+        speech = speech[len(conclusion) :].lstrip("\n")
+    residue = unquoted_residue(speech, quotes)
     if residue:
         print(json.dumps({"error": "ungrounded speech", "residue": residue}, ensure_ascii=False), file=sys.stderr)
         return 2

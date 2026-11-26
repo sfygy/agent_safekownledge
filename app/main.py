@@ -127,9 +127,10 @@ def knowledge_search(request: KnowledgeSearchRequest) -> dict[str, object]:
 def knowledge_query(request: KnowledgeQueryRequest) -> dict[str, object]:
     from fastapi.responses import JSONResponse
 
+    from app.conclude import configured_conclude
     from app.query import answer_question
 
-    result = answer_question(request.query, limit=request.limit)
+    result = answer_question(request.query, limit=request.limit, conclude=configured_conclude())
     if result["status"] == "failed":
         return JSONResponse(status_code=503, content=result)
     return result

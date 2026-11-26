@@ -1,0 +1,136 @@
+"""Write one grounded conclusion from the citations already chosen.
+
+The model sees only the question and those citations. A conclusion that adds a
+number, an article label, or an obligation word missing from the citations is
+discarded, and the original quoted speech stays.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import urllib.request
+from typing import Any, Callable
+
+from app.config import Settings, load_settings
+
+
+_ARTICLE = re.compile(r"第[0-9一二三四五六七八九十百零]+条")
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_OBLIGATIONS = ("严禁", "不得", "禁止", "应当")
+_MAX_CONCLUSION = 300
+
+Complete = Callable[[list[dict[str, str]]], str]
+
+
+def configured_conclude() -> Complete | None:
+    """Return a chat call when the LLM settings are complete."""
+
+    settings = load_settings()
+    if not settings.llm_configured:
+        return None
+
+    def complete(messages: list[dict[str, str]]) -> str:
+        return chat_complete(settings, messages)
+
+    return complete
+
+
+def chat_complete(settings: Settings, messages: list[dict[str, str]]) -> str:
+    """Call the OpenAI-compatible chat endpoint configured for this service."""
+
+    url = settings.llm_base_url.rstrip("/") + "/chat/completions"
+    payload = json.dumps(
+        {"model": settings.llm_model, "messages": messages, "temperature": 0},
+        ensure_ascii=False,
+    ).encode("utf-8")
+    request = urllib.request.Request(
+        url,
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {settings.llm_api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        body = json.loads(response.read().decode("utf-8"))
+    message = body["choices"][0]["message"]["content"]
+    return "" if message is None else str(message)
+
+
+def messages_for(query: str, citations: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Prompt with the question and the selected original sentences only."""
+
+    lines = []
+    for index, item in enumerate(citations, start=1):
+        lines.append(
+            f"{index}. {item.get('quote') or ''}\n出处：《{item.get('doc_name') or ''}》{item.get('locator') or ''}。"
+        )
+    evidence = "\n".join(lines)
+    return [
+        {
+            "role": "system",
+            "content": (
+                "你只根据给出的原文写一句中文结论，用来放在引用前面。"
+                "不要引入原文没有的数字、条款号或义务词（严禁、不得、禁止、应当）。"
+                "不要写出处，不要复述整段原文。"
+            ),
+        },
+        {"role": "user", "content": f"问题：{query}\n\n原文：\n{evidence}"},
+    ]
+
+
+def clean_conclusion(raw: str) -> str:
+    """Keep one short paragraph, without a leading label."""
+
+    text = " ".join(str(raw).split())
+    if text.startswith("结论："):
+        text = text.removeprefix("结论：").strip()
+    return text.strip("「」\"'")
+
+
+def conclusion_supported(conclusion: str, citations: list[dict[str, Any]]) -> bool:
+    """Require every number, article label, and obligation word to come from a citation."""
+
+    if not conclusion or len(conclusion) > _MAX_CONCLUSION:
+        return False
+    evidence = "\n".join(
+        f"{item.get('quote') or ''}\n{item.get('doc_name') or ''}\n{item.get('locator') or ''}\n{item.get('title_name') or ''}"
+        for item in citations
+    )
+    if any(number not in evidence for number in _NUMBER.findall(conclusion)):
+        return False
+    if any(label not in evidence for label in _ARTICLE.findall(conclusion)):
+        return False
+    if any(word in conclusion and word not in evidence for word in _OBLIGATIONS):
+        return False
+    return True
+
+
+def attach_conclusion(result: dict[str, Any], query: str, complete: Complete) -> dict[str, Any]:
+    """Prepend a checked conclusion. Failures leave the quoted speech unchanged."""
+
+    if result.get("status") != "completed":
+        return result
+    output = result.get("output")
+    if not isinstance(output, dict):
+        return result
+    if output.get("answer_status") not in {"answered", "conflict"}:
+        return result
+    citations = output.get("citations")
+    if not isinstance(citations, list) or not citations:
+        return result
+    try:
+        raw = complete(messages_for(query, citations))
+    except Exception:
+        return result
+    conclusion = clean_conclusion(raw)
+    if not conclusion_supported(conclusion, citations):
+        return result
+    updated = dict(result)
+    updated_output = dict(output)
+    updated_output["conclusion"] = conclusion
+    updated["output"] = updated_output
+    updated["speech"] = conclusion + "\n\n" + str(result.get("speech") or "")
+    return updated

@@ -55,9 +55,14 @@ def invoke_agent(request: AgentInvokeRequest, *, answer: Any = None) -> dict[str
     store a checkpoint and does not call another agent.
     """
 
-    answer_fn = answer or answer_question
     step = request.step_input
-    result = answer_fn(step.question, ontology_pack=step.ontology_pack.model_dump())
+    pack = step.ontology_pack.model_dump()
+    if answer is None:
+        from app.conclude import configured_conclude
+
+        result = answer_question(step.question, ontology_pack=pack, conclude=configured_conclude())
+    else:
+        result = answer(step.question, ontology_pack=pack)
     output = result.get("output")
     cards = result.get("cards")
     status = result.get("status")
