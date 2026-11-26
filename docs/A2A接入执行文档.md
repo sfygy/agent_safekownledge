@@ -10,9 +10,9 @@
 
 更新时间：2026-11-26
 
-当前工作节点：第一节点，现有架构与 A2A 接入差异分析
+当前工作节点：第一节点，现有架构与 A2A 接入差异分析及输入文档一致性复核
 
-整体状态：第一节点已完成，尚未修改 A2A 业务代码
+整体状态：第一节点已完成，文档一致性复核已完成，尚未修改 A2A 业务代码
 
 | 节点 | 内容 | 状态 |
 | --- | --- | --- |
@@ -75,11 +75,35 @@
 
 ### 5. 需要在后续节点确认的事项
 
-1. A2A 路由使用根路径，还是在服务基址下增加 `/a2a` 前缀。讨论稿的接口表按根路径描述，示例 Agent Card 曾出现 `/a2a/rest`，实施前需要统一。
-2. 任务存储使用本地 SQLite、KingbaseES 业务表，还是部署环境提供的独立存储。必须满足进程重启后可查询和恢复。
-3. 开发环境是否启用 Bearer 鉴权，以及生产环境的 `securitySchemes`、密钥来源和轮换方式。
-4. 业务输出 Schema 的最终字段是否直接沿用当前 `output`，以及 `need_clarify`、`need_delegate` 等状态的最终映射。
-5. 取消任务时，如何让后台执行及时停止，并保证已持久化的 Artifact 和终态一致。
+1. Agent Card 的部署基址和 `url` 需要确定。接口资源路径固定相对于 Agent Card 的 `url` 解析，不再把 `/a2a/rest` 当成另一套路径规则。
+2. 任务存储使用本地 SQLite、KingbaseES 业务表，还是部署环境提供的独立存储。实现必须满足进程重启后可查询和恢复。
+3. 需要确定开发环境和生产环境的 Bearer 鉴权配置、`securitySchemes` 内容、密钥来源和轮换方式。A2A 请求仍必须把密钥放在 HTTP Header，不能放入 JSON。
+4. 业务输入和输出 Schema 由大脑注册表按 `agent_id` 和技能定义。下一节点需要把当前 `output` 映射到 `Artifact.data`，并落实 `need_clarify`、`need_delegate` 等状态。
+5. 取消任务时，需要让后台执行及时停止，并保证已持久化的 Artifact 和终态一致。
+
+## 输入文档一致性复核
+
+本次复核对象包括 A2A 接口标准初稿、场站智能大脑异构智能体接入方案、现有接口说明、智能体设计文档、LangGraph 主图设计、引用对话中的开发指令和本目录下的两个 A2A 文档。
+
+| 输入要求 | 开发指令覆盖 | 执行文档记录 | 当前代码状态 |
+| --- | --- | --- | --- |
+| A2A 1.0 HTTP+JSON REST，必选 SSE，不实现 JSON-RPC 和 gRPC | 已覆盖 | 已记录为一期范围 | 尚未实现 A2A Server |
+| 五个固定接口 | 已覆盖 | 差异表已列出 | 五个接口均未实现 |
+| Agent Card 字段、`streaming=true`、skills、鉴权声明和禁用缓存 | 已覆盖 | 列为协议模型设计要求 | 尚未实现 |
+| Agent Card 负责可用性判断，不另开 `/health`，连续任务失败后的熔断由大脑适配器承担 | 已覆盖 | 已标记为调用方边界 | 本服务尚未实现 Agent Card |
+| 三层编号和 A2A `task.id` 独立性 | 已覆盖 | 差异表和后续设计要求已记录 | 现有业务接口仍使用信封 `task_id` |
+| Message `data` Part、`mediaType`、注册表 Schema 和 `messageId` 幂等 | 已覆盖 | 列入模型与存储设计入口 | 现有接口没有 A2A `messageId` |
+| Artifact `data`、持久化先于推帧、查询结果一致 | 已覆盖 | 列入验收主线 | 现有服务没有 Artifact 持久化 |
+| SSE 第一帧 Task、单事件字段、终态关闭和断流续跑 | 已覆盖 | 列入接口和测试节点 | 现有服务没有 SSE |
+| `message:send` 只作为流式 405 或 UnsupportedOperationError 的降级 | 已覆盖 | 列入接口设计要求 | 尚未实现 |
+| Task 状态与业务状态分离 | 已覆盖 | 列入状态映射设计 | 现有工人契约尚未承载 A2A 状态 |
+| Artifact `options` 使用 `id`/`label`，`input-required` 不标业务 `completed` | 已覆盖 | 列入状态映射设计 | 尚未实现 |
+| `input-required`、`need_clarify`、`need_delegate` 和取消 | 已覆盖 | 列入后续节点 | 尚未实现 |
+| 素材 URL 可达，失败时使用契约约定的 `raw` Part | 已覆盖 | 列入 Message 校验设计 | 尚未实现 |
+| 不回调大脑、不直接调用其他场景智能体、不绕过控制确认闸 | 已覆盖 | 列入执行边界 | 当前服务无 A2A 调用能力 |
+| 排除 Push Notifications、任务列表、Extended Card、Subscribe、Webhook | 已覆盖 | 列入一期排除项 | 尚未实现 |
+
+复核结论是两个新增文档现已覆盖输入文档中与本 A2A Server 实现直接相关的要求。需要大脑主图承担的注册表、检查点、节点 7 验收、scheduler tick 和熔断行为已标注为调用方边界，后续不能误写入本服务。
 
 ## 第一节点验证记录
 
@@ -91,8 +115,17 @@
 - 检查 Git 工作区，发现已有未提交修改。本节点没有修改这些已有文件。
 - 运行 `.\\.venv\\Scripts\\python.exe -m unittest discover -s tests -q`，共 70 项，68 项通过。剩余 2 项依赖 KingbaseES 容器，当前 Docker Linux 引擎未连接，未归因于本节点新增文档。
 - 运行不依赖 KingbaseES 的现有测试组，共 41 项，全部通过：`test_agent_invoke`、`test_conclude`、`test_agent_graph`、`test_brain_page`、`test_ontology` 和 `test_keyword_modes`。
+- 对开发指令和执行文档逐项检索 A2A 版本、五个接口、Agent Card、三层编号、Message/Artifact、SSE、状态映射、降级、排除项和方案交付物，必需标记全部存在。
+- 检查 Markdown 标题层级和 `git diff --check`，没有发现格式错误。
 
-当前新增文件只有本执行文档和 [A2A接入开发指令.md](A2A接入开发指令.md)。
+本节点新增或修改的文件只有本执行文档和 [A2A接入开发指令.md](A2A接入开发指令.md)。
+
+### 节点交付记录
+
+- 修改文件：`docs/A2A接入开发指令.md`、`docs/A2A接入执行文档.md`。
+- 修改目的：保存引用对话的开发口径，补齐输入文档要求，并记录第一节点的架构、差异分析和一致性复核。
+- 接口变化：没有修改运行代码，没有新增或改变 HTTP 接口。
+- 测试结果：文档内容和链接已检查，`git diff --check` 通过，现有基础测试 41 项通过，完整测试的 2 个 KingbaseES 依赖项因 Docker 引擎未连接而未通过。
 
 ## 第二节点入口
 
@@ -102,5 +135,6 @@
 
 | 日期 | 更新内容 |
 | --- | --- |
-| 2026-11-26 | 建立执行文档，完成第一节点的现状盘点和差异分析，记录现有测试基线 |
+| 2026-11-26 | 建立执行文档，完成第一节点的现状盘点、差异分析和输入文档一致性复核 |
+| 2026-11-26 | 补齐 Agent Card、编号、Message/Artifact、SSE、状态映射、降级和取消规则，并完成逐项复核 |
 
