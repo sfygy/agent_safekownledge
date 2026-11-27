@@ -198,7 +198,7 @@
 2. 五个接口和 SSE 已挂载。任务与 Artifact 的提交先于对应帧。
 3. 假执行已换成适配层。范围外仍写成 `need_delegate`，澄清仍停在 `TASK_STATE_INPUT_REQUIRED`。
 4. SQLite 已在进程启动时打开并回收中断任务，协议路由使用同一存储。同一个 `messageId` 不双开。澄清状态和产物随存储一起提交，随后可以用新 `messageId` 继续。
-5. 用独立 A2A Client 按第六节验收。现有 `/v1` 接口和 `/brain` 页面保持可用。
+5. 独立 A2A Client 已按第六节验收。现有 `/v1` 接口和 `/brain` 页面保持可用。
 
 ## 六、验收要求
 
@@ -220,6 +220,6 @@
 
 实现时先读现有 `app/a2a/adapter.py`、`app/a2a/machine.py` 和本目录三份文档。知识检索逻辑保持原样。
 
-适配层的 `task_outcome`、内存状态机和 SQLite 存储已经使用 `TASK_STATE_*`。`need_clarify` 在同一次迁移进入 `TASK_STATE_INPUT_REQUIRED` 并保存产物。路由层不要把完成态临时改名。五个接口已挂载，默认调用 `adapt_worker`。进程启动会回收中断任务。下一步用独立客户端做验收。
+适配层的 `task_outcome`、内存状态机和 SQLite 存储已经使用 `TASK_STATE_*`。`need_clarify` 在同一次迁移进入 `TASK_STATE_INPUT_REQUIRED` 并保存产物。路由层不要把完成态临时改名。五个接口已挂载，默认调用 `adapt_worker`。进程启动会回收中断任务。独立客户端在 `app/a2a/client.py`，验收见 `tests/test_a2a_client.py`。计划内的服务端节点已经做完。
 
 每个工作节点记录修改文件、目的、接口变化和测试结果。

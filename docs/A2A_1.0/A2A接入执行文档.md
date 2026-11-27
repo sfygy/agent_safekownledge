@@ -8,7 +8,7 @@
 
 本目录是 A2A 1.0 口径。`docs/A2A/` 保留原文，不再作为实现依据。
 
-适配层、内存状态机、SQLite 任务存储、协议模型、名片组装和五个接口已按本目录对齐。默认问答调用 `adapt_worker` 和现有 `answer_question`。进程启动会打开任务库并回收中断任务。
+适配层、内存状态机、SQLite 任务存储、协议模型、名片组装、五个接口和独立验收客户端已按本目录对齐。默认问答调用 `adapt_worker` 和现有 `answer_question`。进程启动会打开任务库并回收中断任务。
 
 约束：
 
@@ -24,7 +24,7 @@
 
 更新时间：2026-11-27
 
-当前工作节点：五个接口已接到适配层的真实问答。下一步是独立 A2A 客户端验收。
+当前工作节点：第 7 节点已完成。本目录计划内的服务端工作结束。
 
 | 节点 | 内容 | 状态 |
 | --- | --- | --- |
@@ -34,7 +34,7 @@
 | 4 | 五个接口和 SSE | 已挂载。首帧在执行前发出。终态和 `INPUT_REQUIRED` 后关流 |
 | 5 | 业务适配 | 已接到路由。默认执行调用 `adapt_worker`。`need_clarify` 仍是 `TASK_STATE_INPUT_REQUIRED`，范围外仍是 `need_delegate` |
 | 6 | 状态机、持久化、断流恢复、取消 | 内存状态机和 SQLite 已使用 `TASK_STATE_*`。澄清产物与 `TASK_STATE_INPUT_REQUIRED` 同一次提交。进程启动调用 `recover_interrupted`。取消后的完成结果不回写 |
-| 7 | 模拟 A2A Client 端到端验收 | 待执行 |
+| 7 | 模拟 A2A Client 端到端验收 | 已完成。`A2AClient` 只走 HTTP。验收注入问答结果，不依赖 KingbaseES |
 
 ## 服务端对齐后的行为
 
@@ -76,7 +76,7 @@
 | 第一帧前持久化、Artifact 先于推送 | 已实现。另一个连接在首帧之后、执行之前读到 `TASK_STATE_WORKING`。`artifactUpdate` 使用已经提交的 Artifact |
 | 名片、版本头、Bearer、错误体 | 已接到路由。拉名片不校验版本。四个任务接口要求 `A2A-Version: 1.0`。配置令牌后先鉴权再查任务 |
 
-`TASK_STATE_*` 和“澄清产物与 `TASK_STATE_INPUT_REQUIRED` 同一次写入”已经落在 `adapt_worker`、`TaskMachine.finish` 和 `SqliteTaskStore.finish`。路由默认调用 `adapt_worker`。范围外仍是 `need_delegate`，澄清仍停在 `TASK_STATE_INPUT_REQUIRED`。下一处是独立 A2A 客户端验收。
+`TASK_STATE_*` 和“澄清产物与 `TASK_STATE_INPUT_REQUIRED` 同一次写入”已经落在 `adapt_worker`、`TaskMachine.finish` 和 `SqliteTaskStore.finish`。路由默认调用 `adapt_worker`。范围外仍是 `need_delegate`，澄清仍停在 `TASK_STATE_INPUT_REQUIRED`。独立客户端已按开发指令第六节验收。
 
 `tests/test_a2a_adapter.py`、`tests/test_a2a_machine.py` 和 `tests/test_a2a_store.py` 锁定上表里已经实现的行为，包括范围外、失败文本、取消后丢弃、澄清停在 `TASK_STATE_INPUT_REQUIRED`，以及重启后仍能读到 Artifact。
 
@@ -92,7 +92,7 @@
 - 同一个 `messageId` 的第二次请求不调用第二次问答。
 - 现有知识问答测试和 `tests.test_agent_invoke` 仍通过。
 
-适配层和状态机的对齐结果记在第五、第六节点。五个接口记在第四节点。路由已改走真实问答。下一步是独立客户端验收。
+适配层和状态机的对齐结果记在第五、第六节点。五个接口记在第四节点。路由已改走真实问答。独立客户端记在第七节点。本目录计划内的服务端工作结束。
 
 ## 已完成工作的记录
 
@@ -182,6 +182,16 @@
 
 交付时记录 `tests.test_a2a_store` 11 项通过；连同状态机 12 项、适配层 12 项和 `tests.test_agent_invoke` 6 项，共 41 项通过。
 
+### 第七节点
+
+`app/a2a/client.py` 的 `A2AClient` 只调用名片、`message:stream`、`message:send`、`GET /tasks/{id}` 和取消。没有订阅方法，也不调用知识库。传入 `base_url` 时连接已启动的服务；测试传入进程内的 HTTP 客户端。
+
+`tests/test_a2a_client.py` 按开发指令第六节验收：名片字段和 `Cache-Control: no-store`、Bearer 声明且令牌不出现在名片里、新建流的第一帧是带 `id` 和 `contextId` 的 `task`、终态后关流、缺省 `message:send` 等到完成、显式 `returnImmediately=true` 返回 `TASK_STATE_WORKING`、断开后 GET 仍能读到同一 Artifact 和工作中的任务、同一个 `messageId` 不另开任务、澄清停在 `TASK_STATE_INPUT_REQUIRED` 且 `options[].id` 可对账、新 `messageId` 沿原任务继续、范围外为 `need_delegate`、取消返回更新后的任务、401 不区分任务是否存在、错误体含 `google.rpc.ErrorInfo`。日志含 `agent_id`、`messageId`、`task.id`、`trace_id`、状态和 `reason`，不含令牌。问答结果由测试注入。
+
+未注册的 `POST /tasks/{id}:subscribe` 返回 405，不返回任务流。
+
+交付时记录 `tests.test_a2a_client` 8 项通过；连同路由、服务、模型、状态机、适配层、存储、`tests.test_agent_invoke` 和 `tests.test_brain_page`，共 82 项通过。
+
 ## 更新记录
 
 | 日期 | 更新内容 |
@@ -197,3 +207,4 @@
 | 2026-11-27 | 挂载五个接口和 SSE。假执行不调用知识库。进程启动回收中断任务 |
 | 2026-11-27 | `message:send` 的等待改到线程中。SSE 在返回前启动执行，断开不停止这次问答。失败时写入短句。一期写明单进程 |
 | 2026-11-27 | 五个接口的默认执行改为 `adapt_worker`。范围外和澄清沿用已有状态 |
+| 2026-11-27 | 增加独立 HTTP 客户端，按开发指令第六节验收。不订阅，不依赖 KingbaseES |

@@ -71,6 +71,7 @@
 | `app/a2a/worker.py` | 后台执行；调用前后检查取消 | 未实现。取消检查目前在 `service.py` |
 | `app/a2a/events.py` | 编码当前这条 SSE | 已有。一帧一个 `data:` JSON |
 | `app/a2a/router.py` | 五个 HTTP 入口 | 已有。挂载前缀取 `A2A_PUBLIC_URL` 的路径 |
+| `app/a2a/client.py` | 一期验收用的 HTTP 客户端 | 已有。只调用五个接口，不订阅，不调用知识库 |
 | `app/a2a/machine.py` | 内存中的状态迁移，供服务层复用其规则 | 已有。状态值为 `TASK_STATE_*`，澄清产物与等待输入同一次写入 |
 
 配置在 `app/config.py`：`a2a_public_url`、`a2a_sqlite_path`、`a2a_bearer_token`、`a2a_send_wait_seconds`。默认数据库文件是 `data/a2a_tasks.sqlite`。`data/*.sqlite`、`data/*.sqlite-wal` 和 `data/*.sqlite-shm` 已加入 `.gitignore`。进程启动时打开这个库，并调用 `recover_interrupted`。
@@ -83,6 +84,7 @@
 | `tests/test_a2a_store.py` | 已有。重启后可读到失败 Artifact；已提交 Artifact 可被新连接查询 |
 | `tests/test_a2a_service.py` | 已有。第一帧发出前，另一个连接已能读到 `TASK_STATE_WORKING` |
 | `tests/test_a2a_routes.py` | 已有。五个接口、SSE 首帧、断开后 GET、错误体。默认执行走适配层；协议用例可注入假执行 |
+| `tests/test_a2a_client.py` | 已有。独立客户端按开发指令第六节验收。缺省阻塞和 `returnImmediately=true` 分开断言。不订阅，不依赖 KingbaseES |
 | `tests/test_a2a_adapter.py` | 已有。澄清进入 `TASK_STATE_INPUT_REQUIRED` 并保存 `need_clarify` |
 | `tests/test_a2a_machine.py` | 已有。澄清产物与 `TASK_STATE_INPUT_REQUIRED` 同一次迁移 |
 
@@ -445,7 +447,7 @@ data: {"statusUpdate":{"taskId":"...","contextId":"...","status":{"state":"TASK_
 
 ## 15. 后续实现
 
-适配层已经接到五个接口。剩余工作按下面的完成标准推进。
+适配层已经接到五个接口，独立客户端已按开发指令第六节验收。完成标准如下。
 
 | 顺序 | 内容 | 完成标准 |
 | --- | --- | --- |
@@ -453,6 +455,6 @@ data: {"statusUpdate":{"taskId":"...","contextId":"...","status":{"state":"TASK_
 | 2 | `router.py`、`events.py`，先用假执行打通五个接口（已完成） | 首帧含 `id` 和 `contextId`；更新事件带 `taskId` 与 `contextId`；`status.message.messageId` 存在；终态和 `INPUT_REQUIRED` 后关流 |
 | 3 | 适配层与状态机对齐 1.0（已完成） | `need_clarify` 进入 `TASK_STATE_INPUT_REQUIRED` 并带上产物；`need_delegate` 仍是完成态；现有 invoke 测试仍通过 |
 | 4 | `store.py`、`service.py`（已完成）；`worker.py` 未实现 | 重复 `messageId` 不双开；提交后可按该 `messageId` 查到任务；Artifact 与状态同一次提交；取消后结果不回写；重启回收 `SUBMITTED` 和 `WORKING` 并留下失败 Artifact。默认执行调用 `adapt_worker` |
-| 5 | 测试客户端 | 覆盖开发指令第六节。阻塞缺省和显式 `returnImmediately=true` 分开断言。断开后用 GET 取同一 Artifact。不实现订阅，不依赖 KingbaseES 容器 |
+| 5 | 测试客户端（已完成） | 覆盖开发指令第六节。阻塞缺省和显式 `returnImmediately=true` 分开断言。断开后用 GET 取同一 Artifact。不实现订阅，不依赖 KingbaseES 容器 |
 
-做独立客户端验收前，对照 1.0 稿第 2、4.2、6、7、12 节复核线格式、澄清状态、断流查询和错误体。
+独立客户端已对照开发指令第六节验收线格式、澄清状态、断流查询和错误体。未注册的订阅路径不会返回任务流。
