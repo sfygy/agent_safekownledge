@@ -30,7 +30,7 @@ from app.a2a.models import SendMessageRequest, SendMessageResponse
 from app.a2a.service import (
     ServiceError,
     TaskService,
-    fake_executor,
+    knowledge_executor,
 )
 from app.a2a.store import SqliteTaskStore, TaskStore
 from app.config import Settings
@@ -66,7 +66,7 @@ def mount_a2a(
     opened.recover_interrupted()
     service = TaskService(
         opened,
-        executor=executor or fake_executor,
+        executor=executor or knowledge_executor,
         wait_seconds=settings.a2a_send_wait_seconds,
     )
     app.include_router(build_router(service, settings))

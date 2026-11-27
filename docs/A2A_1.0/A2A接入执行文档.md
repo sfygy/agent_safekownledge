@@ -8,14 +8,14 @@
 
 本目录是 A2A 1.0 口径。`docs/A2A/` 保留原文，不再作为实现依据。
 
-适配层、内存状态机、SQLite 任务存储、协议模型、名片组装和五个接口已按本目录对齐。问答执行仍是假结果，不调用知识检索。进程启动会打开任务库并回收中断任务。
+适配层、内存状态机、SQLite 任务存储、协议模型、名片组装和五个接口已按本目录对齐。默认问答调用 `adapt_worker` 和现有 `answer_question`。进程启动会打开任务库并回收中断任务。
 
 约束：
 
 - 本仓库是厂家服务端。租约、熔断、检查点、节点 7 验收和接口 B 仍属于大脑。
 - 知识检索和现有 `/v1` 接口保持原样。
 - 一期只启动一个进程。多个 worker 共用 `data/a2a_tasks.sqlite` 时，启动回收会把其他进程正在执行的任务写成失败。
-- 已对齐的适配层、状态机、SQLite 存储、协议模型、错误体和五个接口按代码书写。真实知识问答仍写成差距。
+- 已对齐的适配层、状态机、SQLite 存储、协议模型、错误体和五个接口按代码书写。知识检索实现保持原样，路由只调用它。
 - 1.0 稿第 11 节仍开放、且不影响本服务编码的事项，留在设计第 2 节已经写下的决定里，不另发明一套接口。
 
 本目录三份文件的分工：指令写必须遵守的服务行为，设计写模块和状态迁移，本文件写已经做到哪里。
@@ -24,15 +24,15 @@
 
 更新时间：2026-11-27
 
-当前工作节点：五个接口和 SSE 已用假执行打通。下一步把假执行换成适配层里的真实问答。
+当前工作节点：五个接口已接到适配层的真实问答。下一步是独立 A2A 客户端验收。
 
 | 节点 | 内容 | 状态 |
 | --- | --- | --- |
 | 1 | 现有架构、接口契约和差异分析 | 已完成。后续口径改按 1.0 稿 |
 | 2 | 模块、协议模型和任务存储设计 | 已按 1.0 稿修订到本目录设计 |
 | 3 | Agent Card、Message、Task、Artifact、错误体 | 已完成模型、名片组装和错误体 |
-| 4 | 五个接口和 SSE | 已挂载。首帧在执行前发出。终态和 `INPUT_REQUIRED` 后关流。执行仍是假结果 |
-| 5 | 业务适配 | 已按 1.0 对齐。`need_clarify` 的任务状态是 `TASK_STATE_INPUT_REQUIRED`。尚未接到路由 |
+| 4 | 五个接口和 SSE | 已挂载。首帧在执行前发出。终态和 `INPUT_REQUIRED` 后关流 |
+| 5 | 业务适配 | 已接到路由。默认执行调用 `adapt_worker`。`need_clarify` 仍是 `TASK_STATE_INPUT_REQUIRED`，范围外仍是 `need_delegate` |
 | 6 | 状态机、持久化、断流恢复、取消 | 内存状态机和 SQLite 已使用 `TASK_STATE_*`。澄清产物与 `TASK_STATE_INPUT_REQUIRED` 同一次提交。进程启动调用 `recover_interrupted`。取消后的完成结果不回写 |
 | 7 | 模拟 A2A Client 端到端验收 | 待执行 |
 
@@ -64,7 +64,7 @@
 
 | 1.0 服务要求 | 代码现状 |
 | --- | --- |
-| 五个接口和 SSE | 已挂载。`POST /message:stream` 首帧是带 `id`、`contextId` 的 `task`。更新帧带 `taskId`、`contextId`。假执行不调用 `answer_question` |
+| 五个接口和 SSE | 已挂载。`POST /message:stream` 首帧是带 `id`、`contextId` 的 `task`。更新帧带 `taskId`、`contextId`。默认执行调用 `answer_question` |
 | 线格式 `TASK_STATE_*` | 已实现：`TaskState` 的值就是协议枚举名 |
 | 澄清停在 `TASK_STATE_INPUT_REQUIRED` 并保存产物 | 已实现：`adapt_worker` 返回该状态，`finish` 同一次写入 `status=need_clarify` 的产物 |
 | 范围外 `need_delegate` | 已实现：`answer_status=out_of_scope` 时任务为 `TASK_STATE_COMPLETED`，`delegate_to` 取 `suggest_intent` |
@@ -76,7 +76,7 @@
 | 第一帧前持久化、Artifact 先于推送 | 已实现。另一个连接在首帧之后、执行之前读到 `TASK_STATE_WORKING`。`artifactUpdate` 使用已经提交的 Artifact |
 | 名片、版本头、Bearer、错误体 | 已接到路由。拉名片不校验版本。四个任务接口要求 `A2A-Version: 1.0`。配置令牌后先鉴权再查任务 |
 
-`TASK_STATE_*` 和“澄清产物与 `TASK_STATE_INPUT_REQUIRED` 同一次写入”已经落在 `adapt_worker`、`TaskMachine.finish` 和 `SqliteTaskStore.finish`。路由层不要再把完成态改名。下一处代码是把 `fake_executor` 换成 `adapt_worker` 的真实问答。范围外仍是 `need_delegate`，澄清仍停在 `TASK_STATE_INPUT_REQUIRED`。
+`TASK_STATE_*` 和“澄清产物与 `TASK_STATE_INPUT_REQUIRED` 同一次写入”已经落在 `adapt_worker`、`TaskMachine.finish` 和 `SqliteTaskStore.finish`。路由默认调用 `adapt_worker`。范围外仍是 `need_delegate`，澄清仍停在 `TASK_STATE_INPUT_REQUIRED`。下一处是独立 A2A 客户端验收。
 
 `tests/test_a2a_adapter.py`、`tests/test_a2a_machine.py` 和 `tests/test_a2a_store.py` 锁定上表里已经实现的行为，包括范围外、失败文本、取消后丢弃、澄清停在 `TASK_STATE_INPUT_REQUIRED`，以及重启后仍能读到 Artifact。
 
@@ -92,7 +92,7 @@
 - 同一个 `messageId` 的第二次请求不调用第二次问答。
 - 现有知识问答测试和 `tests.test_agent_invoke` 仍通过。
 
-适配层和状态机的对齐结果记在第五、第六节点。五个接口的假执行记在第四节点。下一步接入真实问答。
+适配层和状态机的对齐结果记在第五、第六节点。五个接口记在第四节点。路由已改走真实问答。下一步是独立客户端验收。
 
 ## 已完成工作的记录
 
@@ -163,6 +163,8 @@
 
 交付时记录 `tests.test_a2a_adapter` 12 项通过，`tests.test_agent_invoke` 6 项通过。
 
+路由接入：`knowledge_executor` 调用 `adapt_worker`，再由它调用 `answer_question`。没有改检索实现。协议测试可以注入 `fake_executor`，因此不依赖 KingbaseES。正常回答、范围外和澄清都沿用适配层已经定下的状态。
+
 ### 第六节点
 
 `app/a2a/machine.py` 的 `TaskMachine` 在内存中实现了：
@@ -194,3 +196,4 @@
 | 2026-11-27 | `Task.wire` 的 `historyLength` 改为返回最近的消息，并拒绝负数 |
 | 2026-11-27 | 挂载五个接口和 SSE。假执行不调用知识库。进程启动回收中断任务 |
 | 2026-11-27 | `message:send` 的等待改到线程中。SSE 在返回前启动执行，断开不停止这次问答。失败时写入短句。一期写明单进程 |
+| 2026-11-27 | 五个接口的默认执行改为 `adapt_worker`。范围外和澄清沿用已有状态 |

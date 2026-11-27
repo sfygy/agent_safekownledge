@@ -1,7 +1,7 @@
 """Accept, run, query, and cancel A2A tasks.
 
-The default executor returns a completed answer and does not call the
-knowledge base. Replacing it with ``adapt_worker`` is a later step.
+The default executor calls ``adapt_worker``, which answers through the
+existing knowledge base. Tests can inject another executor.
 """
 
 from __future__ import annotations
@@ -71,6 +71,12 @@ class Submission:
     execute: bool
 
 
+def knowledge_executor(data: Mapping[str, Any]) -> WorkerAdaptation:
+    """Answer through the existing knowledge-base adapter."""
+
+    return adapt_worker(data)
+
+
 def fake_executor(data: Mapping[str, Any]) -> WorkerAdaptation:
     """Complete the step without calling the knowledge base."""
 
@@ -102,7 +108,7 @@ class TaskService:
         ids: Callable[[], str] | None = None,
     ) -> None:
         self.store = store
-        self.executor = executor or fake_executor
+        self.executor = executor or knowledge_executor
         self.wait_seconds = wait_seconds
         self._ids = ids or (lambda: str(uuid.uuid4()))
 

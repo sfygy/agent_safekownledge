@@ -4,7 +4,7 @@
 
 规范字段以 [A2A 1.0 稿](../A2A/大脑接入异构智能体接口标准_A2A1.0稿.md) 和 [A2A Specification 1.0.0](https://a2a-protocol.org/v1.0.0/specification/) 的 HTTP+JSON 绑定为准。现有 `/v1` 业务接口、`/brain` 页面、知识检索和 LangGraph 问答图保持原调用方向。
 
-`app/a2a/models.py`、`errors.py`、`card.py` 已按第 1、4、5、12 节提供线格式对象。五个接口和 SSE 已挂到 `app/main.py`。当前执行是假结果，不调用知识检索。差别见执行文档。
+`app/a2a/models.py`、`errors.py`、`card.py` 已按第 1、4、5、12 节提供线格式对象。五个接口和 SSE 已挂到 `app/main.py`。默认执行调用 `adapt_worker`，由它调用现有知识问答。差别见执行文档。
 
 ## 1. 线格式
 
@@ -66,8 +66,8 @@
 | `app/a2a/card.py` | 组装名片 | 已有。未配置令牌时不写安全字段。`GET /.well-known/agent-card.json` 已挂载 |
 | `app/a2a/auth.py` | 校验 Bearer，不把令牌写入日志 | 已有。未配置令牌时四个任务接口不鉴权 |
 | `app/a2a/store.py` | `TaskStore` 和 `SqliteTaskStore` | 已有。WAL；每次迁移单独提交；重启后仍能读到 Artifact |
-| `app/a2a/service.py` | 建任务、幂等、上下文核对、查询、取消 | 已有。默认执行器返回完成态，不调用知识检索 |
-| `app/a2a/adapter.py` | 工人 `data` 与现有问答、Artifact.data 的转换 | 已有。`need_clarify` 进入 `TASK_STATE_INPUT_REQUIRED`。路由尚未调用真实问答 |
+| `app/a2a/service.py` | 建任务、幂等、上下文核对、查询、取消 | 已有。默认执行器调用 `adapt_worker` |
+| `app/a2a/adapter.py` | 工人 `data` 与现有问答、Artifact.data 的转换 | 已有。路由通过它调用 `answer_question`。`need_clarify` 进入 `TASK_STATE_INPUT_REQUIRED` |
 | `app/a2a/worker.py` | 后台执行；调用前后检查取消 | 未实现。取消检查目前在 `service.py` |
 | `app/a2a/events.py` | 编码当前这条 SSE | 已有。一帧一个 `data:` JSON |
 | `app/a2a/router.py` | 五个 HTTP 入口 | 已有。挂载前缀取 `A2A_PUBLIC_URL` 的路径 |
@@ -82,7 +82,7 @@
 | `tests/test_a2a_models.py` | 已有。Part 四选一、枚举名、名片 `supportedInterfaces`、`extendedAgentCard`、`securityRequirements.schemes` |
 | `tests/test_a2a_store.py` | 已有。重启后可读到失败 Artifact；已提交 Artifact 可被新连接查询 |
 | `tests/test_a2a_service.py` | 已有。第一帧发出前，另一个连接已能读到 `TASK_STATE_WORKING` |
-| `tests/test_a2a_routes.py` | 已有。五个接口、SSE 首帧、断开后 GET、错误体、假执行不调用知识库 |
+| `tests/test_a2a_routes.py` | 已有。五个接口、SSE 首帧、断开后 GET、错误体。默认执行走适配层；协议用例可注入假执行 |
 | `tests/test_a2a_adapter.py` | 已有。澄清进入 `TASK_STATE_INPUT_REQUIRED` 并保存 `need_clarify` |
 | `tests/test_a2a_machine.py` | 已有。澄清产物与 `TASK_STATE_INPUT_REQUIRED` 同一次迁移 |
 
@@ -445,14 +445,14 @@ data: {"statusUpdate":{"taskId":"...","contextId":"...","status":{"state":"TASK_
 
 ## 15. 后续实现
 
-适配层、内存状态机和五个接口已对齐。真实问答仍按下面的完成标准接入。
+适配层已经接到五个接口。剩余工作按下面的完成标准推进。
 
 | 顺序 | 内容 | 完成标准 |
 | --- | --- | --- |
 | 1 | `models.py`、`errors.py`、`card.py`（已完成） | 名片含 `supportedInterfaces`、`extendedAgentCard=false` 和 skill `description`；配置 Bearer 时 `securityRequirements` 含 `schemes`；Part 与枚举按第 1 节校验 |
-| 2 | `router.py`、`events.py`，先用假执行打通五个接口（已完成） | 首帧含 `id` 和 `contextId`；更新事件带 `taskId` 与 `contextId`；`status.message.messageId` 存在；终态和 `INPUT_REQUIRED` 后关流。真实问答仍未接入 |
+| 2 | `router.py`、`events.py`，先用假执行打通五个接口（已完成） | 首帧含 `id` 和 `contextId`；更新事件带 `taskId` 与 `contextId`；`status.message.messageId` 存在；终态和 `INPUT_REQUIRED` 后关流 |
 | 3 | 适配层与状态机对齐 1.0（已完成） | `need_clarify` 进入 `TASK_STATE_INPUT_REQUIRED` 并带上产物；`need_delegate` 仍是完成态；现有 invoke 测试仍通过 |
-| 4 | `store.py`、`service.py`（已完成）；`worker.py` 未实现 | 重复 `messageId` 不双开；提交后可按该 `messageId` 查到任务；Artifact 与状态同一次提交；取消后结果不回写；重启回收 `SUBMITTED` 和 `WORKING` 并留下失败 Artifact。服务层当前使用假执行 |
+| 4 | `store.py`、`service.py`（已完成）；`worker.py` 未实现 | 重复 `messageId` 不双开；提交后可按该 `messageId` 查到任务；Artifact 与状态同一次提交；取消后结果不回写；重启回收 `SUBMITTED` 和 `WORKING` 并留下失败 Artifact。默认执行调用 `adapt_worker` |
 | 5 | 测试客户端 | 覆盖开发指令第六节。阻塞缺省和显式 `returnImmediately=true` 分开断言。断开后用 GET 取同一 Artifact。不实现订阅，不依赖 KingbaseES 容器 |
 
-接入真实问答前，对照 1.0 稿第 2、4.2、6、7、12 节复核线格式、澄清状态、断流查询和错误体。
+做独立客户端验收前，对照 1.0 稿第 2、4.2、6、7、12 节复核线格式、澄清状态、断流查询和错误体。

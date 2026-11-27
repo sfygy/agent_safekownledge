@@ -138,7 +138,7 @@ class A2ARouteTest(unittest.TestCase):
         self.assertNotIn("missing", denied.text)
 
     def test_stream_commits_the_working_task_before_the_terminal_frames(self) -> None:
-        client = self._client()
+        client = self._client(executor=fake_executor)
         with self.assertLogs("app.a2a", level="INFO") as captured:
             response = client.post("/message:stream", json=_payload(), headers=_headers())
         self.assertEqual(response.status_code, 200)
@@ -367,21 +367,82 @@ class A2ARouteTest(unittest.TestCase):
             "interrupted_by_restart",
         )
 
-    def test_fake_execution_does_not_call_the_knowledge_base(self) -> None:
+    def test_default_execution_uses_the_knowledge_adapter(self) -> None:
         import app.query as query
 
-        def boom(*_args: object, **_kwargs: object) -> dict[str, object]:
-            raise AssertionError("知识库不应被调用")
+        seen: list[str] = []
+
+        def answer(question: str, **_kwargs: object) -> dict[str, object]:
+            seen.append(question)
+            if question == "这边漏了！":
+                return {
+                    "status": "completed",
+                    "speech": "这个问题交给应急处置。",
+                    "output": {
+                        "answer_status": "out_of_scope",
+                        "suggest_intent": "emergency",
+                        "citations": [],
+                    },
+                    "cards": [],
+                }
+            if question == "那台泵检修要注意什么？":
+                return {
+                    "status": "need_clarify",
+                    "speech": "请说明是哪一台泵。",
+                    "output": {},
+                    "cards": [{"id": "pump-a", "label": "泵 A"}],
+                }
+            return {
+                "status": "completed",
+                "speech": "分为三级。",
+                "output": {
+                    "answer_status": "answered",
+                    "citations": [{"leaf_id": "leaf-1"}],
+                    "suggest_intent": None,
+                },
+                "cards": [],
+            }
 
         original = query.answer_question
-        query.answer_question = boom
+        query.answer_question = answer
         try:
             client = self._client()
-            response = client.post("/message:send", json=_payload(), headers=_headers())
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json()["task"]["status"]["state"], "TASK_STATE_COMPLETED")
+            answered = client.post("/message:send", json=_payload(), headers=_headers())
+            delegated = client.post(
+                "/message:send",
+                json=_payload("msg-scope", question="这边漏了！"),
+                headers=_headers(),
+            )
+            clarified = client.post(
+                "/message:send",
+                json=_payload("msg-clarify", question="那台泵检修要注意什么？"),
+                headers=_headers(),
+            )
         finally:
             query.answer_question = original
+
+        self.assertEqual(
+            seen,
+            ["泄漏风险等级分为几级？分别叫什么？", "这边漏了！", "那台泵检修要注意什么？"],
+        )
+        answered_task = answered.json()["task"]
+        self.assertEqual(answered.status_code, 200)
+        self.assertEqual(answered_task["status"]["state"], "TASK_STATE_COMPLETED")
+        self.assertEqual(answered_task["artifacts"][-1]["parts"][0]["data"]["status"], "completed")
+        self.assertEqual(answered_task["status"]["message"]["parts"], [{"text": "分为三级。"}])
+
+        delegated_data = delegated.json()["task"]["artifacts"][-1]["parts"][0]["data"]
+        self.assertEqual(delegated.json()["task"]["status"]["state"], "TASK_STATE_COMPLETED")
+        self.assertEqual(delegated_data["status"], "need_delegate")
+        self.assertEqual(delegated_data["delegate_to"], "emergency")
+
+        clarified_task = clarified.json()["task"]
+        self.assertEqual(clarified_task["status"]["state"], "TASK_STATE_INPUT_REQUIRED")
+        self.assertEqual(clarified_task["artifacts"][-1]["parts"][0]["data"]["status"], "need_clarify")
+        self.assertEqual(
+            clarified_task["artifacts"][-1]["parts"][0]["data"]["options"],
+            [{"id": "pump-a", "label": "泵 A"}],
+        )
 
     def test_closing_the_stream_does_not_stop_the_task(self) -> None:
         entered = threading.Event()
