@@ -34,6 +34,10 @@ class Settings:
     kingbase_url: str
     milvus_uri: str
     milvus_token: str
+    a2a_public_url: str
+    a2a_sqlite_path: str
+    a2a_bearer_token: str
+    a2a_send_wait_seconds: int
 
     @property
     def llm_configured(self) -> bool:
@@ -69,4 +73,22 @@ def load_settings(project_root: Path | None = None) -> Settings:
         ),
         milvus_uri=os.getenv("MILVUS_URI", "http://127.0.0.1:19530"),
         milvus_token=os.getenv("MILVUS_TOKEN", ""),
+        a2a_public_url=os.getenv("A2A_PUBLIC_URL", "http://127.0.0.1:8000"),
+        a2a_sqlite_path=str(_a2a_sqlite_path(root)),
+        a2a_bearer_token=os.getenv("A2A_BEARER_TOKEN", ""),
+        a2a_send_wait_seconds=_int_env("A2A_SEND_WAIT_SECONDS", 90),
     )
+
+
+def _a2a_sqlite_path(root: Path) -> Path:
+    configured = Path(os.getenv("A2A_SQLITE_PATH", "data/a2a_tasks.sqlite"))
+    if configured.is_absolute():
+        return configured
+    return root / configured
+
+
+def _int_env(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or raw == "":
+        return default
+    return int(raw)

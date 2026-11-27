@@ -1,18 +1,19 @@
-"""Worker payload mapping stays outside the A2A wire format."""
+"""Worker payload mapping uses A2A 1.0 task states."""
 
 from __future__ import annotations
 
 import unittest
 
 from app.a2a.adapter import WorkerAdaptation, WorkerInputError, adapt_worker
+from app.a2a.machine import TaskState
 
 
 def _data(**step: object) -> dict[str, object]:
     step_input: dict[str, object] = {
         "mode": "answer",
-        "question": "受限空间作业氧含量的合格范围是多少？",
-        "question_type": "数值参数类",
-        "entities": {"work_type": ["受限空间"], "object_ids": []},
+        "question": "泄漏风险等级分为几级？分别叫什么？",
+        "question_type": "条款规定类",
+        "entities": {"work_type": [], "object_ids": []},
         "ontology_pack": {"posts": [], "equipment": [], "leaf_ids": []},
         "prior_turn": None,
     }
@@ -40,16 +41,16 @@ class WorkerAdapterTest(unittest.TestCase):
             return _completed(
                 {
                     "answer_status": "answered",
-                    "question_type": "数值参数类",
+                    "question_type": "条款规定类",
                     "citations": [{"leaf_id": "leaf-1"}],
                     "suggest_intent": None,
                 }
             )
 
         result = adapt_worker(_data(), answer=answer)
-        self.assertEqual(seen["question"], "受限空间作业氧含量的合格范围是多少？")
+        self.assertEqual(seen["question"], "泄漏风险等级分为几级？分别叫什么？")
         self.assertEqual(seen["ontology_pack"]["leaf_ids"], [])
-        self.assertEqual(result.task_outcome, "completed")
+        self.assertEqual(result.task_outcome, TaskState.COMPLETED)
         self.assertEqual(result.trace_id, "trace-001")
         self.assertEqual(result.actor["user_id"], "user-001")
         self.assertEqual(result.actor["role"], "main_operator")
@@ -74,12 +75,13 @@ class WorkerAdapterTest(unittest.TestCase):
         result = adapt_worker(
             _data(
                 mode="slice",
-                question="罐顶动火要注意什么",
+                question="特殊工况下加密巡检要持续到什么时候？",
+                question_type="数值参数类",
                 ontology_pack={"posts": [{"name": "运行岗"}], "equipment": [], "leaf_ids": ["leaf-1"]},
             ),
             answer=answer,
         )
-        self.assertEqual(seen["question"], "罐顶动火要注意什么")
+        self.assertEqual(seen["question"], "特殊工况下加密巡检要持续到什么时候？")
         self.assertEqual(seen["ontology_pack"]["leaf_ids"], ["leaf-1"])
         self.assertEqual(result.artifact_data["status"], "completed")
         self.assertEqual(result.artifact_data["output"]["answer_status"], "not_found")
@@ -91,8 +93,8 @@ class WorkerAdapterTest(unittest.TestCase):
                 "这个问题交给应急处置。",
             )
 
-        result = adapt_worker(_data(question="这边漏了"), answer=answer)
-        self.assertEqual(result.task_outcome, "completed")
+        result = adapt_worker(_data(question="这边漏了！"), answer=answer)
+        self.assertEqual(result.task_outcome, TaskState.COMPLETED)
         self.assertEqual(result.artifact_data["status"], "need_delegate")
         self.assertEqual(result.artifact_data["delegate_to"], "emergency")
         self.assertEqual(result.artifact_data["output"]["suggest_intent"], "emergency")
@@ -111,8 +113,8 @@ class WorkerAdapterTest(unittest.TestCase):
                 ],
             }
 
-        result = adapt_worker(_data(), answer=answer)
-        self.assertEqual(result.task_outcome, "completed")
+        result = adapt_worker(_data(question="那台泵检修要注意什么？"), answer=answer)
+        self.assertEqual(result.task_outcome, TaskState.INPUT_REQUIRED)
         self.assertEqual(result.artifact_data["status"], "need_clarify")
         self.assertEqual(result.artifact_data["options"], [{"id": "pump-a", "label": "泵 A"}])
         self.assertIsNone(result.artifact_data["delegate_to"])
@@ -127,7 +129,7 @@ class WorkerAdapterTest(unittest.TestCase):
             }
 
         result = adapt_worker(_data(), answer=answer)
-        self.assertEqual(result.task_outcome, "failed")
+        self.assertEqual(result.task_outcome, TaskState.FAILED)
         self.assertEqual(result.artifact_data["status"], "failed")
         self.assertEqual(result.artifact_data["output"]["error"], "kingbase_unavailable")
         self.assertIsNone(result.artifact_data["delegate_to"])
@@ -137,7 +139,7 @@ class WorkerAdapterTest(unittest.TestCase):
             return {"status": "running", "speech": "还在跑", "output": {}, "cards": []}
 
         result = adapt_worker(_data(), answer=unknown)
-        self.assertEqual(result.task_outcome, "failed")
+        self.assertEqual(result.task_outcome, TaskState.FAILED)
         self.assertEqual(result.artifact_data["status"], "failed")
         self.assertEqual(result.artifact_data["output"], {"error": "worker_failed"})
         self.assertEqual(result.artifact_data["speech"], "")
@@ -146,7 +148,7 @@ class WorkerAdapterTest(unittest.TestCase):
             raise RuntimeError("database password leaked")
 
         failed = adapt_worker(_data(), answer=broken)
-        self.assertEqual(failed.task_outcome, "failed")
+        self.assertEqual(failed.task_outcome, TaskState.FAILED)
         self.assertEqual(failed.artifact_data["output"]["error"], "worker_failed")
         self.assertNotIn("password", str(failed.artifact_data))
 
@@ -177,7 +179,7 @@ class WorkerAdapterTest(unittest.TestCase):
 
         for answer in (missing, illegal):
             result = adapt_worker(_data(), answer=answer)
-            self.assertEqual(result.task_outcome, "failed")
+            self.assertEqual(result.task_outcome, TaskState.FAILED)
             self.assertEqual(result.artifact_data["status"], "failed")
             self.assertEqual(result.artifact_data["output"], {"error": "worker_failed"})
 
@@ -191,10 +193,19 @@ class WorkerAdapterTest(unittest.TestCase):
             }
 
         result = adapt_worker(_data(), answer=answer)
-        self.assertEqual(result.task_outcome, "failed")
+        self.assertEqual(result.task_outcome, TaskState.FAILED)
         self.assertEqual(result.artifact_data["output"], {"error": "worker_failed"})
         self.assertEqual(result.artifact_data["speech"], "")
         self.assertNotIn("password", str(result.artifact_data))
+
+    def test_need_clarify_without_object_output_still_waits(self) -> None:
+        def answer(_question: str, **_kwargs: object) -> dict[str, object]:
+            return {"status": "need_clarify", "speech": "请补充。", "cards": []}
+
+        result = adapt_worker(_data(question="那台泵检修要注意什么？"), answer=answer)
+        self.assertEqual(result.task_outcome, TaskState.INPUT_REQUIRED)
+        self.assertEqual(result.artifact_data["status"], "need_clarify")
+        self.assertEqual(result.artifact_data["output"], {})
 
     def test_non_object_input_raises_worker_input_error(self) -> None:
         for payload in (None, [], "x"):

@@ -1,0 +1,306 @@
+"""SQLite task rows survive a new connection."""
+
+from __future__ import annotations
+
+import sqlite3
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from app.a2a.machine import MachineError, TaskState
+from app.a2a.store import SqliteTaskStore
+
+
+def _ids(*values: str):
+    pool = iter(values)
+
+    def next_id() -> str:
+        return next(pool)
+
+    return next_id
+
+
+def _worker(status: str, speech: str = "按原文回答。") -> dict:
+    return {
+        "schema": "lng.station.worker.output/v1",
+        "status": status,
+        "output": {"answer_status": "answered"} if status == "completed" else {},
+        "progress": {"link": "", "milestone": "", "percent": 0},
+        "speech": speech,
+        "options": [],
+        "delegate_to": None,
+    }
+
+
+class SqliteTaskStoreTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self._tmp.name) / "a2a_tasks.sqlite"
+        self.addCleanup(self._tmp.cleanup)
+
+    def test_begin_is_visible_before_any_later_frame(self) -> None:
+        with SqliteTaskStore(self.path, ids=_ids("task-1", "ctx-1")) as store:
+            created = store.begin(
+                "msg-1",
+                agent_id="safety-experience",
+                trace_id="trace-1",
+            )
+        self.assertEqual(created.effect, "created")
+        self.assertEqual(created.task.state, TaskState.SUBMITTED)
+
+        with SqliteTaskStore(self.path) as again:
+            found = again.get_by_message("msg-1")
+        self.assertEqual(found.id, "task-1")
+        self.assertEqual(found.context_id, "ctx-1")
+        self.assertEqual(found.state, TaskState.SUBMITTED)
+        self.assertEqual(found.agent_id, "safety-experience")
+        self.assertEqual(found.trace_id, "trace-1")
+        self.assertEqual(found.message_ids, ("msg-1",))
+        connection = sqlite3.connect(self.path)
+        try:
+            mode = connection.execute("PRAGMA journal_mode").fetchone()
+        finally:
+            connection.close()
+        self.assertEqual(mode[0].lower(), "wal")
+
+    def test_same_message_does_not_open_a_second_task(self) -> None:
+        with SqliteTaskStore(self.path, ids=_ids("task-1", "ctx-1")) as store:
+            store.begin("msg-1")
+            store.start("task-1")
+            replayed = store.begin("msg-1", task_id="task-2", context_id="ctx-2")
+        self.assertEqual(replayed.effect, "replayed")
+        self.assertEqual(replayed.task.id, "task-1")
+        self.assertEqual(replayed.task.state, TaskState.WORKING)
+        self.assertEqual(_task_count(self.path), 1)
+
+    def test_two_connections_share_one_message(self) -> None:
+        SqliteTaskStore(self.path).close()
+        barrier = threading.Barrier(2)
+        results: list = []
+        errors: list[BaseException] = []
+
+        def run() -> None:
+            store = SqliteTaskStore(self.path)
+            try:
+                barrier.wait(timeout=5)
+                results.append(store.begin("msg-1"))
+            except BaseException as exc:
+                errors.append(exc)
+            finally:
+                store.close()
+
+        threads = [threading.Thread(target=run), threading.Thread(target=run)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        self.assertEqual(errors, [])
+        self.assertEqual(len(results), 2)
+        self.assertEqual(results[0].task.id, results[1].task.id)
+        self.assertEqual({item.effect for item in results}, {"created", "replayed"})
+        self.assertEqual(_task_count(self.path), 1)
+
+    def test_committed_artifact_survives_reopen(self) -> None:
+        artifact = _worker("completed")
+        with SqliteTaskStore(self.path, ids=_ids("task-1", "ctx-1", "artifact-1")) as store:
+            store.begin("msg-1")
+            store.start("task-1")
+            finished = store.finish("task-1", TaskState.COMPLETED, artifact)
+        artifact["speech"] = "调用方事后修改"
+        saved = finished.task.artifacts[0]
+        self.assertEqual(saved["artifactId"], "artifact-1")
+        self.assertEqual(saved["parts"][0]["data"]["speech"], "按原文回答。")
+        self.assertEqual(saved["parts"][0]["mediaType"], "application/json")
+
+        with SqliteTaskStore(self.path) as again:
+            found = again.get("task-1")
+        self.assertEqual(found.state, TaskState.COMPLETED)
+        self.assertEqual(found.artifacts[0]["parts"][0]["data"]["speech"], "按原文回答。")
+        self.assertEqual(found.artifacts[0]["artifactId"], "artifact-1")
+
+    def test_cancel_keeps_the_committed_artifact_and_drops_a_later_finish(self) -> None:
+        with SqliteTaskStore(self.path, ids=_ids("task-1", "ctx-1", "artifact-1", "status-1")) as store:
+            store.begin("msg-1")
+            store.start("task-1")
+            store.finish("task-1", TaskState.INPUT_REQUIRED, _worker("need_clarify", "请补充设备。"))
+            canceled = store.cancel("task-1")
+            ignored = store.finish("task-1", TaskState.COMPLETED, _worker("completed"))
+            repeated = store.cancel("task-1")
+        self.assertEqual(canceled.effect, "canceled")
+        self.assertEqual(canceled.task.state, TaskState.CANCELED)
+        self.assertTrue(canceled.task.cancel_requested)
+        self.assertEqual(canceled.task.status_message["messageId"], "status-1")
+        self.assertEqual(canceled.task.status_message["role"], "ROLE_AGENT")
+        self.assertEqual(canceled.task.status_message["parts"], [{"text": "任务已取消"}])
+        self.assertEqual(ignored.effect, "ignored")
+        self.assertEqual(len(ignored.task.artifacts), 1)
+        self.assertEqual(ignored.task.artifacts[0]["parts"][0]["data"]["status"], "need_clarify")
+        self.assertEqual(repeated.effect, "repeated")
+        self.assertEqual(repeated.task.status_message["messageId"], "status-1")
+
+        with SqliteTaskStore(self.path) as again:
+            found = again.get("task-1")
+        self.assertEqual(found.state, TaskState.CANCELED)
+        self.assertEqual(len(found.artifacts), 1)
+        self.assertEqual(found.status_message["messageId"], "status-1")
+
+    def test_restart_failure_artifact_can_be_read(self) -> None:
+        with SqliteTaskStore(
+            self.path,
+            ids=_ids(
+                "task-a",
+                "ctx-a",
+                "task-b",
+                "ctx-b",
+                "task-c",
+                "ctx-c",
+                "art-c",
+                "task-d",
+                "ctx-d",
+                "art-d",
+                "art-a",
+                "art-b",
+            ),
+        ) as store:
+            store.begin("msg-a")
+            store.begin("msg-b")
+            store.start("task-b")
+            store.begin("msg-c")
+            store.start("task-c")
+            store.finish("task-c", TaskState.COMPLETED, _worker("completed"))
+            store.begin("msg-d")
+            store.start("task-d")
+            store.finish("task-d", TaskState.INPUT_REQUIRED, _worker("need_clarify"))
+            changed = {task.id: task for task in store.recover_interrupted()}
+        self.assertEqual(set(changed), {"task-a", "task-b"})
+        self.assertEqual(changed["task-a"].state, TaskState.FAILED)
+        self.assertEqual(
+            changed["task-a"].artifacts[-1]["parts"][0]["data"]["output"]["error"],
+            "interrupted_by_restart",
+        )
+        self.assertEqual(changed["task-b"].artifacts[-1]["parts"][0]["data"]["speech"], "任务因服务重启中断")
+
+        with SqliteTaskStore(self.path) as again:
+            self.assertEqual(again.get("task-a").state, TaskState.FAILED)
+            self.assertEqual(
+                again.get("task-a").artifacts[-1]["parts"][0]["data"]["output"]["error"],
+                "interrupted_by_restart",
+            )
+            self.assertEqual(again.get("task-c").state, TaskState.COMPLETED)
+            self.assertEqual(again.get("task-c").artifacts[0]["parts"][0]["data"]["status"], "completed")
+            self.assertEqual(again.get("task-d").state, TaskState.INPUT_REQUIRED)
+            self.assertEqual(again.get("task-d").artifacts[0]["parts"][0]["data"]["status"], "need_clarify")
+
+    def test_context_mismatch_and_busy_leave_the_task_unchanged(self) -> None:
+        with SqliteTaskStore(self.path, ids=_ids("task-1", "ctx-1")) as store:
+            store.begin("msg-1", context_id="ctx-kept")
+            with self.assertRaises(MachineError) as busy:
+                store.begin("msg-busy", task_id="task-1")
+            self.assertEqual(busy.exception.code, "busy")
+            store.start("task-1")
+            store.finish("task-1", TaskState.INPUT_REQUIRED, _worker("need_clarify"))
+            with self.assertRaises(MachineError) as mismatch:
+                store.begin("msg-2", task_id="task-1", context_id="other-ctx")
+            self.assertEqual(mismatch.exception.code, "context_mismatch")
+            task = store.get("task-1")
+        self.assertEqual(task.state, TaskState.INPUT_REQUIRED)
+        self.assertEqual(task.context_id, "ctx-kept")
+        self.assertEqual(task.message_ids, ("msg-1",))
+
+        with SqliteTaskStore(self.path) as again:
+            found = again.get("task-1")
+        self.assertEqual(found.state, TaskState.INPUT_REQUIRED)
+        self.assertEqual(found.message_ids, ("msg-1",))
+
+    def test_clarify_can_continue_after_reopen(self) -> None:
+        with SqliteTaskStore(self.path, ids=_ids("task-1", "ctx-1", "artifact-1")) as store:
+            store.begin("msg-1")
+            store.start("task-1")
+            waiting = store.finish("task-1", TaskState.INPUT_REQUIRED, _worker("need_clarify", "请补充设备。"))
+            self.assertEqual(waiting.task.state, TaskState.INPUT_REQUIRED)
+            continued = store.begin("msg-2", task_id="task-1")
+        self.assertEqual(continued.effect, "continued")
+        self.assertEqual(continued.task.state, TaskState.WORKING)
+        self.assertEqual(continued.task.message_ids, ("msg-1", "msg-2"))
+        self.assertEqual(continued.task.artifacts[0]["parts"][0]["data"]["status"], "need_clarify")
+
+        with SqliteTaskStore(self.path) as again:
+            found = again.get_by_message("msg-2")
+        self.assertEqual(found.id, "task-1")
+        self.assertEqual(found.state, TaskState.WORKING)
+
+    def test_rejected_finish_does_not_leave_an_artifact(self) -> None:
+        with SqliteTaskStore(self.path, ids=_ids("task-1", "ctx-1")) as store:
+            store.begin("msg-1")
+            store.start("task-1")
+            for outcome, status in (
+                (TaskState.INPUT_REQUIRED, "completed"),
+                (TaskState.COMPLETED, "failed"),
+                (TaskState.FAILED, "completed"),
+            ):
+                with self.assertRaises(MachineError) as caught:
+                    store.finish("task-1", outcome, _worker(status))
+                self.assertEqual(caught.exception.code, "invalid_state")
+        with SqliteTaskStore(self.path) as again:
+            found = again.get("task-1")
+        self.assertEqual(found.state, TaskState.WORKING)
+        self.assertEqual(found.artifacts, ())
+
+    def test_authorization_is_not_stored(self) -> None:
+        with SqliteTaskStore(self.path, ids=_ids("task-1", "ctx-1", "task-2", "ctx-2")) as store:
+            with self.assertRaises(ValueError):
+                store.begin("msg-secret", message={"Authorization": "secret"})
+            created = store.begin("msg-1")
+            store.start(created.task.id)
+            with self.assertRaises(ValueError):
+                store.finish(
+                    created.task.id,
+                    TaskState.COMPLETED,
+                    {"status": "completed", "output": {"bearer": "secret"}},
+                )
+        self.assertNotIn("secret", _stored_text(self.path))
+        with SqliteTaskStore(self.path) as again:
+            found = again.get(created.task.id)
+        self.assertEqual(found.state, TaskState.WORKING)
+        self.assertEqual(found.artifacts, ())
+
+    def test_missing_task_is_not_created(self) -> None:
+        with SqliteTaskStore(self.path) as store:
+            with self.assertRaises(MachineError) as caught:
+                store.begin("msg-2", task_id="missing")
+            self.assertEqual(caught.exception.code, "not_found")
+            with self.assertRaises(MachineError) as missing:
+                store.get("missing")
+            self.assertEqual(missing.exception.code, "not_found")
+        self.assertEqual(_task_count(self.path), 0)
+
+
+def _stored_text(path: Path) -> str:
+    connection = sqlite3.connect(path)
+    try:
+        rows = connection.execute(
+            """
+            SELECT message_json FROM messages
+            UNION ALL
+            SELECT artifact_json FROM artifacts
+            UNION ALL
+            SELECT IFNULL(status_message_json, '') FROM tasks
+            """
+        ).fetchall()
+    finally:
+        connection.close()
+    return "\n".join(row[0] for row in rows)
+
+
+def _task_count(path: Path) -> int:
+    connection = sqlite3.connect(path)
+    try:
+        return connection.execute("SELECT COUNT(*) FROM tasks").fetchone()[0]
+    finally:
+        connection.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,18 +1,19 @@
 """Map a station worker payload onto one knowledge-base answer.
 
-The A2A envelope, task identifiers, and wire enums stay outside this module.
-Callers pass the worker ``data`` object and receive the worker result that
-later becomes ``Artifact.data``.
+The A2A envelope and task identifiers stay outside this module. Callers pass
+the worker ``data`` object and receive worker output plus the A2A 1.0 task
+state that output enters.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import ValidationError
 
+from app.a2a.machine import TaskState
 from app.agent_invoke import StepInput
 
 
@@ -27,9 +28,9 @@ class WorkerInputError(ValueError):
 
 @dataclass(frozen=True)
 class WorkerAdaptation:
-    """One finished worker step, independent of the A2A task enum spelling."""
+    """One finished worker step and the A2A 1.0 task state it enters."""
 
-    task_outcome: Literal["completed", "failed"]
+    task_outcome: TaskState
     artifact_data: dict[str, Any]
     trace_id: str | None
     actor: dict[str, Any]
@@ -39,9 +40,8 @@ def adapt_worker(data: Mapping[str, Any], *, answer: Any = None) -> WorkerAdapta
     """Validate ``data`` and answer its question.
 
     Invalid input raises ``WorkerInputError`` before the answer runs. A failed
-    or unexpected answer becomes a failed worker artifact. ``task_outcome``
-    uses the semantic names ``completed`` and ``failed``; the chosen A2A
-    protocol version maps those names onto its task-state enum at the edge.
+    or unexpected answer becomes ``TASK_STATE_FAILED``. ``need_clarify`` becomes
+    ``TASK_STATE_INPUT_REQUIRED`` with artifact status ``need_clarify``.
     """
 
     step, trace_id, actor = _validated_input(data)
@@ -49,7 +49,7 @@ def adapt_worker(data: Mapping[str, Any], *, answer: Any = None) -> WorkerAdapta
         result = _answer(step, answer)
     except Exception:
         return WorkerAdaptation(
-            task_outcome="failed",
+            task_outcome=TaskState.FAILED,
             artifact_data=_artifact("failed", {"error": "worker_failed"}, "", [], None),
             trace_id=trace_id,
             actor=actor,
@@ -106,7 +106,7 @@ def _answer(step: StepInput, answer: Any) -> Any:
     return answer(step.question, ontology_pack=pack)
 
 
-def _adapt_result(result: Any) -> tuple[Literal["completed", "failed"], dict[str, Any]]:
+def _adapt_result(result: Any) -> tuple[TaskState, dict[str, Any]]:
     if not isinstance(result, dict):
         return _worker_failed()
     output = result.get("output")
@@ -119,18 +119,18 @@ def _adapt_result(result: Any) -> tuple[Literal["completed", "failed"], dict[str
         if output.get("answer_status") == "out_of_scope":
             delegate = output.get("suggest_intent")
             delegate_to = delegate if isinstance(delegate, str) and delegate else None
-            return "completed", _artifact("need_delegate", output, speech, options, delegate_to)
-        return "completed", _artifact("completed", output, speech, options, None)
+            return TaskState.COMPLETED, _artifact("need_delegate", output, speech, options, delegate_to)
+        return TaskState.COMPLETED, _artifact("completed", output, speech, options, None)
     if status == "need_clarify":
         clarify_output = output if isinstance(output, dict) else {}
-        return "completed", _artifact("need_clarify", clarify_output, speech, options, None)
+        return TaskState.INPUT_REQUIRED, _artifact("need_clarify", clarify_output, speech, options, None)
     if status == "failed" and isinstance(output, dict) and output.get("error") == "kingbase_unavailable":
-        return "failed", _artifact("failed", output, speech, options, None)
+        return TaskState.FAILED, _artifact("failed", output, speech, options, None)
     return _worker_failed()
 
 
-def _worker_failed() -> tuple[Literal["completed", "failed"], dict[str, Any]]:
-    return "failed", _artifact("failed", {"error": "worker_failed"}, "", [], None)
+def _worker_failed() -> tuple[TaskState, dict[str, Any]]:
+    return TaskState.FAILED, _artifact("failed", {"error": "worker_failed"}, "", [], None)
 
 
 def _options(cards: Any) -> list[dict[str, str]]:

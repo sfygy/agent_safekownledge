@@ -10,9 +10,9 @@
 
 更新时间：2026-11-27
 
-当前工作节点：第五节点，业务适配
+当前工作节点：第六节点，任务状态机
 
-整体状态：业务适配已完成。协议模型、五个接口和 SSE 尚未实现
+整体状态：业务适配和任务状态机已完成。状态名仍是语义名。持久化、协议模型和五个接口尚未实现
 
 | 节点 | 内容 | 状态 |
 | --- | --- | --- |
@@ -21,7 +21,7 @@
 | 3 | Agent Card、Message、Task、Artifact 模型 | 待执行 |
 | 4 | 五个接口和 SSE 事件流 | 待执行 |
 | 5 | A2A 业务适配层和 LangGraph 工作流对接 | 已完成 |
-| 6 | 持久化、幂等、断流恢复和取消 | 待执行 |
+| 6 | 持久化、幂等、断流恢复和取消 | 进行中，状态机已完成 |
 | 7 | 模拟 A2A Client 端到端验收 | 待执行 |
 
 ## 第一节点 现有架构与差异分析
@@ -186,9 +186,32 @@
 - 接口变化：没有新增或改变 HTTP 接口。
 - 测试结果：`tests.test_a2a_adapter` 11 项通过，`tests.test_agent_invoke` 6 项通过。审查指出的完成态缺 `output`、失败文本泄漏和非对象入参已补测。
 
+## 第六节点 任务状态机
+
+`app/a2a/machine.py` 的 `TaskMachine` 按设计第 6、7 节执行转移。状态值使用语义名 `submitted`、`working`、`input-required`、`completed`、`failed`、`canceled`、`rejected`。本模块不输出 A2A 报文，因此还没有写成 `TASK_STATE_*`。
+
+一次新任务先 `begin` 到 `submitted` 并占用 `messageId`，再 `start` 到 `working`。之后 `finish` 写入适配层给出的 `task_outcome` 和工人产物。`need_clarify`、`need_delegate` 仍体现在产物 `status` 上，任务状态是 `completed`。
+
+- 同一个 `messageId` 返回原任务，不第二次执行。
+- 只有 `input-required` 接受新的 `messageId` 并回到 `working`。`contextId` 不一致时拒绝，任务不变。
+- `submitted` 或 `working` 上的另一条新消息拒绝。终态不重新打开。
+- 取消立即变成 `canceled`。之后到达的 `finish` 丢弃产物，不改回完成。再次取消保持 `canceled`。已完成或失败的任务不能取消。
+- `recover_interrupted` 只把残留的 `submitted` 和 `working` 写成失败，并附上 `interrupted_by_restart` 产物。`input-required` 和终态不动。
+
+当前问答不会进入 `input-required`。状态机保留 `request_input`，供以后需要停在原任务上等人时使用。
+
+本步没有 SQLite，没有 SSE，也没有把结果码映射成 HTTP。
+
+### 节点交付记录
+
+- 修改文件：`app/a2a/machine.py`、`app/a2a/__init__.py`、`tests/test_a2a_machine.py`、`docs/A2A/A2A接入执行文档.md`。
+- 修改目的：把任务转移、幂等、取消后丢弃结果和重启回收做成可单测的状态机。
+- 接口变化：没有新增或改变 HTTP 接口。
+- 测试结果：`tests.test_a2a_machine` 10 项通过。连同 `tests.test_a2a_adapter` 11 项和 `tests.test_agent_invoke` 6 项，共 27 项通过。
+
 ## 后续入口
 
-协议版本选定后，再实现 Agent Card、Message、Task、Artifact 模型和五个接口。业务适配保持现有函数，由那一层把 `task_outcome` 映射成选定版本的任务状态枚举。
+协议版本选定后，再实现 Agent Card、Message、Task、Artifact 模型和五个接口。状态机保持语义名，由协议出口映射成选定版本的枚举。持久化接在 `TaskMachine` 的同一次转移上。
 
 ## 更新记录
 
@@ -200,4 +223,5 @@
 | 2026-11-27 | 按审查修订线格式、`returnImmediately`、`contextId`、SSE 字段、取消、重启、错误体和 Schema 边界；第三节点仍未开始 |
 | 2026-11-27 | 完成第五节点业务适配：工人载荷校验、问答结果转换和 `need_delegate` 映射；未实现协议路由 |
 | 2026-11-27 | 收紧适配结果：完成态缺少对象 `output`、不稳定错误和未知状态改为 `worker_failed`；非对象入参抛出 `WorkerInputError` |
+| 2026-11-27 | 完成任务状态机：语义状态转移、`messageId` 幂等、取消后丢弃完成结果、重启回收未结束任务；未做持久化和协议路由 |
 

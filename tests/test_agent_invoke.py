@@ -18,9 +18,9 @@ def _request(**step: object) -> AgentInvokeRequest:
         "actor": {"user_id": "user-001"},
         "step_input": {
             "mode": "answer",
-            "question": "受限空间作业氧含量的合格范围是多少？",
-            "question_type": "数值参数类",
-            "entities": {"work_type": ["受限空间"], "object_ids": []},
+            "question": "法兰、快开盲板打开后应做哪些处理？",
+            "question_type": "流程步骤类",
+            "entities": {"work_type": [], "object_ids": []},
             "ontology_pack": {"posts": [], "equipment": [], "leaf_ids": []},
             "prior_turn": None,
         },
@@ -56,7 +56,7 @@ class AgentInvokeTest(unittest.TestCase):
             }
 
         result = invoke_agent(_request(), answer=answer)
-        self.assertEqual(seen["question"], "受限空间作业氧含量的合格范围是多少？")
+        self.assertEqual(seen["question"], "法兰、快开盲板打开后应做哪些处理？")
         self.assertEqual(result["task_id"], "brain-task-001")
         self.assertEqual(result["request_id"], "request-001")
         self.assertEqual(result["trace_id"], "trace-001")
@@ -81,11 +81,12 @@ class AgentInvokeTest(unittest.TestCase):
 
         request = _request(
             mode="slice",
-            question="罐顶动火要注意什么",
+            question="什么是逸散性泄漏？",
+            question_type="概念原理类",
             ontology_pack={"posts": [{"name": "运行岗"}], "equipment": [], "leaf_ids": ["leaf-1"]},
         )
         result = invoke_agent(request, answer=answer)
-        self.assertEqual(seen["question"], "罐顶动火要注意什么")
+        self.assertEqual(seen["question"], "什么是逸散性泄漏？")
         self.assertEqual(seen["ontology_pack"]["leaf_ids"], ["leaf-1"])
         self.assertEqual(seen["ontology_pack"]["posts"], [{"name": "运行岗"}])
         self.assertEqual(result["status"], "completed")
@@ -100,7 +101,7 @@ class AgentInvokeTest(unittest.TestCase):
                 "cards": [],
             }
 
-        result = invoke_agent(_request(question="这边漏了"), answer=answer)
+        result = invoke_agent(_request(question="这边漏了！"), answer=answer)
         self.assertEqual(result["status"], "completed")
         self.assertEqual(result["output"]["suggest_intent"], "emergency")
         self.assertNotIn("delegate", result)
@@ -127,7 +128,7 @@ class AgentInvokeTest(unittest.TestCase):
                     "request_id": "request-001",
                     "trace_id": "trace-001",
                     "actor": {"user_id": "user-001"},
-                    "step_input": {"mode": "tick", "question": "氧含量"},
+                    "step_input": {"mode": "tick", "question": "泄漏风险等级分为几级？分别叫什么？"},
                 }
             )
         with self.assertRaises(ValidationError):
