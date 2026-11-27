@@ -142,7 +142,7 @@ class WorkerAdapterTest(unittest.TestCase):
         self.assertEqual(result.task_outcome, TaskState.FAILED)
         self.assertEqual(result.artifact_data["status"], "failed")
         self.assertEqual(result.artifact_data["output"], {"error": "worker_failed"})
-        self.assertEqual(result.artifact_data["speech"], "")
+        self.assertEqual(result.artifact_data["speech"], "这一步没有完成。")
 
         def broken(_question: str, **_kwargs: object) -> dict[str, object]:
             raise RuntimeError("database password leaked")
@@ -195,7 +195,7 @@ class WorkerAdapterTest(unittest.TestCase):
         result = adapt_worker(_data(), answer=answer)
         self.assertEqual(result.task_outcome, TaskState.FAILED)
         self.assertEqual(result.artifact_data["output"], {"error": "worker_failed"})
-        self.assertEqual(result.artifact_data["speech"], "")
+        self.assertEqual(result.artifact_data["speech"], "这一步没有完成。")
         self.assertNotIn("password", str(result.artifact_data))
 
     def test_need_clarify_without_object_output_still_waits(self) -> None:

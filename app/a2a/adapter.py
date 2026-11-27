@@ -19,6 +19,7 @@ from app.agent_invoke import StepInput
 
 INPUT_SCHEMA = "lng.station.worker.input/v1"
 OUTPUT_SCHEMA = "lng.station.worker.output/v1"
+FAILED_SPEECH = "这一步没有完成。"
 _EMPTY_PROGRESS = {"link": "", "milestone": "", "percent": 0}
 
 
@@ -34,6 +35,13 @@ class WorkerAdaptation:
     artifact_data: dict[str, Any]
     trace_id: str | None
     actor: dict[str, Any]
+
+
+def validate_worker_input(data: Mapping[str, Any]) -> tuple[str | None, dict[str, Any]]:
+    """Raise ``WorkerInputError`` before a task is stored. This does not answer."""
+
+    _step, trace_id, actor = _validated_input(data)
+    return trace_id, actor
 
 
 def adapt_worker(data: Mapping[str, Any], *, answer: Any = None) -> WorkerAdaptation:
@@ -130,7 +138,7 @@ def _adapt_result(result: Any) -> tuple[TaskState, dict[str, Any]]:
 
 
 def _worker_failed() -> tuple[TaskState, dict[str, Any]]:
-    return TaskState.FAILED, _artifact("failed", {"error": "worker_failed"}, "", [], None)
+    return TaskState.FAILED, _artifact("failed", {"error": "worker_failed"}, FAILED_SPEECH, [], None)
 
 
 def _options(cards: Any) -> list[dict[str, str]]:

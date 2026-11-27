@@ -1,6 +1,6 @@
 """A2A support for the safety-experience agent.
 
-Protocol routes are not mounted yet. Wire models, the agent card, and
-``google.rpc.Status`` error bodies are available. The adapter, state machine,
-and SQLite store use A2A 1.0 task states.
+The five HTTP routes and SSE are mounted. Execution is still a stand-in and
+does not call the knowledge base. Wire models, the agent card, error bodies,
+the adapter, the state machine, and the SQLite store use A2A 1.0 task states.
 """

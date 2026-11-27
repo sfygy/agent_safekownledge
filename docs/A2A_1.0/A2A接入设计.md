@@ -4,7 +4,7 @@
 
 规范字段以 [A2A 1.0 稿](../A2A/大脑接入异构智能体接口标准_A2A1.0稿.md) 和 [A2A Specification 1.0.0](https://a2a-protocol.org/v1.0.0/specification/) 的 HTTP+JSON 绑定为准。现有 `/v1` 业务接口、`/brain` 页面、知识检索和 LangGraph 问答图保持原调用方向。
 
-`app/a2a/models.py`、`errors.py`、`card.py` 已按第 1、4、5、12 节提供线格式对象。五个接口和 SSE 还没有接上。差别见执行文档。
+`app/a2a/models.py`、`errors.py`、`card.py` 已按第 1、4、5、12 节提供线格式对象。五个接口和 SSE 已挂到 `app/main.py`。当前执行是假结果，不调用知识检索。差别见执行文档。
 
 ## 1. 线格式
 
@@ -51,6 +51,7 @@
 | 同一任务上的澄清 | 任务为 `TASK_STATE_INPUT_REQUIRED`，`data.status` 为 `need_clarify`，并关闭当前流 |
 | 取消 | 可取消任务立即改为 `TASK_STATE_CANCELED`。正在执行的 `answer_question` 不能从内部打断，返回值丢弃 |
 | 进程重启 | `TASK_STATE_SUBMITTED` 和 `TASK_STATE_WORKING` 先写入失败 Artifact，再标 `TASK_STATE_FAILED`。`TASK_STATE_INPUT_REQUIRED` 保持不变 |
+| 进程数 | 一期只启动一个进程。多个 worker 共用同一个 SQLite 时，每个进程启动都会把其他进程正在执行的任务收成 `interrupted_by_restart` |
 | 一期排除 | Push、任务列表、Extended Agent Card、SubscribeToTask、Webhook、JSON-RPC、gRPC |
 | 内容类型 | 任务请求使用 `application/json` |
 
@@ -62,17 +63,17 @@
 | --- | --- | --- |
 | `app/a2a/models.py` | Agent Card、Message、Part、Task、Artifact 和流事件 | 已有。Part 四选一；短枚举名拒绝 |
 | `app/a2a/errors.py` | HTTP 与 `google.rpc.Status` 错误体 | 已有。`reason` 不带 `Error` 后缀 |
-| `app/a2a/card.py` | 组装名片 | 已有。未配置令牌时不写安全字段。路由未挂载 |
-| `app/a2a/auth.py` | 校验 Bearer，不把令牌写入日志 | 未实现 |
+| `app/a2a/card.py` | 组装名片 | 已有。未配置令牌时不写安全字段。`GET /.well-known/agent-card.json` 已挂载 |
+| `app/a2a/auth.py` | 校验 Bearer，不把令牌写入日志 | 已有。未配置令牌时四个任务接口不鉴权 |
 | `app/a2a/store.py` | `TaskStore` 和 `SqliteTaskStore` | 已有。WAL；每次迁移单独提交；重启后仍能读到 Artifact |
-| `app/a2a/service.py` | 建任务、幂等、上下文核对、查询、取消、重启回收 | 未实现 |
-| `app/a2a/adapter.py` | 工人 `data` 与现有问答、Artifact.data 的转换 | 已有。`need_clarify` 进入 `TASK_STATE_INPUT_REQUIRED` |
-| `app/a2a/worker.py` | 后台执行；调用前后检查取消 | 未实现 |
-| `app/a2a/events.py` | 编码当前这条 SSE | 未实现 |
-| `app/a2a/router.py` | 五个 HTTP 入口 | 未实现 |
+| `app/a2a/service.py` | 建任务、幂等、上下文核对、查询、取消 | 已有。默认执行器返回完成态，不调用知识检索 |
+| `app/a2a/adapter.py` | 工人 `data` 与现有问答、Artifact.data 的转换 | 已有。`need_clarify` 进入 `TASK_STATE_INPUT_REQUIRED`。路由尚未调用真实问答 |
+| `app/a2a/worker.py` | 后台执行；调用前后检查取消 | 未实现。取消检查目前在 `service.py` |
+| `app/a2a/events.py` | 编码当前这条 SSE | 已有。一帧一个 `data:` JSON |
+| `app/a2a/router.py` | 五个 HTTP 入口 | 已有。挂载前缀取 `A2A_PUBLIC_URL` 的路径 |
 | `app/a2a/machine.py` | 内存中的状态迁移，供服务层复用其规则 | 已有。状态值为 `TASK_STATE_*`，澄清产物与等待输入同一次写入 |
 
-配置在 `app/config.py`：`a2a_public_url`、`a2a_sqlite_path`、`a2a_bearer_token`、`a2a_send_wait_seconds`。默认数据库文件是 `data/a2a_tasks.sqlite`。`data/*.sqlite`、`data/*.sqlite-wal` 和 `data/*.sqlite-shm` 已加入 `.gitignore`。进程启动还没有打开这个库。
+配置在 `app/config.py`：`a2a_public_url`、`a2a_sqlite_path`、`a2a_bearer_token`、`a2a_send_wait_seconds`。默认数据库文件是 `data/a2a_tasks.sqlite`。`data/*.sqlite`、`data/*.sqlite-wal` 和 `data/*.sqlite-shm` 已加入 `.gitignore`。进程启动时打开这个库，并调用 `recover_interrupted`。
 
 测试不依赖 KingbaseES：
 
@@ -80,8 +81,8 @@
 | --- | --- |
 | `tests/test_a2a_models.py` | 已有。Part 四选一、枚举名、名片 `supportedInterfaces`、`extendedAgentCard`、`securityRequirements.schemes` |
 | `tests/test_a2a_store.py` | 已有。重启后可读到失败 Artifact；已提交 Artifact 可被新连接查询 |
-| `tests/test_a2a_service.py` | 幂等、`contextId` 不一致、取消后丢弃结果、澄清停在 `TASK_STATE_INPUT_REQUIRED`、阻塞与立即返回 |
-| `tests/test_a2a_routes.py` | 五个接口、SSE 首帧、断开后 GET、错误体 |
+| `tests/test_a2a_service.py` | 已有。第一帧发出前，另一个连接已能读到 `TASK_STATE_WORKING` |
+| `tests/test_a2a_routes.py` | 已有。五个接口、SSE 首帧、断开后 GET、错误体、假执行不调用知识库 |
 | `tests/test_a2a_adapter.py` | 已有。澄清进入 `TASK_STATE_INPUT_REQUIRED` 并保存 `need_clarify` |
 | `tests/test_a2a_machine.py` | 已有。澄清产物与 `TASK_STATE_INPUT_REQUIRED` 同一次迁移 |
 
@@ -275,7 +276,7 @@ Artifact 外壳含 `artifactId` 和 `parts`。一期每次给出完整内容，�
 3. 写 Artifact 和改状态在同一把任务锁里。锁内若已是 `TASK_STATE_CANCELED`，不写入完成或等待输入，也不把状态改回去。
 4. 取消之前已经提交的 Artifact 保留。
 
-客户端断开 SSE 不走取消，后台调用继续。
+客户端断开 SSE 不走取消，后台调用继续。执行在返回响应之前已经放到后台线程；流只推已经提交的快照、产物和终态。断开这条流不会停掉那次执行。
 
 进程启动时扫描 `TASK_STATE_SUBMITTED` 和 `TASK_STATE_WORKING`。每个任务在同一事务中先追加 Artifact，再改为 `TASK_STATE_FAILED`：
 
@@ -301,7 +302,7 @@ SQLite 使用 WAL。单次状态迁移，以及“Artifact 加对应状态”，
 
 存储层不保存 `Authorization` 和 Bearer。出现这两个字段名时拒绝写入，已开始的事务回滚。内存状态机的 `state` 使用 `TASK_STATE_*`。写入 SQLite 时沿用同一枚举名。
 
-`SqliteTaskStore` 把每一次 `begin`、`start`、`finish`、`cancel`，以及每一个被重启回收的任务，各放在一个事务里。`finish` 提交后，Artifact 带 `artifactId` 和 `parts[].data`。另一个连接可以按 `messageId` 读到已经提交的任务。进程启动还没有调用 `recover_interrupted`。
+`SqliteTaskStore` 把每一次 `begin`、`start`、`finish`、`cancel`，以及每一个被重启回收的任务，各放在一个事务里。`finish` 提交后，Artifact 带 `artifactId` 和 `parts[].data`。另一个连接可以按 `messageId` 读到已经提交的任务。`app/main.py` 启动时调用 `recover_interrupted`。一期只部署一个进程；多个 worker 会在各自启动时回收彼此仍在执行的任务。
 
 ## 9. 流式、查询和非流式
 
@@ -319,7 +320,7 @@ data: {"statusUpdate":{"taskId":"...","contextId":"...","status":{"state":"TASK_
 
 短句同时放在 `status.message` 和 `data.speech`。引用只放 `data.output`。
 
-终态或 `TASK_STATE_INPUT_REQUIRED` 的状态帧发送后关闭这条流。关流前可以再发一帧已经落库的 Task 快照。当前流关闭不影响已经在跑的问答，也不取消任务。
+终态或 `TASK_STATE_INPUT_REQUIRED` 的状态帧发送后关闭这条流。关流前可以再发一帧已经落库的 Task 快照。当前流关闭不影响已经在跑的问答，也不取消任务。问答线程在响应体开始之前已经启动。
 
 同一任务的原始请求只有这一条活流。状态文本若在断开期间没被客户端读到，验收以已落库的 Artifact 和 `GET /tasks/{id}` 为准。
 
@@ -444,14 +445,14 @@ data: {"statusUpdate":{"taskId":"...","contextId":"...","status":{"state":"TASK_
 
 ## 15. 后续实现
 
-适配层和内存状态机已按第 6 节和第 10 节对齐。协议路由仍按下面的完成标准接入。
+适配层、内存状态机和五个接口已对齐。真实问答仍按下面的完成标准接入。
 
 | 顺序 | 内容 | 完成标准 |
 | --- | --- | --- |
 | 1 | `models.py`、`errors.py`、`card.py`（已完成） | 名片含 `supportedInterfaces`、`extendedAgentCard=false` 和 skill `description`；配置 Bearer 时 `securityRequirements` 含 `schemes`；Part 与枚举按第 1 节校验 |
-| 2 | `router.py`、`events.py`，先用假执行打通五个接口 | 首帧含 `id` 和 `contextId`；更新事件带 `taskId` 与 `contextId`；`status.message.messageId` 存在；终态和 `INPUT_REQUIRED` 后关流 |
+| 2 | `router.py`、`events.py`，先用假执行打通五个接口（已完成） | 首帧含 `id` 和 `contextId`；更新事件带 `taskId` 与 `contextId`；`status.message.messageId` 存在；终态和 `INPUT_REQUIRED` 后关流。真实问答仍未接入 |
 | 3 | 适配层与状态机对齐 1.0（已完成） | `need_clarify` 进入 `TASK_STATE_INPUT_REQUIRED` 并带上产物；`need_delegate` 仍是完成态；现有 invoke 测试仍通过 |
-| 4 | `store.py`（已完成）；`service.py`、`worker.py` 未实现 | 重复 `messageId` 不双开；提交后可按该 `messageId` 查到任务；Artifact 与状态同一次提交；取消后结果不回写；重启回收 `SUBMITTED` 和 `WORKING` 并留下失败 Artifact |
+| 4 | `store.py`、`service.py`（已完成）；`worker.py` 未实现 | 重复 `messageId` 不双开；提交后可按该 `messageId` 查到任务；Artifact 与状态同一次提交；取消后结果不回写；重启回收 `SUBMITTED` 和 `WORKING` 并留下失败 Artifact。服务层当前使用假执行 |
 | 5 | 测试客户端 | 覆盖开发指令第六节。阻塞缺省和显式 `returnImmediately=true` 分开断言。断开后用 GET 取同一 Artifact。不实现订阅，不依赖 KingbaseES 容器 |
 
-路由合并前，对照 1.0 稿第 2、4.2、6、7、12 节复核线格式、澄清状态、断流查询和错误体。
+接入真实问答前，对照 1.0 稿第 2、4.2、6、7、12 节复核线格式、澄清状态、断流查询和错误体。

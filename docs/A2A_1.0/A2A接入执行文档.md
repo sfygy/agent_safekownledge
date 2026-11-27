@@ -8,13 +8,14 @@
 
 本目录是 A2A 1.0 口径。`docs/A2A/` 保留原文，不再作为实现依据。
 
-适配层、内存状态机、SQLite 任务存储、协议模型和名片组装已按本目录对齐。五个接口和 SSE 仍未挂载。进程启动还没有打开任务库。
+适配层、内存状态机、SQLite 任务存储、协议模型、名片组装和五个接口已按本目录对齐。问答执行仍是假结果，不调用知识检索。进程启动会打开任务库并回收中断任务。
 
 约束：
 
 - 本仓库是厂家服务端。租约、熔断、检查点、节点 7 验收和接口 B 仍属于大脑。
 - 知识检索和现有 `/v1` 接口保持原样。
-- 已对齐的适配层、状态机、SQLite 存储、协议模型和错误体按代码书写。五个接口、版本头校验、Bearer 校验和进程启动回收仍写成差距。
+- 一期只启动一个进程。多个 worker 共用 `data/a2a_tasks.sqlite` 时，启动回收会把其他进程正在执行的任务写成失败。
+- 已对齐的适配层、状态机、SQLite 存储、协议模型、错误体和五个接口按代码书写。真实知识问答仍写成差距。
 - 1.0 稿第 11 节仍开放、且不影响本服务编码的事项，留在设计第 2 节已经写下的决定里，不另发明一套接口。
 
 本目录三份文件的分工：指令写必须遵守的服务行为，设计写模块和状态迁移，本文件写已经做到哪里。
@@ -23,16 +24,16 @@
 
 更新时间：2026-11-27
 
-当前工作节点：协议模型、名片和错误体已按 A2A 1.0 落地。五个接口尚未挂载。
+当前工作节点：五个接口和 SSE 已用假执行打通。下一步把假执行换成适配层里的真实问答。
 
 | 节点 | 内容 | 状态 |
 | --- | --- | --- |
 | 1 | 现有架构、接口契约和差异分析 | 已完成。后续口径改按 1.0 稿 |
 | 2 | 模块、协议模型和任务存储设计 | 已按 1.0 稿修订到本目录设计 |
-| 3 | Agent Card、Message、Task、Artifact、错误体 | 已完成模型、名片组装和错误体。路由未挂载 |
-| 4 | 五个接口和 SSE | 待执行 |
-| 5 | 业务适配 | 已按 1.0 对齐。`need_clarify` 的任务状态是 `TASK_STATE_INPUT_REQUIRED` |
-| 6 | 状态机、持久化、断流恢复、取消 | 内存状态机和 SQLite 已使用 `TASK_STATE_*`。澄清产物与 `TASK_STATE_INPUT_REQUIRED` 同一次提交。重启回收已落库。未挂到进程启动。无 HTTP |
+| 3 | Agent Card、Message、Task、Artifact、错误体 | 已完成模型、名片组装和错误体 |
+| 4 | 五个接口和 SSE | 已挂载。首帧在执行前发出。终态和 `INPUT_REQUIRED` 后关流。执行仍是假结果 |
+| 5 | 业务适配 | 已按 1.0 对齐。`need_clarify` 的任务状态是 `TASK_STATE_INPUT_REQUIRED`。尚未接到路由 |
+| 6 | 状态机、持久化、断流恢复、取消 | 内存状态机和 SQLite 已使用 `TASK_STATE_*`。澄清产物与 `TASK_STATE_INPUT_REQUIRED` 同一次提交。进程启动调用 `recover_interrupted`。取消后的完成结果不回写 |
 | 7 | 模拟 A2A Client 端到端验收 | 待执行 |
 
 ## 服务端对齐后的行为
@@ -63,7 +64,7 @@
 
 | 1.0 服务要求 | 代码现状 |
 | --- | --- |
-| 五个接口和 SSE | `app/a2a/__init__.py` 写明协议路由未挂载。仓库没有 `router.py`、`events.py` |
+| 五个接口和 SSE | 已挂载。`POST /message:stream` 首帧是带 `id`、`contextId` 的 `task`。更新帧带 `taskId`、`contextId`。假执行不调用 `answer_question` |
 | 线格式 `TASK_STATE_*` | 已实现：`TaskState` 的值就是协议枚举名 |
 | 澄清停在 `TASK_STATE_INPUT_REQUIRED` 并保存产物 | 已实现：`adapt_worker` 返回该状态，`finish` 同一次写入 `status=need_clarify` 的产物 |
 | 范围外 `need_delegate` | 已实现：`answer_status=out_of_scope` 时任务为 `TASK_STATE_COMPLETED`，`delegate_to` 取 `suggest_intent` |
@@ -71,11 +72,11 @@
 | 完成态缺少对象 `output` | 已收成 `worker_failed` |
 | 同一 `messageId` 不第二次执行 | SQLite 以 `message_id` 为主键。新连接读到的是已提交任务 |
 | 取消后丢弃迟到的完成结果 | SQLite 在同一事务里保留已提交 Artifact，并丢弃取消之后的 `finish` |
-| 重启回收 `TASK_STATE_SUBMITTED` 和 `TASK_STATE_WORKING` | `SqliteTaskStore.recover_interrupted` 已落库。进程启动还没有调用它 |
-| 第一帧前持久化、Artifact 先于推送 | 存储已提交。`begin` 之后可按 `messageId` 读到 `TASK_STATE_SUBMITTED`。推送仍未实现 |
-| 名片、版本头、Bearer、错误体 | 名片和 `google.rpc.Status` 错误体已实现。版本头和 Bearer 还没有接到路由 |
+| 重启回收 `TASK_STATE_SUBMITTED` 和 `TASK_STATE_WORKING` | `app/main.py` 启动时调用 `recover_interrupted` |
+| 第一帧前持久化、Artifact 先于推送 | 已实现。另一个连接在首帧之后、执行之前读到 `TASK_STATE_WORKING`。`artifactUpdate` 使用已经提交的 Artifact |
+| 名片、版本头、Bearer、错误体 | 已接到路由。拉名片不校验版本。四个任务接口要求 `A2A-Version: 1.0`。配置令牌后先鉴权再查任务 |
 
-`TASK_STATE_*` 和“澄清产物与 `TASK_STATE_INPUT_REQUIRED` 同一次写入”已经落在 `adapt_worker`、`TaskMachine.finish` 和 `SqliteTaskStore.finish`。路由层不要再把完成态改名。协议模型和错误体已可复用。下一处代码是五个接口和 SSE。进程启动时调用 `recover_interrupted`。
+`TASK_STATE_*` 和“澄清产物与 `TASK_STATE_INPUT_REQUIRED` 同一次写入”已经落在 `adapt_worker`、`TaskMachine.finish` 和 `SqliteTaskStore.finish`。路由层不要再把完成态改名。下一处代码是把 `fake_executor` 换成 `adapt_worker` 的真实问答。范围外仍是 `need_delegate`，澄清仍停在 `TASK_STATE_INPUT_REQUIRED`。
 
 `tests/test_a2a_adapter.py`、`tests/test_a2a_machine.py` 和 `tests/test_a2a_store.py` 锁定上表里已经实现的行为，包括范围外、失败文本、取消后丢弃、澄清停在 `TASK_STATE_INPUT_REQUIRED`，以及重启后仍能读到 Artifact。
 
@@ -91,7 +92,7 @@
 - 同一个 `messageId` 的第二次请求不调用第二次问答。
 - 现有知识问答测试和 `tests.test_agent_invoke` 仍通过。
 
-适配层和状态机的对齐结果记在第五、第六节点。协议路由仍按设计第 15 节继续。
+适配层和状态机的对齐结果记在第五、第六节点。五个接口的假执行记在第四节点。下一步接入真实问答。
 
 ## 已完成工作的记录
 
@@ -129,6 +130,23 @@
 - 错误体含 `error.code`、`error.status`、`error.message` 和 `google.rpc.ErrorInfo`。`TASK_NOT_FOUND` 为 404，`TASK_NOT_CANCELABLE` 为 400。`reason` 不带 `Error` 后缀。
 
 `A2A_PUBLIC_URL` 的默认值是 `http://127.0.0.1:8000`。交付时记录 `tests.test_a2a_models` 13 项通过。
+
+### 第四节点
+
+`app/a2a/router.py`、`events.py`、`auth.py` 和 `service.py` 挂上五个接口。`app/main.py` 启动时打开 SQLite 并调用 `recover_interrupted`。没有改 `answer_question`，也没有改现有 `/v1` 接口。
+
+已落地的行为：
+
+- `GET /.well-known/agent-card.json` 公开，响应头 `Cache-Control: no-store`。挂载前缀取 `A2A_PUBLIC_URL` 的路径。
+- 四个任务接口要求 `A2A-Version: 1.0`。内容类型不符、参数不符、上下文不符分别返回对应的 `google.rpc.Status`。配置 Bearer 时先鉴权，401 不带任务号。
+- 新消息先提交 `TASK_STATE_SUBMITTED`，再提交 `TASK_STATE_WORKING`，然后发送第一帧。第一帧含 `id`、`contextId` 和带 `messageId` 的 `ROLE_AGENT` 状态消息。
+- 假执行返回固定完成态。`artifactUpdate` 在 Artifact 提交之后发送，并带 `taskId`、`contextId`。终态或 `TASK_STATE_INPUT_REQUIRED` 的状态帧之后关闭流。
+- `POST /message:send` 的响应体是 `{ "task": ... }`。缺省等待终态或 `TASK_STATE_INPUT_REQUIRED`；显式 `returnImmediately=true` 在 `TASK_STATE_WORKING` 后返回。等待超时返回 504，任务继续。流式忽略该字段。
+- 同一个 `messageId` 不第二次执行。`TASK_STATE_INPUT_REQUIRED` 接受新的 `messageId`。上下文不一致返回 400，任务不变。
+- 取消写成 `TASK_STATE_CANCELED`，状态消息是「任务已取消」。之后的完成结果不回写。再次取消返回原任务。
+- 进程启动把残留的 `TASK_STATE_SUBMITTED` 和 `TASK_STATE_WORKING` 写成失败，并留下 `interrupted_by_restart`。
+
+交付时记录 `tests.test_a2a_routes` 与 `tests.test_a2a_service` 通过；连同模型、状态机、适配层、存储、`tests.test_agent_invoke` 和 `tests.test_brain_page`，共 71 项通过。
 
 ### 第五节点
 
@@ -174,3 +192,5 @@
 | 2026-11-27 | `finish` 拒绝任务状态和产物 `status` 的矛盾组合。本智能体的 `need_clarify` 仍进入 `TASK_STATE_INPUT_REQUIRED` |
 | 2026-11-27 | 落地协议模型、名片组装和 `google.rpc.Status` 错误体。五个接口仍未挂载 |
 | 2026-11-27 | `Task.wire` 的 `historyLength` 改为返回最近的消息，并拒绝负数 |
+| 2026-11-27 | 挂载五个接口和 SSE。假执行不调用知识库。进程启动回收中断任务 |
+| 2026-11-27 | `message:send` 的等待改到线程中。SSE 在返回前启动执行，断开不停止这次问答。失败时写入短句。一期写明单进程 |

@@ -8,12 +8,15 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app.a2a.router import mount_a2a
 from app.agent_invoke import AgentInvokeRequest, invoke_agent
 from app.config import load_settings
 
 
 settings = load_settings()
 app = FastAPI(title="LNG 安全经验知识库", version="0.1.0")
+# 一期只跑一个进程。多个 worker 共用这个库时，启动回收会把对方正在执行的任务写成失败。
+mount_a2a(app, settings)
 
 
 @app.get("/health")

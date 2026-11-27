@@ -141,6 +141,17 @@ class Task(BaseModel):
         return payload
 
 
+class SendMessageResponse(BaseModel):
+    """Phase-one ``message:send`` body. Only a task is produced."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    task: Task
+
+    def wire(self, *, history_length: int | None = None) -> dict[str, Any]:
+        return {"task": self.task.wire(history_length=history_length)}
+
+
 class TaskStatusUpdateEvent(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
