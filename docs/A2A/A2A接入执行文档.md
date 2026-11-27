@@ -8,19 +8,19 @@
 
 ## 当前状态
 
-更新时间：2026-11-26
+更新时间：2026-11-27
 
-当前工作节点：第一节点，现有架构与 A2A 接入差异分析及输入文档一致性复核
+当前工作节点：第五节点，业务适配
 
-整体状态：第一节点已完成，文档一致性复核已完成，尚未修改 A2A 业务代码
+整体状态：业务适配已完成。协议模型、五个接口和 SSE 尚未实现
 
 | 节点 | 内容 | 状态 |
 | --- | --- | --- |
 | 1 | 现有架构、接口契约和 A2A 差异分析 | 已完成 |
-| 2 | A2A 模块结构、协议模型和任务存储设计 | 待执行 |
+| 2 | A2A 模块结构、协议模型和任务存储设计 | 已修订，待复核 |
 | 3 | Agent Card、Message、Task、Artifact 模型 | 待执行 |
 | 4 | 五个接口和 SSE 事件流 | 待执行 |
-| 5 | A2A 业务适配层和 LangGraph 工作流对接 | 待执行 |
+| 5 | A2A 业务适配层和 LangGraph 工作流对接 | 已完成 |
 | 6 | 持久化、幂等、断流恢复和取消 | 待执行 |
 | 7 | 模拟 A2A Client 端到端验收 | 待执行 |
 
@@ -81,6 +81,8 @@
 4. 业务输入和输出 Schema 由大脑注册表按 `agent_id` 和技能定义。下一节点需要把当前 `output` 映射到 `Artifact.data`，并落实 `need_clarify`、`need_delegate` 等状态。
 5. 取消任务时，需要让后台执行及时停止，并保证已持久化的 Artifact 和终态一致。
 
+以上五项已由 2026-11-27 的设计修订收口，以 [A2A接入设计.md](A2A接入设计.md) 为准。其中同步问答不能从调用内部打断，取消后的结果丢弃规则写在设计第 7 节。
+
 ## 输入文档一致性复核
 
 本次复核对象包括 A2A 接口标准初稿、场站智能大脑异构智能体接入方案、现有接口说明、智能体设计文档、LangGraph 主图设计、引用对话中的开发指令和本目录下的两个 A2A 文档。
@@ -127,9 +129,66 @@
 - 接口变化：没有修改运行代码，没有新增或改变 HTTP 接口。
 - 测试结果：文档内容和链接已检查，`git diff --check` 通过，现有基础测试 41 项通过，完整测试的 2 个 KingbaseES 依赖项因 Docker 引擎未连接而未通过。
 
-## 第二节点入口
+## 第二节点 A2A 模块、协议模型和任务存储设计
 
-下一节点输出 A2A 模块结构、协议数据模型、任务状态转换和任务存储接口设计，再进入代码实现。设计必须保留现有业务接口，并以 `messageId`、A2A `task.id`、Artifact 持久化和 SSE 断流恢复作为验收主线。
+设计全文见 [A2A接入设计.md](A2A接入设计.md)。本节点没有改业务代码，也没有新增 `app/a2a/` 或 A2A 单测。
+
+2026-11-27 吸收设计审查后，线格式改为 A2A 1.0.0 HTTP+JSON。模块划分、SQLite 和“A2A 层包在现有问答外面”保持不变。审查里的阻塞项按下面收口：
+
+| 审查项 | 修订 |
+| --- | --- |
+| 协议版本口径 | 只使用 1.0.0 线格式。Part 靠内容字段区分，名片使用 `supportedInterfaces`，枚举使用 `ROLE_*` 和 `TASK_STATE_*`。初稿里的 `kind` 和顶层 `url` 不再作为合法格式 |
+| `returnImmediately` | 缺省和 `false` 等待终态或中断态。只有显式 `true` 立即返回。超时返回 HTTP 504，任务继续 |
+| `contextId` | 新建时可以保存客户端提供的值。与 `taskId` 不一致时返回 400，不静默忽略，也不另生成上下文 |
+| SSE 事件 | `statusUpdate` 和 `artifactUpdate` 都带 `contextId`。`status.message` 由服务端生成并带 `messageId` |
+| 取消与重启 | 取消立即把可取消任务写成 `TASK_STATE_CANCELED`，进行中的同步问答结果丢弃。重启同时回收 `SUBMITTED` 和 `WORKING`，并先写入可查询的失败 Artifact |
+| 终态取消的 HTTP | 已完成、失败、拒绝返回 400 `TASK_NOT_CANCELABLE`。重复取消已取消任务仍返回 200 |
+| 名片 skill | `skills[].description` 必填 |
+| 访问范围 | 单一 Bearer 信任域。先鉴权再查任务，`actor` 不作为 ACL |
+| 工作中重连 | 同一 `messageId` 再次 `message:stream` 时发送快照并转发后续事件。一期仍不实现 `:subscribe` |
+| 错误体 | `google.rpc.Status`，`error.code` 为 HTTP 数字，`details` 含 `ErrorInfo` |
+| Schema 边界 | 注册表字段由适配层按现有 `StepInput` 校验。协议模型不收录业务字段，名片不放 JSON Schema |
+
+注册表的保管、大脑检查点、`remote.handle`、节点 7 验收、scheduler tick、连续失败熔断和租约计时仍由大脑承担。
+
+## 第二节点验证记录
+
+- 对照 A2A Specification 1.0.0 的 Part、Agent Card、`SendMessageConfiguration`、多轮 `contextId`、流事件、错误映射和授权范围，修订设计中的对应条款。
+- 对照场站初稿，保留五个接口、工人载荷、幂等、断流后再查和一期排除项，并在设计第 1 节列出初稿示例与 1.0.0 线格式的字段对照。
+- 同步 [A2A接入开发指令.md](A2A接入开发指令.md) 里仍要求 `kind`、顶层 `url` 和缺省非阻塞的句子，避免两份口径再分叉。
+- 检查仓库中不存在 `app/a2a/`。本轮没有改业务代码，也没有新增测试。
+- 检查三份文档的标题层级，并检查本次 Markdown 的行尾空白。
+
+### 节点交付记录
+
+- 修改文件：`docs/A2A接入设计.md`、`docs/A2A接入开发指令.md`、`docs/A2A接入执行文档.md`。
+- 修改目的：把审查指出的线格式、默认等待、上下文核对、事件字段、取消、重启、错误体和 Schema 边界写成同一套设计。
+- 接口变化：没有修改运行代码，没有新增或改变 HTTP 接口。
+- 测试结果：文档对照已完成。实现测试仍从第三节点开始。
+
+## 第五节点 业务适配
+
+协议线格式尚未选定，本节点只实现工人载荷和现有问答之间的转换。没有新增路由，没有改 `answer_question` 和现有 invoke 接口。
+
+`app/a2a/adapter.py` 的 `adapt_worker` 接收工人 `data`：
+
+- 校验 `schema`、`actor.user_id`、`contract` 和现有 `StepInput`。`step_input` 中的未登记字段忽略。`card_reply` 和信封 `task_id` 不进入问答。
+- 调用 `answer_question`，传入 `ontology_pack`。测试可以替换这个调用。
+- 结果写入工人输出 `lng.station.worker.output/v1`：`status`、`output`、`progress`、`speech`、`options`、`delegate_to`。
+- `answer_status=out_of_scope` 写成 `need_delegate`，`delegate_to` 取 `suggest_intent`。`need_clarify` 的任务结果仍是完成，选项只取同时有 `id` 和 `label` 的卡片。
+- 问答失败或抛错时，任务结果为 `failed`。`kingbase_unavailable` 原样保留。完成态缺少对象形式的 `output`、未知状态和其他错误内容改为 `worker_failed`，不保留上游错误文本。`data` 不是对象时抛出 `WorkerInputError`。
+- `task_outcome` 只用语义名 `completed` 和 `failed`。A2A 的 `TASK_STATE_*` 或初稿短名留到协议出口再映射。
+
+### 节点交付记录
+
+- 修改文件：`app/a2a/__init__.py`、`app/a2a/adapter.py`、`tests/test_a2a_adapter.py`、`docs/A2A/A2A接入执行文档.md`。
+- 修改目的：在不绑定 A2A 线格式的前提下，把知识问答结果转换成工人输出。
+- 接口变化：没有新增或改变 HTTP 接口。
+- 测试结果：`tests.test_a2a_adapter` 11 项通过，`tests.test_agent_invoke` 6 项通过。审查指出的完成态缺 `output`、失败文本泄漏和非对象入参已补测。
+
+## 后续入口
+
+协议版本选定后，再实现 Agent Card、Message、Task、Artifact 模型和五个接口。业务适配保持现有函数，由那一层把 `task_outcome` 映射成选定版本的任务状态枚举。
 
 ## 更新记录
 
@@ -137,4 +196,8 @@
 | --- | --- |
 | 2026-11-26 | 建立执行文档，完成第一节点的现状盘点、差异分析和输入文档一致性复核 |
 | 2026-11-26 | 补齐 Agent Card、编号、Message/Artifact、SSE、状态映射、降级和取消规则，并完成逐项复核 |
+| 2026-11-26 | 完成第二节点设计：模块划分、协议模型、状态机、SQLite 存储和业务映射 |
+| 2026-11-27 | 按审查修订线格式、`returnImmediately`、`contextId`、SSE 字段、取消、重启、错误体和 Schema 边界；第三节点仍未开始 |
+| 2026-11-27 | 完成第五节点业务适配：工人载荷校验、问答结果转换和 `need_delegate` 映射；未实现协议路由 |
+| 2026-11-27 | 收紧适配结果：完成态缺少对象 `output`、不稳定错误和未知状态改为 `worker_failed`；非对象入参抛出 `WorkerInputError` |
 

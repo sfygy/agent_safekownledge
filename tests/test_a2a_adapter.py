@@ -1,0 +1,217 @@
+"""Worker payload mapping stays outside the A2A wire format."""
+
+from __future__ import annotations
+
+import unittest
+
+from app.a2a.adapter import WorkerAdaptation, WorkerInputError, adapt_worker
+
+
+def _data(**step: object) -> dict[str, object]:
+    step_input: dict[str, object] = {
+        "mode": "answer",
+        "question": "受限空间作业氧含量的合格范围是多少？",
+        "question_type": "数值参数类",
+        "entities": {"work_type": ["受限空间"], "object_ids": []},
+        "ontology_pack": {"posts": [], "equipment": [], "leaf_ids": []},
+        "prior_turn": None,
+    }
+    step_input.update(step)
+    return {
+        "schema": "lng.station.worker.input/v1",
+        "trace_id": "trace-001",
+        "actor": {"user_id": "user-001", "role": "main_operator", "org": "prod_ops"},
+        "contract": {"intent": "knowledge_qa", "constraints": ["no_control_write"]},
+        "step_input": step_input,
+    }
+
+
+def _completed(output: dict[str, object], speech: str = "按原文回答。") -> dict[str, object]:
+    return {"status": "completed", "speech": speech, "output": output, "cards": []}
+
+
+class WorkerAdapterTest(unittest.TestCase):
+    def test_answered_question_keeps_citations_inside_artifact_data(self) -> None:
+        seen: dict[str, object] = {}
+
+        def answer(question: str, **kwargs: object) -> dict[str, object]:
+            seen["question"] = question
+            seen["ontology_pack"] = kwargs.get("ontology_pack")
+            return _completed(
+                {
+                    "answer_status": "answered",
+                    "question_type": "数值参数类",
+                    "citations": [{"leaf_id": "leaf-1"}],
+                    "suggest_intent": None,
+                }
+            )
+
+        result = adapt_worker(_data(), answer=answer)
+        self.assertEqual(seen["question"], "受限空间作业氧含量的合格范围是多少？")
+        self.assertEqual(seen["ontology_pack"]["leaf_ids"], [])
+        self.assertEqual(result.task_outcome, "completed")
+        self.assertEqual(result.trace_id, "trace-001")
+        self.assertEqual(result.actor["user_id"], "user-001")
+        self.assertEqual(result.actor["role"], "main_operator")
+        data = result.artifact_data
+        self.assertEqual(data["schema"], "lng.station.worker.output/v1")
+        self.assertEqual(data["status"], "completed")
+        self.assertEqual(data["output"]["citations"][0]["leaf_id"], "leaf-1")
+        self.assertEqual(data["speech"], "按原文回答。")
+        self.assertEqual(data["options"], [])
+        self.assertIsNone(data["delegate_to"])
+        self.assertEqual(data["progress"], {"link": "", "milestone": "", "percent": 0})
+        self.assertNotIn("task_id", data)
+
+    def test_slice_forwards_ontology_pack(self) -> None:
+        seen: dict[str, object] = {}
+
+        def answer(question: str, **kwargs: object) -> dict[str, object]:
+            seen["question"] = question
+            seen["ontology_pack"] = kwargs.get("ontology_pack")
+            return _completed({"answer_status": "not_found", "suggest_intent": None}, "按切片回答。")
+
+        result = adapt_worker(
+            _data(
+                mode="slice",
+                question="罐顶动火要注意什么",
+                ontology_pack={"posts": [{"name": "运行岗"}], "equipment": [], "leaf_ids": ["leaf-1"]},
+            ),
+            answer=answer,
+        )
+        self.assertEqual(seen["question"], "罐顶动火要注意什么")
+        self.assertEqual(seen["ontology_pack"]["leaf_ids"], ["leaf-1"])
+        self.assertEqual(result.artifact_data["status"], "completed")
+        self.assertEqual(result.artifact_data["output"]["answer_status"], "not_found")
+
+    def test_out_of_scope_becomes_need_delegate(self) -> None:
+        def answer(_question: str, **_kwargs: object) -> dict[str, object]:
+            return _completed(
+                {"answer_status": "out_of_scope", "suggest_intent": "emergency", "citations": []},
+                "这个问题交给应急处置。",
+            )
+
+        result = adapt_worker(_data(question="这边漏了"), answer=answer)
+        self.assertEqual(result.task_outcome, "completed")
+        self.assertEqual(result.artifact_data["status"], "need_delegate")
+        self.assertEqual(result.artifact_data["delegate_to"], "emergency")
+        self.assertEqual(result.artifact_data["output"]["suggest_intent"], "emergency")
+
+    def test_need_clarify_uses_structured_options_only(self) -> None:
+        def answer(_question: str, **_kwargs: object) -> dict[str, object]:
+            return {
+                "status": "need_clarify",
+                "speech": "请选择设备。请选择泵 A。",
+                "output": {"answer_status": "not_found"},
+                "cards": [
+                    {"id": "pump-a", "label": "泵 A"},
+                    {"id": "pump-b"},
+                    {"label": "只有名称"},
+                    "泵 A",
+                ],
+            }
+
+        result = adapt_worker(_data(), answer=answer)
+        self.assertEqual(result.task_outcome, "completed")
+        self.assertEqual(result.artifact_data["status"], "need_clarify")
+        self.assertEqual(result.artifact_data["options"], [{"id": "pump-a", "label": "泵 A"}])
+        self.assertIsNone(result.artifact_data["delegate_to"])
+
+    def test_store_failure_stays_a_failed_artifact(self) -> None:
+        def answer(_question: str, **_kwargs: object) -> dict[str, object]:
+            return {
+                "status": "failed",
+                "speech": "知识库暂时不可用。",
+                "output": {"error": "kingbase_unavailable"},
+                "cards": [],
+            }
+
+        result = adapt_worker(_data(), answer=answer)
+        self.assertEqual(result.task_outcome, "failed")
+        self.assertEqual(result.artifact_data["status"], "failed")
+        self.assertEqual(result.artifact_data["output"]["error"], "kingbase_unavailable")
+        self.assertIsNone(result.artifact_data["delegate_to"])
+
+    def test_unexpected_status_and_raised_error_both_fail(self) -> None:
+        def unknown(_question: str, **_kwargs: object) -> dict[str, object]:
+            return {"status": "running", "speech": "还在跑", "output": {}, "cards": []}
+
+        result = adapt_worker(_data(), answer=unknown)
+        self.assertEqual(result.task_outcome, "failed")
+        self.assertEqual(result.artifact_data["status"], "failed")
+        self.assertEqual(result.artifact_data["output"], {"error": "worker_failed"})
+        self.assertEqual(result.artifact_data["speech"], "")
+
+        def broken(_question: str, **_kwargs: object) -> dict[str, object]:
+            raise RuntimeError("database password leaked")
+
+        failed = adapt_worker(_data(), answer=broken)
+        self.assertEqual(failed.task_outcome, "failed")
+        self.assertEqual(failed.artifact_data["output"]["error"], "worker_failed")
+        self.assertNotIn("password", str(failed.artifact_data))
+
+    def test_invalid_input_does_not_call_the_answer(self) -> None:
+        called = False
+
+        def answer(_question: str, **_kwargs: object) -> dict[str, object]:
+            nonlocal called
+            called = True
+            return _completed({})
+
+        with self.assertRaises(WorkerInputError):
+            adapt_worker(_data(mode="tick"), answer=answer)
+        with self.assertRaises(WorkerInputError):
+            adapt_worker(_data(question=""), answer=answer)
+        rejected = _data()
+        rejected["card_reply"] = {"option_id": "pump-a"}
+        with self.assertRaises(WorkerInputError):
+            adapt_worker(rejected, answer=answer)
+        self.assertFalse(called)
+
+    def test_completed_without_object_output_fails(self) -> None:
+        def missing(_question: str, **_kwargs: object) -> dict[str, object]:
+            return {"status": "completed", "speech": "按原文回答。", "cards": []}
+
+        def illegal(_question: str, **_kwargs: object) -> dict[str, object]:
+            return {"status": "completed", "speech": "按原文回答。", "output": "不是对象", "cards": []}
+
+        for answer in (missing, illegal):
+            result = adapt_worker(_data(), answer=answer)
+            self.assertEqual(result.task_outcome, "failed")
+            self.assertEqual(result.artifact_data["status"], "failed")
+            self.assertEqual(result.artifact_data["output"], {"error": "worker_failed"})
+
+    def test_unstable_failure_text_is_replaced(self) -> None:
+        def answer(_question: str, **_kwargs: object) -> dict[str, object]:
+            return {
+                "status": "failed",
+                "speech": "RuntimeError: password=secret",
+                "output": {"error": "RuntimeError: password=secret"},
+                "cards": [],
+            }
+
+        result = adapt_worker(_data(), answer=answer)
+        self.assertEqual(result.task_outcome, "failed")
+        self.assertEqual(result.artifact_data["output"], {"error": "worker_failed"})
+        self.assertEqual(result.artifact_data["speech"], "")
+        self.assertNotIn("password", str(result.artifact_data))
+
+    def test_non_object_input_raises_worker_input_error(self) -> None:
+        for payload in (None, [], "x"):
+            with self.assertRaises(WorkerInputError):
+                adapt_worker(payload)  # type: ignore[arg-type]
+
+    def test_unknown_step_field_is_ignored_and_envelope_id_is_not_required(self) -> None:
+        def answer(_question: str, **_kwargs: object) -> dict[str, object]:
+            return _completed({"answer_status": "answered", "suggest_intent": None})
+
+        payload = _data(hint="不参与检索")
+        payload["task_id"] = "brain-envelope-001"
+        result = adapt_worker(payload, answer=answer)
+        self.assertIsInstance(result, WorkerAdaptation)
+        self.assertEqual(result.artifact_data["status"], "completed")
+        self.assertNotIn("task_id", result.artifact_data)
+
+
+if __name__ == "__main__":
+    unittest.main()

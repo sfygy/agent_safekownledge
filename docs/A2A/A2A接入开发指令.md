@@ -27,9 +27,11 @@
 5. `00输入/LangGraph主图设计.md`
 6. A2A Protocol Specification v1.0.0：<https://a2a-protocol.org/v1.0.0/specification/>
 
-项目一期使用 A2A 1.0 的 HTTP+JSON REST 绑定，并支持 SSE 流式通信。当前阶段不实现 JSON-RPC 或 gRPC，也不引入与项目标准冲突的自定义协议字段。
+项目一期使用 A2A 1.0.0 的 HTTP+JSON REST 绑定，并支持 SSE 流式通信。当前阶段不实现 JSON-RPC 或 gRPC，也不引入与 1.0.0 线格式冲突的自定义协议字段。
 
-REST 资源路径相对于 Agent Card 的 `url` 解析。实现时使用标准定义的资源路径，不把场站示例中的 `/a2a/rest` 写死为另一套协议前缀。Agent Card 的 `url`、服务部署基址和实际路由必须在设计节点统一。
+2026-11-27 裁定：线上 JSON 以 A2A Specification 1.0.0 为准。场站初稿示例中的 `kind`、名片顶层 `url`、顶层 `protocolVersion`、短名 `role` 和短名 `state` 不再作为本服务的合法线格式。业务规则、五个接口、幂等、断流后续跑和排除项仍按本指令与初稿执行。对照表见 [A2A接入设计.md](A2A接入设计.md)。
+
+REST 资源路径相对于 `supportedInterfaces[0].url` 解析。实现时使用标准定义的资源路径，不把场站示例中的 `/a2a/rest` 写死为另一套协议前缀。该 `url`、服务部署基址和实际路由必须一致。
 
 ## 三、开发原则
 
@@ -99,7 +101,7 @@ REST 资源路径相对于 Agent Card 的 `url` 解析。实现时使用标准�
 
 ### 10. Agent Card 要求
 
-`GET /.well-known/agent-card.json` 必须返回可校验的 Agent Card，至少包含 `name`、`description`、`version`、`protocolVersion`、`url`、`capabilities`、`defaultInputModes`、`defaultOutputModes` 和 `skills`。一期 `capabilities.streaming` 必须为 `true`，`pushNotifications` 为 `false`。启用鉴权时，Agent Card 还要声明 `securitySchemes`。
+`GET /.well-known/agent-card.json` 必须返回可校验的 Agent Card，至少包含 `name`、`description`、`version`、`supportedInterfaces`、`capabilities`、`defaultInputModes`、`defaultOutputModes` 和 `skills`。`supportedInterfaces[0]` 包含 `url`、`protocolBinding=HTTP+JSON` 和 `protocolVersion=1.0`。每个 skill 包含 `id`、`name`、`description` 和 `tags`。一期 `capabilities.streaming` 必须为 `true`，`pushNotifications` 为 `false`。启用鉴权时声明 `securitySchemes.bearer.httpAuthSecurityScheme` 和 `securityRequirements`。
 
 Agent Card 不承载业务输入或输出 JSON Schema。业务 Schema 由大脑注册表按 `agent_id` 和技能定义，服务端按该契约校验 Message.data 和 Artifact.data。拉取 Agent Card 时使用 `Cache-Control: no-store`，不能用过期的成功响应判断服务仍然可用。
 
@@ -107,11 +109,11 @@ Agent Card 不承载业务输入或输出 JSON Schema。业务 Schema 由大脑�
 
 ### 11. Message、Task 和 Artifact 规则
 
-大脑发送的 Message 使用 `role=user`，必须包含 `messageId`、`taskId` 和至少一个 `data` Part。业务 Part 使用 `kind=data` 和 `mediaType=application/json`，其数据至少包含 `schema`、`trace_id`、`actor`、`contract` 和 `step_input`。`step_input` 的字段、类型和含义以注册表业务 Schema 为准。
+大脑发送的 Message 使用 `role=ROLE_USER`，必须包含 `messageId`，以及至少一个内容字段为 `data`、`mediaType=application/json` 的 Part。新建时 `taskId` 为空；续跑时携带原 A2A `taskId`。`contextId` 与 `taskId` 同时出现时必须匹配，不匹配则拒绝。业务数据至少包含 `schema`、`trace_id`、`actor`、`contract` 和 `step_input`。`step_input` 的字段、类型和含义以注册表业务 Schema 为准，由适配层校验，不写入 Agent Card。
 
 同一逻辑步骤的重发必须复用同一个 `messageId`。用户补充信息恢复原任务时复用原 A2A `taskId`，同时使用新的 `messageId`。`card_reply` 只存在平台和大脑之间，不能原样发送给本服务，也不能把用户原文重新送回大脑意图识别节点。
 
-服务端返回的结构化业务结果放在 Artifact 的 `data` Part 中，媒体类型为 `application/json`。工人输出至少包含 `schema`、`status`、`output`、`progress`、`speech`、`options` 和 `delegate_to`。`output` 必须能通过注册表出参 Schema 校验。
+服务端返回的结构化业务结果放在 Artifact 的 `data` 内容中，媒体类型为 `application/json`。工人输出至少包含 `schema`、`status`、`output`、`progress`、`speech`、`options` 和 `delegate_to`。`output` 必须能通过注册表出参 Schema 校验。服务端发出的 `status.message` 必须带自己的 `messageId`。
 
 `options` 使用 `[{"id":"...","label":"..."}]`。需要用户选择时使用结构化选项，不能让大脑从散文中猜选项 ID。`status` 业务态只写在 Artifact.data 中，不能与 A2A Task 生命周期状态混写。
 
@@ -119,28 +121,28 @@ Agent Card 不承载业务输入或输出 JSON Schema。业务 Schema 由大脑�
 
 | A2A Task 状态 | Artifact 业务状态 | 工人出口 |
 | --- | --- | --- |
-| `working` 或其他非终态 | 执行中 | `running` |
-| `input-required` | 等待用户输入 | `waiting_hitl` |
-| `completed` | `completed` | `completed` |
-| `completed` | `need_clarify` | `need_clarify` |
-| `completed` | `need_delegate` | `need_delegate` |
-| `failed`、`rejected` 或 `canceled` | `failed` 或空 | `failed` |
+| `TASK_STATE_WORKING` 或其他非终态 | 执行中 | `running` |
+| `TASK_STATE_INPUT_REQUIRED` | 等待用户输入 | `waiting_hitl` |
+| `TASK_STATE_COMPLETED` | `completed` | `completed` |
+| `TASK_STATE_COMPLETED` | `need_clarify` | `need_clarify` |
+| `TASK_STATE_COMPLETED` | `need_delegate` | `need_delegate` |
+| `TASK_STATE_FAILED`、`TASK_STATE_REJECTED` 或 `TASK_STATE_CANCELED` | `failed` 或空 | `failed` |
 
 `need_clarify` 和 `need_delegate` 不能被大脑当作成功回答。需要其他场景智能体时返回 `need_delegate`，由大脑重新派发。
 
-Task 为 `input-required` 时，Artifact 不能同时标记为 `completed`。Task 为 `completed` 时，大脑再按 Artifact 业务状态决定验收、澄清或改派。
+Task 为 `TASK_STATE_INPUT_REQUIRED` 时，Artifact 不能同时标记为 `completed`。Task 为 `TASK_STATE_COMPLETED` 时，大脑再按 Artifact 业务状态决定验收、澄清或改派。
 
 ### 12. 流式和非流式行为
 
-`POST /message:stream` 是新建和点卡恢复的默认入口，必须返回 SSE。请求使用 `Content-Type: application/json`、`Accept: text/event-stream`、`A2A-Version: 1.0` 和鉴权头。第一帧必须是带有 `task.id` 的 `task` 事件，不能以无任务号的 `message` 事件开局。
+`POST /message:stream` 是新建和点卡恢复的默认入口，必须返回 SSE。请求使用 `Content-Type: application/json`、`Accept: text/event-stream`、`A2A-Version: 1.0` 和鉴权头。第一帧必须是同时带有 `task.id` 和 `contextId` 的 `task` 事件，不能以无任务号的 `message` 事件开局。
 
-每个 SSE `data:` 事件只能包含 `task`、`message`、`statusUpdate` 或 `artifactUpdate` 中的一个字段。每个事件都带有对应的任务编号。面向现场的短文本放在 `status.message`，结构化结果只能放在 `artifactUpdate` 的 `data` Part 中。Artifact 必须在发送 `artifactUpdate` 前持久化，之后 `GET /tasks/{id}` 返回的最后一份 Artifact 必须与最后一帧一致。任务进入 `completed`、`failed`、`rejected` 或 `canceled` 后关闭流。
+每个 SSE `data:` 事件只能包含 `task`、`message`、`statusUpdate` 或 `artifactUpdate` 中的一个字段。`statusUpdate` 和 `artifactUpdate` 都带 `taskId` 与 `contextId`。面向现场的短文本放在 `status.message`，该 Message 含 `messageId`。结构化结果只能放在 `artifactUpdate` 的 `data` 内容中。Artifact 必须在发送 `artifactUpdate` 前持久化，之后 `GET /tasks/{id}` 返回的最后一份 Artifact 必须与最后一帧一致。任务进入 `TASK_STATE_COMPLETED`、`TASK_STATE_FAILED`、`TASK_STATE_REJECTED` 或 `TASK_STATE_CANCELED` 后关闭流。
 
-`input-required` 可以推送状态后关闭流。大脑看到该状态后负责处理确认卡。SSE 断开或达到注册表 `lease_seconds` 时，后台任务继续执行，不能因为连接断开而取消任务。后续通过 `GET /tasks/{id}` 查询同一任务，不能重新创建任务或在一期使用任务重新订阅。
+`TASK_STATE_INPUT_REQUIRED` 可以推送状态后关闭流。大脑看到该状态后负责处理确认卡。SSE 断开或达到注册表 `lease_seconds` 时，后台任务继续执行，不能因为连接断开而取消任务。同一 `messageId` 可以再次打开 `message:stream` 接收当前快照和后续事件。没有原 `messageId` 时通过 `GET /tasks/{id}` 查询同一任务，不能重新创建任务。一期不实现 `POST /tasks/{id}:subscribe`。
 
-`POST /message:send` 必须实现，用于非流式调用和流式能力不可用时的降级。只有流式建立返回 HTTP `405` 或规范定义的 `UnsupportedOperationError` 时才降级到该接口。降级请求的 `configuration.returnImmediately` 使用 `true`，随后查询同一 Task。
+`POST /message:send` 必须实现，用于非流式调用和流式能力不可用时的降级。只有流式建立返回 HTTP `405` 或规范定义的 `UnsupportedOperationError` 时才降级到该接口。降级请求显式发送 `configuration.returnImmediately=true`，随后查询同一 Task。缺省或 `false` 时服务端等待终态或中断态，不把缺省改成非阻塞。
 
-`GET /tasks/{id}` 返回同一 Task 的 `id`、`contextId`、`status` 和 `artifacts`，可选 `historyLength=0` 以不读取聊天历史。已有任务句柄只能查询，不能再次创建。`POST /tasks/{id}:cancel` 允许空对象请求，重复取消视为成功，并且只能影响路径中的任务。
+`GET /tasks/{id}` 返回同一 Task 的 `id`、`contextId`、`status` 和 `artifacts`，可选 `historyLength=0` 以不读取聊天历史。已有任务句柄只能查询，不能再次创建。`POST /tasks/{id}:cancel` 允许空对象请求，并且只能影响路径中的任务。重复取消已取消任务视为成功。取消已完成、失败或拒绝的任务返回 HTTP 400，对应 `TaskNotCancelableError`。
 
 Message.data 中的素材 URL 必须能被办公网服务访问，并由大脑或能力平台提供短时有效地址。无法访问时按注册表契约使用 `raw` Part，单 Part 体积遵守该智能体契约的上限，建议不超过 2 MiB。
 
@@ -186,10 +188,10 @@ Message.data 中的素材 URL 必须能被办公网服务访问，并由大脑�
 - SSE 断开后任务仍能继续执行；
 - 任务能够正确取消；
 - 业务 Schema 和 A2A 协议结构通过校验。
-- Agent Card 包含技能、流式能力和鉴权声明，并使用 `Cache-Control: no-store`；
-- SSE 第一帧是带 `task.id` 的 `task`，不存在 message-only 流；
-- 同一 `messageId` 不会重复创建任务，恢复任务使用原 `taskId` 和新的 `messageId`；
-- `input-required`、`need_clarify` 和 `need_delegate` 按状态映射验收；
+- Agent Card 包含 `supportedInterfaces`、带 `description` 的技能、流式能力和鉴权声明，并使用 `Cache-Control: no-store`；
+- SSE 第一帧是带 `task.id` 和 `contextId` 的 `task`，后续 `statusUpdate` 与 `artifactUpdate` 也带 `contextId`，不存在 message-only 流；
+- 同一 `messageId` 不会重复创建任务，恢复任务使用原 `taskId` 和新的 `messageId`；`contextId` 与 `taskId` 不一致时拒绝；
+- `TASK_STATE_INPUT_REQUIRED`、`need_clarify` 和 `need_delegate` 按状态映射验收；
 - 办公网可访问输入素材 URL，无法访问时按契约使用 `raw` Part；
 - 日志记录 `agent_id`、`messageId`、A2A `task.id`、`trace_id`、任务状态和错误信息，不记录密钥或 API Key；
 - HTTP 401、403、400、405、超时和任务不存在等错误符合标准处理。
