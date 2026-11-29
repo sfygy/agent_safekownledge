@@ -107,6 +107,100 @@ def classify_query(query: str) -> QueryIntent:
     return QueryIntent("knowledge_qa", "条款规定类", None)
 
 
+_VAGUE_REFERENCE = re.compile(r"(那台|这个|那个)([\u4e00-\u9fff]{1,8})")
+_EQUIPMENT_TAG = re.compile(r"(?:[A-Za-z]{1,8}-?\d+|\d+号|[一二三四五六七八九十]+号)")
+_COMPOUND_CUES = ("什么时候", "什么", "谁", "何时", "要记", "由谁")
+_NEGATIVE_MARKERS = ("可以不", "不可以", "不能", "什么情况下不")
+_PREMISE_TOKEN = re.compile(
+    r"\d+(?:\.\d+)?(?:小时|天|次|级)?|[一二三四五六七八九十百]+(?:小时|天|次|级)?|每年|每月|每周|每天|一次"
+)
+
+
+@dataclass(frozen=True)
+class Preflight:
+    """One local reading of a question before any search.
+
+    ``route`` is emergency, realtime_query, clarify, or knowledge. Negative
+    and false-premise flags can sit on a knowledge question, including one
+    piece of a compound question. They do not outrank clarify.
+    """
+
+    route: str
+    compound: bool = False
+    negative: bool = False
+    false_premise: bool = False
+    sub_questions: tuple[str, ...] = ()
+    topic: str = ""
+    premise_tokens: tuple[str, ...] = ()
+
+
+def _object_ids(values: list[str] | None) -> tuple[str, ...]:
+    if not values:
+        return ()
+    return tuple(item.strip() for item in values if isinstance(item, str) and item.strip())
+
+
+def _compound_parts(query: str) -> tuple[str, ...]:
+    parts = [part.strip(" ？?。") for part in query.split("、")]
+    parts = [part for part in parts if part]
+    if len(parts) < 2:
+        return ()
+    if all(any(cue in part for cue in _COMPOUND_CUES) for part in parts):
+        return tuple(parts)
+    return ()
+
+
+def _negative_topic(compact: str) -> str:
+    for marker in _NEGATIVE_MARKERS:
+        if marker not in compact:
+            continue
+        topic = compact.split(marker, 1)[1].strip("？?。的")
+        if len(topic) >= 2:
+            return topic
+    return ""
+
+
+def _premise_tokens(compact: str) -> tuple[str, ...]:
+    confirmed = "是不是" in compact or ("不是" in compact and "吗" in compact) or "可以了吧" in compact
+    if not confirmed:
+        return ()
+    found: list[str] = []
+    for token in _PREMISE_TOKEN.findall(compact):
+        if token and token not in found:
+            found.append(token)
+    return tuple(found)
+
+
+def _needs_clarify(compact: str, object_ids: tuple[str, ...]) -> bool:
+    if object_ids or _EQUIPMENT_TAG.search(compact):
+        return False
+    return _VAGUE_REFERENCE.search(compact) is not None
+
+
+def preflight_query(query: str, object_ids: list[str] | None = None) -> Preflight:
+    """Classify one turn before search. The model is not asked."""
+
+    intent = classify_query(query)
+    ids = _object_ids(object_ids)
+    if intent.scope != "knowledge_qa":
+        return Preflight(intent.scope)
+    compact = _compact(query)
+    if _needs_clarify(compact, ids):
+        return Preflight("clarify")
+    topic = _negative_topic(compact)
+    tokens = _premise_tokens(compact)
+    parts = _compound_parts(query)
+    return Preflight(
+        "knowledge",
+        compound=bool(parts),
+        negative=bool(topic),
+        false_premise=bool(tokens),
+        sub_questions=parts,
+        topic=topic,
+        premise_tokens=tokens,
+    )
+
+
 def filter_vector_hits(
     question_type: str | None,
     keyword_hits: list[dict[str, Any]],
@@ -493,6 +587,7 @@ def answer_question(
     vector_search: Any = None,
     ontology_client: Any = None,
     ontology_pack: dict[str, Any] | None = None,
+    object_ids: list[str] | None = None,
     conclude: Any = None,
 ) -> dict[str, Any]:
     """Classify locally and invoke the internal graph for this one question.
@@ -506,14 +601,22 @@ def answer_question(
 
     bounded = max(1, min(limit, MAX_CITATIONS))
     recall = max(bounded, _RECALL_FLOOR)
+    reading = preflight_query(query, object_ids)
     final = get_agent_graph().invoke(
-        {"query": query, "limit": bounded, "recall": recall},
+        {
+            "query": query,
+            "limit": bounded,
+            "recall": recall,
+            "object_ids": list(_object_ids(object_ids)),
+        },
         config={
             "configurable": {
                 "keyword_search": keyword_search,
                 "vector_search": vector_search,
                 "ontology_client": ontology_client,
                 "ontology_pack": ontology_pack,
+                "object_ids": list(_object_ids(object_ids)),
+                "preflight": reading,
             }
         },
     )

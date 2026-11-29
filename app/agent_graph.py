@@ -31,6 +31,7 @@ class AnswerState(TypedDict, total=False):
     query: str
     limit: int
     recall: int
+    object_ids: list[str]
     scope: str
     question_type: str | None
     suggest_intent: str | None
