@@ -1,8 +1,9 @@
 """Answer one question from the internal graph.
 
-Path 1, path 2, and path 3 run together for a knowledge question. The spoken
-answer is assembled from KingbaseES leaf text. Numbers and obligation words
-stay inside those sentences; this module does not paraphrase them.
+A question is parsed, split into independent demands, classified into one of
+the ten types, then marked for negation, false premises, conditions, and
+anaphora. Path 2 and path 3 run for a knowledge question. Path 1 follows the
+design table. Quotes stay inside KingbaseES leaf text.
 """
 
 from __future__ import annotations
@@ -39,12 +40,14 @@ _BOILERPLATE = (
     "库中没有找到与该问题对应的现行条款。",
     "库中没有对应案例。",
     "库中无定义。",
+    "库中没有该事项的禁止或豁免条款。",
     "这个问题交给应急处置。",
     "这个问题交给实时或统计查询。",
     "现行文件对同一事项说法不一致，请对照原文判断。",
     "另一份文件要求较宽。",
     "知识库暂时不可用。",
 )
+_PREMISE_SENTENCE = re.compile(r"问句里的「[^」]*」在现行原文中没有出处。")
 
 _EMERGENCY_MARKERS = ("这边漏了", "闻到", "着火", "起火", "爆炸了", "有人受伤", "紧急停")
 _REALTIME_MARKERS = ("现在", "本月", "这个月", "今天", "多少吨", "实时", "未关闭", "统计")
@@ -54,12 +57,12 @@ _QUESTION_TYPE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("案例经验类", ("案例", "事故通报", "曾经发生")),
     ("比较差异类", ("区别", "差异", "不同点", "比较")),
     ("查找定位类", ("哪一条", "第几条", "在哪一", "哪个文件")),
-    ("职责归属类", ("谁负责", "谁审批", "职责", "由谁", "哪个岗位")),
+    ("职责归属类", ("谁负责", "谁审批", "职责", "由谁", "哪个岗位", "谁来做", "责任主体")),
     ("是否判定类", ("能不能", "可不可以", "是否可以", "能否", "允许", "禁止")),
-    ("数值参数类", ("多少", "几级", "范围", "限值", "不低于", "不超过", "浓度")),
-    ("流程步骤类", ("怎么", "如何", "步骤", "流程", "处置", "怎么办")),
-    ("概念原理类", ("什么是", "什么意思", "含义", "定义", "指的是")),
-    ("物料设备属性类", ("材质", "属性", "规格")),
+    ("数值参数类", ("多少", "几个", "几级", "范围", "限值", "不低于", "不超过", "浓度", "多久", "多长", "周期", "频次")),
+    ("流程步骤类", ("怎么", "如何", "步骤", "流程", "处置", "怎么办", "哪些措施", "哪些处理", "怎么处理", "如何处理")),
+    ("概念原理类", ("什么是", "是什么", "什么意思", "含义", "定义", "指的是", "指什么", "属于什么")),
+    ("物料设备属性类", ("材质", "属性", "规格", "型号", "用什么材料")),
 )
 
 _EXCLUSIVE_LEAF_TYPES = {
@@ -107,13 +110,31 @@ def classify_query(query: str) -> QueryIntent:
     return QueryIntent("knowledge_qa", "条款规定类", None)
 
 
-_VAGUE_REFERENCE = re.compile(r"(那台|这个|那个)([\u4e00-\u9fff]{1,8})")
-_EQUIPMENT_TAG = re.compile(r"(?:[A-Za-z]{1,8}-?\d+|\d+号|[一二三四五六七八九十]+号)")
-_COMPOUND_CUES = ("什么时候", "什么", "谁", "何时", "要记", "由谁")
-_NEGATIVE_MARKERS = ("可以不", "不可以", "不能", "什么情况下不")
-_PREMISE_TOKEN = re.compile(
-    r"\d+(?:\.\d+)?(?:小时|天|次|级)?|[一二三四五六七八九十百]+(?:小时|天|次|级)?|每年|每月|每周|每天|一次"
-)
+@dataclass(frozen=True)
+class SemanticQuery:
+    """Deterministic semantic reading used before any retrieval call."""
+
+    query: str
+    intent: QueryIntent
+    question_type: str | None
+    entities: tuple[str, ...] = ()
+    conditions: tuple[str, ...] = ()
+    negations: tuple[str, ...] = ()
+    references: tuple[str, ...] = ()
+    context_relations: tuple[str, ...] = ()
+    premise_tokens: tuple[str, ...] = ()
+    topic: str = ""
+
+
+@dataclass(frozen=True)
+class RetrievalPlan:
+    """The path choices for one knowledge sub-question."""
+
+    question_type: str
+    path1: bool
+    path2: bool = True
+    path3: bool = True
+    vector_is_recall_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -132,6 +153,14 @@ class Preflight:
     sub_questions: tuple[str, ...] = ()
     topic: str = ""
     premise_tokens: tuple[str, ...] = ()
+    question_type: str | None = None
+    entities: tuple[str, ...] = ()
+    conditions: tuple[str, ...] = ()
+    negations: tuple[str, ...] = ()
+    references: tuple[str, ...] = ()
+    context_relations: tuple[str, ...] = ()
+    semantic: SemanticQuery | None = None
+    retrieval: RetrievalPlan | None = None
 
 
 def _object_ids(values: list[str] | None) -> tuple[str, ...]:
@@ -140,64 +169,147 @@ def _object_ids(values: list[str] | None) -> tuple[str, ...]:
     return tuple(item.strip() for item in values if isinstance(item, str) and item.strip())
 
 
-def _compound_parts(query: str) -> tuple[str, ...]:
-    parts = [part.strip(" ？?。") for part in query.split("、")]
-    parts = [part for part in parts if part]
-    if len(parts) < 2:
-        return ()
-    if all(any(cue in part for cue in _COMPOUND_CUES) for part in parts):
-        return tuple(parts)
-    return ()
+def _flat_entities(question: str, object_ids: list[str] | None) -> tuple[str, ...]:
+    from app.question_pipeline import extract_entities
 
-
-def _negative_topic(compact: str) -> str:
-    for marker in _NEGATIVE_MARKERS:
-        if marker not in compact:
-            continue
-        topic = compact.split(marker, 1)[1].strip("？?。的")
-        if len(topic) >= 2:
-            return topic
-    return ""
-
-
-def _premise_tokens(compact: str) -> tuple[str, ...]:
-    confirmed = "是不是" in compact or ("不是" in compact and "吗" in compact) or "可以了吧" in compact
-    if not confirmed:
-        return ()
+    entities = extract_entities(question, object_ids)
     found: list[str] = []
-    for token in _PREMISE_TOKEN.findall(compact):
-        if token and token not in found:
-            found.append(token)
+    for group in (
+        entities.object_ids,
+        entities.tags,
+        entities.equipment,
+        entities.posts,
+        entities.areas,
+        entities.work_types,
+        entities.hazards,
+    ):
+        for item in group:
+            if item not in found:
+                found.append(item)
     return tuple(found)
 
 
-def _needs_clarify(compact: str, object_ids: tuple[str, ...]) -> bool:
-    if object_ids or _EQUIPMENT_TAG.search(compact):
-        return False
-    return _VAGUE_REFERENCE.search(compact) is not None
+def _semantic_from_plan(query: str, plan: Any, object_ids: list[str] | None) -> SemanticQuery:
+    """Step 1 view. The ten-type is filled only when every demand shares one type."""
 
-
-def preflight_query(query: str, object_ids: list[str] | None = None) -> Preflight:
-    """Classify one turn before search. The model is not asked."""
+    from app.question_pipeline import anaphora_mention, special_reading
 
     intent = classify_query(query)
-    ids = _object_ids(object_ids)
-    if intent.scope != "knowledge_qa":
-        return Preflight(intent.scope)
-    compact = _compact(query)
-    if _needs_clarify(compact, ids):
-        return Preflight("clarify")
-    topic = _negative_topic(compact)
-    tokens = _premise_tokens(compact)
-    parts = _compound_parts(query)
+    reading = special_reading(query)
+    topic = next((item.negation_topic for item in plan.demands if item.negation_topic), reading.negation_topic)
+    tokens = next((item.premise_tokens for item in plan.demands if item.premise_tokens), reading.premise_tokens)
+    constraints = next((item.constraints for item in plan.demands if item.constraints), reading.constraints)
+    types = {item.question_type for item in plan.demands}
+    question_type = next(iter(types)) if len(types) == 1 else None
+    mention = anaphora_mention(query)
+    return SemanticQuery(
+        query=query,
+        intent=intent,
+        question_type=question_type,
+        entities=_flat_entities(query, object_ids),
+        conditions=constraints,
+        negations=(topic,) if topic else (),
+        references=(mention,) if mention else (),
+        context_relations=(plan.context_relation,) if plan.context_relation else (),
+        premise_tokens=tokens,
+        topic=topic,
+    )
+
+
+def parse_semantics(
+    query: str,
+    object_ids: list[str] | None = None,
+    ontology_pack: dict[str, Any] | None = None,
+) -> SemanticQuery:
+    """Step 1. Intent, entities, conditions, negation, anaphora, and context."""
+
+    from app.question_pipeline import understand_question
+
+    plan = understand_question(query, object_ids, ontology_pack)
+    return _semantic_from_plan(query, plan, object_ids)
+
+
+semantic_parse = parse_semantics
+
+
+def retrieval_plan(
+    query: str,
+    *,
+    object_ids: list[str] | None = None,
+    ontology_pack: dict[str, Any] | None = None,
+    semantic: SemanticQuery | None = None,
+) -> RetrievalPlan | None:
+    """Step 5 for one demand. A compound question has no single plan."""
+
+    from app.question_pipeline import understand_question
+
+    if semantic is not None and semantic.query:
+        query = semantic.query
+    plan = understand_question(query, object_ids, ontology_pack)
+    if plan.route != "knowledge" or len(plan.demands) != 1 or plan.demands[0].paths is None:
+        return None
+    demand = plan.demands[0]
+    paths = demand.paths
+    assert paths is not None
+    return RetrievalPlan(
+        question_type=demand.question_type,
+        path1=paths.path1,
+        path2=paths.path2,
+        path3=paths.path3,
+        vector_is_recall_only=paths.path3_mode == "recall_only",
+    )
+
+
+def preflight_query(
+    query: str,
+    object_ids: list[str] | None = None,
+    ontology_pack: dict[str, Any] | None = None,
+) -> Preflight:
+    """Read one turn before search. The model is not asked."""
+
+    from app.question_pipeline import understand_question
+
+    plan = understand_question(query, object_ids, ontology_pack)
+    semantic = _semantic_from_plan(query, plan, object_ids)
+    if plan.route != "knowledge":
+        return Preflight(
+            plan.route,
+            topic=semantic.topic,
+            premise_tokens=semantic.premise_tokens,
+            question_type=semantic.question_type,
+            entities=semantic.entities,
+            conditions=semantic.conditions,
+            negations=semantic.negations,
+            references=semantic.references,
+            context_relations=semantic.context_relations,
+            semantic=semantic,
+        )
+    retrieval = None
+    if len(plan.demands) == 1 and plan.demands[0].paths is not None:
+        paths = plan.demands[0].paths
+        retrieval = RetrievalPlan(
+            question_type=plan.demands[0].question_type,
+            path1=paths.path1,
+            path2=paths.path2,
+            path3=paths.path3,
+            vector_is_recall_only=paths.path3_mode == "recall_only",
+        )
     return Preflight(
         "knowledge",
-        compound=bool(parts),
-        negative=bool(topic),
-        false_premise=bool(tokens),
-        sub_questions=parts,
-        topic=topic,
-        premise_tokens=tokens,
+        compound=len(plan.demands) > 1,
+        negative=any(item.negation_topic for item in plan.demands),
+        false_premise=any(item.premise_tokens for item in plan.demands),
+        sub_questions=tuple(item.text for item in plan.demands) if len(plan.demands) > 1 else (),
+        topic=semantic.topic,
+        premise_tokens=semantic.premise_tokens,
+        question_type=semantic.question_type,
+        entities=semantic.entities,
+        conditions=semantic.conditions,
+        negations=semantic.negations,
+        references=semantic.references,
+        context_relations=semantic.context_relations,
+        semantic=semantic,
+        retrieval=retrieval,
     )
 
 
@@ -271,20 +383,34 @@ def select_citations(
     questions prefer leaves that already carry value, unit, and condition.
     """
 
-    exclusive = _EXCLUSIVE_LEAF_TYPES.get(question_type)
-    if exclusive is not None:
-        pool = [hit for hit in hits if hit.get("leaf_type") in exclusive]
-        focus = _focus_text(query)
-        if question_type == "概念原理类" and len(focus) >= 2:
-            named = [hit for hit in pool if focus in _compact(hit.get("text") or "")]
-            if named:
-                pool = named
-    elif question_type == "数值参数类":
-        complete = [hit for hit in hits if _complete_limit(hit)]
-        numbered = [hit for hit in hits if re.search(r"\d", hit.get("text") or "")]
-        pool = complete or numbered
+    from app.question_pipeline import leaf_matches_constraints, special_reading
+
+    reading = special_reading(query) if query else None
+    incoming = list(hits)
+    if reading is not None and reading.constraints:
+        incoming = [hit for hit in incoming if leaf_matches_constraints(hit, reading.constraints)]
+    if reading is not None and reading.negation_topic:
+        topic = reading.negation_topic
+        pool = [
+            hit
+            for hit in incoming
+            if hit.get("obligation") == "shall_not" and topic in _compact(str(hit.get("text") or ""))
+        ]
     else:
-        pool = list(hits)
+        exclusive = _EXCLUSIVE_LEAF_TYPES.get(question_type)
+        if exclusive is not None:
+            pool = [hit for hit in incoming if hit.get("leaf_type") in exclusive]
+            focus = _focus_text(query)
+            if question_type == "概念原理类" and len(focus) >= 2:
+                named = [hit for hit in pool if focus in _compact(hit.get("text") or "")]
+                if named:
+                    pool = named
+        elif question_type == "数值参数类":
+            complete = [hit for hit in incoming if _complete_limit(hit)]
+            numbered = [hit for hit in incoming if re.search(r"\d", hit.get("text") or "")]
+            pool = complete or numbered
+        else:
+            pool = incoming
 
     boost = _BOOST_LEAF_TYPES.get(question_type, frozenset())
     pool.sort(key=lambda hit: _locator_key(str(hit.get("locator") or "")))
@@ -465,7 +591,7 @@ def unquoted_residue(speech: str, quotes: list[str]) -> str:
     """Return any speech text that is not a quote, a source line, or boilerplate."""
 
     kept = [line for line in speech.splitlines() if not line.startswith("出处：")]
-    body = "\n".join(kept)
+    body = _PREMISE_SENTENCE.sub("", "\n".join(kept))
     for sentence in _BOILERPLATE:
         body = body.replace(sentence, "")
     for quote in sorted(quotes, key=len, reverse=True):
@@ -517,10 +643,13 @@ def answer_from_hits(
 ) -> dict[str, Any]:
     """Build the worker response from hits that already came from KingbaseES."""
 
+    from app.question_pipeline import special_reading
+
     intent = classify_query(query)
     if intent.scope != "knowledge_qa":
         return _out_of_scope(intent)
 
+    reading = special_reading(query)
     paths_used = ["keyword"]
     if vector_ok:
         paths_used.append("vector")
@@ -528,7 +657,8 @@ def answer_from_hits(
     chosen = select_citations(merged, intent.question_type or "条款规定类", limit, query)
     if not chosen:
         output = _empty_output(intent.question_type, paths_used, None)
-        return _completed(_not_found_speech(intent.question_type), output)
+        speech = "库中没有该事项的禁止或豁免条款。" if reading.negation_topic else _not_found_speech(intent.question_type)
+        return _completed(speech, output)
 
     conflicts = find_conflicts(chosen)
     speech = compose_speech(chosen, conflicts)
@@ -579,33 +709,24 @@ def _store_failed(intent: QueryIntent) -> dict[str, Any]:
     }
 
 
-def answer_question(
+def _invoke_graph(
     query: str,
     *,
-    limit: int = 5,
-    keyword_search: Any = None,
-    vector_search: Any = None,
-    ontology_client: Any = None,
-    ontology_pack: dict[str, Any] | None = None,
-    object_ids: list[str] | None = None,
-    conclude: Any = None,
+    limit: int,
+    recall: int,
+    keyword_search: Any,
+    vector_search: Any,
+    ontology_client: Any,
+    ontology_pack: dict[str, Any] | None,
+    object_ids: list[str] | None,
 ) -> dict[str, Any]:
-    """Classify locally and invoke the internal graph for this one question.
-
-    The graph runs path 1, path 2, and path 3 together. Path 1 may record leaf
-    ids. Those ids are not citations. Quotes still come from keyword hits and
-    from vector hits that pass the question-type rule.
-    """
-
     from app.agent_graph import get_agent_graph
 
-    bounded = max(1, min(limit, MAX_CITATIONS))
-    recall = max(bounded, _RECALL_FLOOR)
-    reading = preflight_query(query, object_ids)
+    reading = preflight_query(query, object_ids, ontology_pack)
     final = get_agent_graph().invoke(
         {
             "query": query,
-            "limit": bounded,
+            "limit": limit,
             "recall": recall,
             "object_ids": list(_object_ids(object_ids)),
         },
@@ -621,8 +742,239 @@ def answer_question(
         },
     )
     result = final["result"]
+    return result if isinstance(result, dict) else _store_failed(classify_query(query))
+
+
+def _merge_ontology(parts: list[dict[str, Any]]) -> dict[str, Any] | None:
+    ontologies = []
+    for part in parts:
+        output = part.get("output")
+        if isinstance(output, dict) and isinstance(output.get("ontology"), dict):
+            ontologies.append(output["ontology"])
+    if not ontologies:
+        return None
+    leaf_ids: list[str] = []
+    aligned: list[dict[str, Any]] = []
+    seen_leaves: set[str] = set()
+    seen_objects: set[str] = set()
+    for item in ontologies:
+        for leaf_id in item.get("leaf_ids") or []:
+            if leaf_id not in seen_leaves:
+                seen_leaves.add(str(leaf_id))
+                leaf_ids.append(str(leaf_id))
+        for row in item.get("aligned") or []:
+            if not isinstance(row, dict):
+                continue
+            key = str(row.get("object_id") or "")
+            if key not in seen_objects:
+                seen_objects.add(key)
+                aligned.append(row)
+    return {
+        "adapter": ontologies[0].get("adapter") or "empty",
+        "ran": any(bool(item.get("ran")) for item in ontologies),
+        "called_remote": any(bool(item.get("called_remote")) for item in ontologies),
+        "aligned": aligned,
+        "leaf_ids": leaf_ids,
+    }
+
+
+def _speech_for_kept(part: dict[str, Any], kept_ids: list[str]) -> str:
+    output = part.get("output") if isinstance(part.get("output"), dict) else {}
+    citations = output.get("citations") if isinstance(output.get("citations"), list) else []
+    kept = [item for item in citations if isinstance(item, dict) and item.get("leaf_id") in kept_ids]
+    if not kept:
+        return ""
+    if len(kept) == len(citations):
+        return str(part.get("speech") or "")
+    blocks = [f"{item.get('quote') or ''}\n出处：《{item.get('doc_name') or ''}》{item.get('locator') or ''}。" for item in kept]
+    return "\n\n".join(blocks)
+
+
+def _answer_compound(
+    plan: Any,
+    *,
+    limit: int,
+    recall: int,
+    keyword_search: Any,
+    vector_search: Any,
+    ontology_client: Any,
+    ontology_pack: dict[str, Any] | None,
+    object_ids: list[str] | None,
+) -> dict[str, Any]:
+    """Run each demand on its own, then keep one ordered answer."""
+
+    parts = [
+        _invoke_graph(
+            demand.text,
+            limit=limit,
+            recall=recall,
+            keyword_search=keyword_search,
+            vector_search=vector_search,
+            ontology_client=ontology_client,
+            ontology_pack=ontology_pack,
+            object_ids=object_ids,
+        )
+        for demand in plan.demands
+    ]
+    if parts and all(part.get("status") == "failed" for part in parts):
+        return parts[0]
+
+    citations: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    speeches: list[str] = []
+    sub_questions: list[dict[str, Any]] = []
+    paths: list[str] = []
+    for demand, part in zip(plan.demands, parts):
+        output = part.get("output") if isinstance(part.get("output"), dict) else {}
+        if part.get("status") == "completed":
+            for name in output.get("paths_used") or []:
+                if name not in paths:
+                    paths.append(name)
+        found_ids = [
+            item.get("leaf_id")
+            for item in (output.get("citations") or [])
+            if isinstance(item, dict) and item.get("leaf_id")
+        ]
+        kept_ids: list[str] = []
+        if part.get("status") == "completed":
+            for item in output.get("citations") or []:
+                if not isinstance(item, dict) or not item.get("leaf_id"):
+                    continue
+                leaf_id = str(item["leaf_id"])
+                if leaf_id in seen or len(citations) >= limit:
+                    continue
+                seen.add(leaf_id)
+                citations.append(item)
+                kept_ids.append(leaf_id)
+        if output.get("answer_status") == "not_found":
+            sub_status = "not_found"
+            block = str(part.get("speech") or "")
+        elif part.get("status") != "completed":
+            sub_status = "not_found"
+            block = ""
+        elif kept_ids:
+            sub_status = "answered"
+            block = _speech_for_kept(part, kept_ids)
+        elif found_ids:
+            sub_status = "answered"
+            block = ""
+        else:
+            sub_status = "not_found"
+            block = str(part.get("speech") or "")
+        if block and (not speeches or speeches[-1] != block):
+            speeches.append(block)
+        sub_questions.append(
+            {
+                "question": demand.text,
+                "question_type": demand.question_type,
+                "answer_status": sub_status,
+                "citation_leaf_ids": kept_ids,
+            }
+        )
+
+    conflicts: list[dict[str, Any]] = []
+    final_ids = {item.get("leaf_id") for item in citations}
+    seen_conflicts: set[tuple[str, ...]] = set()
+    for part in parts:
+        output = part.get("output") if isinstance(part.get("output"), dict) else {}
+        for conflict in output.get("conflicts") or []:
+            if not isinstance(conflict, dict):
+                continue
+            leaf_ids = [str(item) for item in conflict.get("leaf_ids") or []]
+            key = tuple(leaf_ids)
+            if leaf_ids and set(leaf_ids) <= final_ids and key not in seen_conflicts:
+                seen_conflicts.add(key)
+                conflicts.append(conflict)
+    if conflicts and citations:
+        answer_status = "conflict"
+    elif citations:
+        answer_status = "answered"
+    else:
+        answer_status = "not_found"
+    types = {demand.question_type for demand in plan.demands}
+    output = {
+        "answer_status": answer_status,
+        "question_type": next(iter(types)) if len(types) == 1 else None,
+        "paths_used": paths,
+        "citations": citations,
+        "conflicts": conflicts,
+        "suggest_intent": None,
+        "sub_questions": sub_questions,
+    }
+    ontology = _merge_ontology(parts)
+    if ontology is not None:
+        output["ontology"] = ontology
+    return _completed("\n\n".join(speeches), output)
+
+
+def _prepend_premise(result: dict[str, Any], query: str) -> dict[str, Any]:
+    """Put a missing-premise sentence ahead of the conclusion and the quotes."""
+
+    if result.get("status") != "completed":
+        return result
+    output = result.get("output")
+    if not isinstance(output, dict):
+        return result
+    citations = output.get("citations")
+    if not isinstance(citations, list) or not citations:
+        return result
+    from app.question_pipeline import special_reading
+
+    reading = special_reading(query)
+    if not reading.premise_tokens:
+        return result
+    quotes = _compact("".join(str(item.get("quote") or "") for item in citations if isinstance(item, dict)))
+    missing = [token for token in reading.premise_tokens if token not in quotes]
+    if not missing:
+        return result
+    lines = [f"问句里的「{token}」在现行原文中没有出处。" for token in missing]
+    updated = dict(result)
+    updated["speech"] = "\n".join(lines) + "\n\n" + str(result.get("speech") or "")
+    return updated
+
+
+def answer_question(
+    query: str,
+    *,
+    limit: int = 5,
+    keyword_search: Any = None,
+    vector_search: Any = None,
+    ontology_client: Any = None,
+    ontology_pack: dict[str, Any] | None = None,
+    object_ids: list[str] | None = None,
+    conclude: Any = None,
+) -> dict[str, Any]:
+    """Run the six reading steps, then search only the demands that still need evidence."""
+
+    from app.question_pipeline import understand_question
+
+    bounded = max(1, min(limit, MAX_CITATIONS))
+    recall = max(bounded, _RECALL_FLOOR)
+    plan = understand_question(query, object_ids, ontology_pack)
+    if plan.route == "knowledge" and len(plan.demands) > 1:
+        result = _answer_compound(
+            plan,
+            limit=bounded,
+            recall=recall,
+            keyword_search=keyword_search,
+            vector_search=vector_search,
+            ontology_client=ontology_client,
+            ontology_pack=ontology_pack,
+            object_ids=object_ids,
+        )
+    else:
+        result = _invoke_graph(
+            query,
+            limit=bounded,
+            recall=recall,
+            keyword_search=keyword_search,
+            vector_search=vector_search,
+            ontology_client=ontology_client,
+            ontology_pack=ontology_pack,
+            object_ids=object_ids,
+        )
     if conclude is not None:
         from app.conclude import attach_conclusion
 
         result = attach_conclusion(result, query, conclude)
-    return result
+    return _prepend_premise(result, query)
