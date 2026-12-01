@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A2A 联调工作台 · 安全经验知识智能体</title>
+  <style>
+    :root {
+      --ink: #e8eef1;
+      --muted: #9eafb7;
+      --subtle: #72858f;
+      --line: #29434d;
+      --panel: #14262e;
+      --panel-strong: #102027;
+      --canvas: #081419;
+      --accent: #5dd4b4;
+      --accent-deep: #2d9f8c;
+      --gold: #e5bb70;
+      --danger: #f08b86;
+      --blue: #8bb9eb;
+      --shadow: 0 18px 45px rgba(0, 0, 0, .2);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 12% 0%, rgba(50, 118, 108, .26), transparent 33rem),
+        radial-gradient(circle at 92% 6%, rgba(48, 80, 111, .2), transparent 28rem),
+        var(--canvas);
+      font: 15px/1.55 "Inter", "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+
+    button, input, textarea { font: inherit; }
+
+    .topbar {
+      padding: 28px clamp(18px, 4vw, 58px) 26px;
+      border-bottom: 1px solid rgba(93, 212, 180, .2);
+      background: rgba(8, 20, 25, .72);
+      backdrop-filter: blur(14px);
+    }
+
+    .eyebrow {
+      color: var(--accent);
+      font: 700 11px/1.2 "IBM Plex Mono", Consolas, monospace;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    .title-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 24px;
+      margin-top: 9px;
+    }
+
+    h1, h2, h3, p { margin-top: 0; }
+
+    h1 {
+      margin-bottom: 2px;
+      font-size: clamp(24px, 4vw, 38px);
+      line-height: 1.12;
+      letter-spacing: -.03em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 16px;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .top-actions a, .small-button, .primary-button, .ghost-button {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--ink);
+      background: rgba(20, 38, 46, .92);
+      padding: 8px 12px;
+      text-decoration: none;
+      cursor: pointer;
+      transition: border-color .18s ease, background .18s ease, transform .18s ease;
+    }
+
+    .top-actions a:hover, .small-button:hover, .ghost-button:hover {
+      border-color: var(--accent-deep);
+      background: #19363d;
+    }
+
+    button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .service-pill, .state-pill, .http-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 5px 10px;
+      color: var(--muted);
+      background: rgba(20, 38, 46, .92);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .service-pill::before, .state-pill::before, .http-pill::before {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--subtle);
+      content: "";
+    }
+
+    .service-pill.ok::before, .state-pill.ok::before, .http-pill.ok::before { background: var(--accent); }
+    .service-pill.bad::before, .state-pill.bad::before, .http-pill.bad::before { background: var(--danger); }
+    .state-pill.warn::before { background: var(--gold); }
+
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 18px;
+      margin-top: 20px;
+      color: var(--subtle);
+      font: 12px/1.4 "IBM Plex Mono", Consolas, monospace;
+    }
+
+    .meta-row strong { color: var(--muted); font-weight: 600; }
+
+    .shell {
+      width: min(1500px, 100%);
+      margin: 0 auto;
+      padding: 24px clamp(14px, 3vw, 42px) 42px;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+
+    .panel {
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(20, 38, 46, .88);
+      box-shadow: var(--shadow);
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 19px 20px 15px;
+      border-bottom: 1px solid rgba(41, 67, 77, .85);
+    }
+
+    .panel-kicker {
+      margin-bottom: 4px;
+      color: var(--accent);
+      font: 700 11px/1.2 "IBM Plex Mono", Consolas, monospace;
+      letter-spacing: .13em;
+    }
+
+    h2 {
+      margin-bottom: 0;
+      font-size: 19px;
+      letter-spacing: -.02em;
+    }
+
+    .panel-note {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .panel-body { padding: 18px 20px 20px; }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .toolbar .small-button {
+      padding: 6px 10px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    label {
+      display: block;
+      margin: 0 0 7px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .question-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      margin-bottom: 15px;
+    }
+
+    input[type="text"] {
+      width: 100%;
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 11px;
+      color: var(--ink);
+      background: var(--panel-strong);
+    }
+
+    .small-button {
+      border-color: var(--line);
+    }
+
+    textarea, pre {
+      width: 100%;
+      border: 1px solid #2c4c57;
+      border-radius: 10px;
+      background: #09191f;
+      color: #d6e6e8;
+      font: 12px/1.55 "IBM Plex Mono", Consolas, "Cascadia Mono", monospace;
+    }
+
+    textarea {
+      min-height: 520px;
+      padding: 15px;
+      resize: vertical;
+      tab-size: 2;
+    }
+
+    pre {
+      min-height: 260px;
+      max-height: 520px;
+      margin: 0;
+      padding: 15px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .request-footer {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 14px;
+      align-items: end;
+      margin-top: 15px;
+    }
+
+    .token-input { min-width: 0; }
+
+    .token-input input {
+      border-color: #2c4c57;
+      background: var(--panel-strong);
+    }
+
+    .token-input small {
+      display: block;
+      margin-top: 5px;
+      color: var(--subtle);
+      font-size: 11px;
+    }
+
+    .primary-button {
+      border-color: var(--accent);
+      color: #06251f;
+      background: var(--accent);
+      font-weight: 750;
+      padding: 10px 18px;
+    }
+
+    .primary-button:hover {
+      border-color: #8be7d0;
+      background: #8be7d0;
+      transform: translateY(-1px);
+    }
+
+    .primary-button:disabled {
+      cursor: wait;
+      opacity: .55;
+      transform: none;
+    }
+
+    .error-line {
+      min-height: 23px;
+      margin: 9px 0 0;
+      color: var(--danger);
+      font-size: 12px;
+    }
+
+    .response-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+
+    .response-empty {
+      min-height: 110px;
+      display: grid;
+      place-items: center;
+      border: 1px dashed #2c4c57;
+      border-radius: 10px;
+      color: var(--subtle);
+      text-align: center;
+      padding: 20px;
+    }
+
+    .summary {
+      display: grid;
+      gap: 15px;
+      margin-bottom: 17px;
+    }
+
+    .summary-empty { color: var(--subtle); }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .stat {
+      min-width: 0;
+      padding: 10px 11px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: rgba(9, 25, 31, .58);
+    }
+
+    .stat-label {
+      display: block;
+      margin-bottom: 2px;
+      color: var(--subtle);
+      font-size: 11px;
+    }
+
+    .stat-value {
+      display: block;
+      overflow: hidden;
+      color: var(--ink);
+      font: 12px/1.4 "IBM Plex Mono", Consolas, monospace;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .business {
+      display: grid;
+      gap: 12px;
+    }
+
+    .business-section {
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: rgba(9, 25, 31, .52);
+    }
+
+    .business-section h3 {
+      margin-bottom: 7px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 650;
+    }
+
+    .speech {
+      margin: 0;
+      color: #e3f2ee;
+      white-space: pre-wrap;
+    }
+
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .badge {
+      border-radius: 999px;
+      padding: 4px 9px;
+      color: var(--muted);
+      background: #1c3540;
+      font-size: 11px;
+    }
+
+    .badge.ok { color: #b7f2df; background: rgba(45, 159, 140, .2); }
+    .badge.warn { color: #f7d99b; background: rgba(229, 187, 112, .16); }
+    .badge.bad { color: #ffc0ba; background: rgba(240, 139, 134, .16); }
+    .badge.blue { color: #c5def8; background: rgba(139, 185, 235, .14); }
+
+    .citation-list, .option-list {
+      display: grid;
+      gap: 7px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .citation, .option {
+      padding: 9px 10px;
+      border-left: 2px solid var(--accent-deep);
+      background: rgba(20, 38, 46, .78);
+    }
+
+    .citation-title, .option-title {
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 650;
+    }
+
+    .citation-detail, .option-detail {
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .raw-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 18px 0 8px;
+    }
+
+    .raw-heading h3 {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 650;
+    }
+
+    .protocol-card {
+      margin-top: 18px;
+      padding: 17px 20px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(20, 38, 46, .66);
+    }
+
+    .protocol-card h2 {
+      margin-bottom: 8px;
+      font-size: 15px;
+    }
+
+    .protocol-flow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font: 12px/1.4 "IBM Plex Mono", Consolas, monospace;
+    }
+
+    .protocol-flow span {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 5px 8px;
+      background: var(--panel-strong);
+    }
+
+    .protocol-flow b { color: var(--accent); font-weight: 500; }
+
+    @media (max-width: 980px) {
+      .workspace { grid-template-columns: 1fr; }
+      textarea { min-height: 360px; }
+    }
+
+    @media (max-width: 600px) {
+      .topbar { padding-top: 20px; }
+      .title-row { display: block; }
+      .top-actions { margin-top: 15px; justify-content: flex-start; }
+      .panel-header { display: block; }
+      .response-meta { justify-content: flex-start; margin-top: 10px; }
+      .request-footer { grid-template-columns: 1fr; }
+      .primary-button { width: 100%; }
+      .question-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="eyebrow">A2A 1.0 · HTTP + JSON</div>
+    <div class="title-row">
+      <div>
+        <h1>安全经验知识智能体</h1>
+        <p class="subtitle">A2A 联调工作台</p>
+      </div>
+      <div class="top-actions">
+        <a href="/brain">返回业务模拟</a>
+        <span class="service-pill" id="service-pill">连接检测中</span>
+      </div>
+    </div>
+    <div class="meta-row">
+      <span><strong>入口</strong> POST /message:send</span>
+      <span><strong>版本</strong> A2A-Version: 1.0</span>
+      <span><strong>响应</strong> Task / Artifact / 业务 output</span>
+      <span id="agent-name">Agent Card 读取中</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="workspace">
+      <section class="panel" aria-labelledby="request-title">
+        <div class="panel-header">
+          <div>
+            <div class="panel-kicker">REQUEST · JSON</div>
+            <h2 id="request-title">大脑发送的请求</h2>
+          </div>
+          <div class="toolbar">
+            <button class="small-button" id="format-request" type="button">格式化</button>
+            <button class="small-button" id="copy-request" type="button">复制</button>
+            <button class="small-button" id="reset-request" type="button">恢复模板</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <label for="quick-question">快速生成一条问句</label>
+          <div class="question-row">
+            <input id="quick-question" type="text" value="发生设备泄漏应该如何处置？">
+            <button class="small-button" id="generate-request" type="button">生成请求</button>
+          </div>
+
+          <label for="request-json">完整 SendMessageRequest，可直接编辑</label>
+          <textarea id="request-json" spellcheck="false" aria-describedby="request-help"></textarea>
+          <p class="panel-note" id="request-help">请求体需包含 message、ROLE_USER 和一个 application/json 的 data Part。页面会自动补齐 A2A-Version 请求头。</p>
+
+          <div class="request-footer">
+            <div class="token-input">
+              <label for="bearer-token">Bearer Token（可选）</label>
+              <input id="bearer-token" type="text" autocomplete="off" placeholder="服务端配置 A2A_BEARER_TOKEN 时填写">
+              <small>令牌只用于当前请求，不写入 JSON，也不会保存到浏览器。</small>
+            </div>
+            <button class="primary-button" id="send-request" type="button">发送 A2A 请求</button>
+          </div>
+          <p class="error-line" id="request-error" role="alert"></p>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="response-title">
+        <div class="panel-header">
+          <div>
+            <div class="panel-kicker">RESPONSE · JSON</div>
+            <h2 id="response-title">智能体返回的任务</h2>
+          </div>
+          <div class="response-meta">
+            <span class="http-pill" id="http-status">等待请求</span>
+            <span class="state-pill" id="task-state">尚未发送</span>
+            <button class="small-button" id="copy-response" type="button">复制</button>
+            <button class="small-button" id="clear-response" type="button">清空</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div id="response-empty" class="response-empty">发送请求后，这里会显示 Task、Artifact 和业务回答。</div>
+          <div id="response-content" hidden>
+            <div id="task-summary" class="summary"></div>
+            <div id="business-output" class="business"></div>
+            <div class="raw-heading">
+              <h3>原始响应 JSON</h3>
+              <button class="small-button" id="format-response" type="button">格式化</button>
+            </div>
+            <pre id="response-json" tabindex="0"></pre>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="protocol-card" aria-labelledby="protocol-title">
+      <h2 id="protocol-title">本轮协议路径</h2>
+      <div class="protocol-flow">
+        <span>大脑模拟端</span><b>→</b>
+        <span>POST /message:send</span><b>→</b>
+        <span>Task</span><b>→</b>
+        <span>Artifact</span><b>→</b>
+        <span>业务 output</span>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const REQUEST_ENDPOINT = "/message:send";
+    const DEFAULT_QUESTION = "发生设备泄漏应该如何处置？";
+
+    const requestEl = document.getElementById("request-json");
+    const questionEl = document.getElementById("quick-question");
+    const tokenEl = document.getElementById("bearer-token");
+    const requestErrorEl = document.getElementById("request-error");
+    const sendButton = document.getElementById("send-request");
+    const responseEmptyEl = document.getElementById("response-empty");
+    const responseContentEl = document.getElementById("response-content");
+    const responseEl = document.getElementById("response-json");
+    const taskSummaryEl = document.getElementById("task-summary");
+    const businessOutputEl = document.getElementById("business-output");
+    const httpStatusEl = document.getElementById("http-status");
+    const taskStateEl = document.getElementById("task-state");
+    const servicePillEl = document.getElementById("service-pill");
+    const agentNameEl = document.getElementById("agent-name");
+
+    function id(prefix) {
+      if (window.crypto && crypto.randomUUID) {
+        return prefix + "-" + crypto.randomUUID().slice(0, 8);
+      }
+      return prefix + "-" + Date.now().toString(36);
+    }
+
+    function requestTemplate(question) {
+      return {
+        message: {
+          messageId: id("msg"),
+          role: "ROLE_USER",
+          parts: [
+            {
+              mediaType: "application/json",
+              data: {
+                schema: "lng.station.worker.input/v1",
+                trace_id: id("trace"),
+                actor: {
+                  user_id: "brain-sim",
+                  role: "main_operator"
+                },
+                contract: {
+                  intent: "knowledge_qa"
+                },
+                step_input: {
+                  mode: "answer",
+                  question: question,
+                  question_type: "条款规定类",
+                  entities: {
+                    work_type: [],
+                    object_ids: []
+                  },
+                  ontology_pack: {
+                    posts: [],
+                    equipment: [],
+                    leaf_ids: []
+                  },
+                  prior_turn: null
+                }
+              }
+            }
+          ]
+        }
+      };
+    }
+
+    function setRequest(question) {
+      questionEl.value = question;
+      requestEl.value = JSON.stringify(requestTemplate(question), null, 2);
+      requestErrorEl.textContent = "";
+    }
+
+    function setPill(element, text, kind) {
+      element.textContent = text;
+      element.className = element.className.replace(/s+(ok|bad|warn)/g, "");
+      if (kind) element.classList.add(kind);
+    }
+
+    function safeJson(value) {
+      return JSON.stringify(value, null, 2);
+    }
+
+    function buttonFeedback(button, text) {
+      const original = button.textContent;
+      button.textContent = text;
+      window.setTimeout(function () {
+        button.textContent = original;
+      }, 1200);
+    }
+
+    async function copyText(value, button) {
+      try {
+        await navigator.clipboard.writeText(value);
+      } catch (error) {
+        const helper = document.createElement("textarea");
+        helper.value = value;
+        helper.style.position = "fixed";
+        helper.style.opacity = "0";
+        document.body.appendChild(helper);
+        helper.select();
+        document.execCommand("copy");
+        helper.remove();
+      }
+      buttonFeedback(button, "已复制");
+    }
+
+    function stat(label, value) {
+      const item = document.createElement("div");
+      item.className = "stat";
+      const labelEl = document.createElement("span");
+      labelEl.className = "stat-label";
+      labelEl.textContent = label;
+      const valueEl = document.createElement("span");
+      valueEl.className = "stat-value";
+      valueEl.title = value || "—";
+      valueEl.textContent = value || "—";
+      item.append(labelEl, valueEl);
+      return item;
+    }
+
+    function badge(text, kind) {
+      const item = document.createElement("span");
+      item.className = "badge" + (kind ? " " + kind : "");
+      item.textContent = text;
+      return item;
+    }
+
+    function section(title, content) {
+      const item = document.createElement("div");
+      item.className = "business-section";
+      const titleEl = document.createElement("h3");
+      titleEl.textContent = title;
+      item.append(titleEl, content);
+      return item;
+    }
+
+    function getArtifactData(task) {
+      if (!task || !Array.isArray(task.artifacts) || !task.artifacts.length) {
+        return {};
+      }
+      const artifact = task.artifacts[task.artifacts.length - 1];
+      if (!artifact || !Array.isArray(artifact.parts)) return {};
+      for (let i = 0; i < artifact.parts.length; i += 1) {
+        if (artifact.parts[i] && artifact.parts[i].data && typeof artifact.parts[i].data === "object") {
+          return artifact.parts[i].data;
+        }
+      }
+      return {};
+    }
+
+    function renderTaskSummary(task, httpStatus, elapsedMs) {
+      taskSummaryEl.replaceChildren();
+      const state = task && task.status ? task.status.state : "";
+      const artifactData = getArtifactData(task);
+      const stats = document.createElement("div");
+      stats.className = "stats";
+      stats.append(
+        stat("HTTP 状态", String(httpStatus)),
+        stat("请求耗时", elapsedMs.toFixed(0) + " ms"),
+        stat("Task ID", task && task.id),
+        stat("Context ID", task && task.contextId),
+        stat("Task 状态", state),
+        stat("Artifact 状态", artifactData.status)
+      );
+      taskSummaryEl.append(stats);
+    }
+
+    function renderBusiness(task, body) {
+      businessOutputEl.replaceChildren();
+      if (body && body.error) {
+        const message = document.createElement("p");
+        message.className = "speech";
+        message.textContent = body.error.message || "A2A 请求失败";
+        businessOutputEl.append(section("协议错误", message));
+        return;
+      }
+
+      const data = getArtifactData(task);
+      const output = data.output && typeof data.output === "object" ? data.output : {};
+      const badges = document.createElement("div");
+      badges.className = "badge-row";
+      if (data.status) {
+        const statusKind = data.status === "completed" ? "ok" : data.status === "failed" ? "bad" : "warn";
+        badges.append(badge("业务状态 · " + data.status, statusKind));
+      }
+      if (output.answer_status) {
+        badges.append(badge("answer_status · " + output.answer_status, output.answer_status === "answered" ? "ok" : "warn"));
+      }
+      if (output.question_type) badges.append(badge(output.question_type, "blue"));
+      if (data.delegate_to) badges.append(badge("delegate_to · " + data.delegate_to, "warn"));
+      if (badges.childNodes.length) businessOutputEl.append(section("业务结果", badges));
+
+      if (data.speech) {
+        const speech = document.createElement("p");
+        speech.className = "speech";
+        speech.textContent = data.speech;
+        businessOutputEl.append(section("回答摘要", speech));
+      }
+
+      const citations = Array.isArray(output.citations) ? output.citations : [];
+      if (citations.length) {
+        const list = document.createElement("ul");
+        list.className = "citation-list";
+        citations.forEach(function (citation) {
+          const item = document.createElement("li");
+          item.className = "citation";
+          const title = document.createElement("div");
+          title.className = "citation-title";
+          title.textContent = [citation.doc_name, citation.title_name, citation.locator].filter(Boolean).join(" · ") || "引用证据";
+          const detail = document.createElement("div");
+          detail.className = "citation-detail";
+          detail.textContent = citation.quote || citation.leaf_id || "";
+          item.append(title, detail);
+          list.append(item);
+        });
+        businessOutputEl.append(section("引用证据", list));
+      }
+
+      const options = Array.isArray(data.options) ? data.options : [];
+      if (options.length) {
+        const list = document.createElement("ul");
+        list.className = "option-list";
+        options.forEach(function (option) {
+          const item = document.createElement("li");
+          item.className = "option";
+          const title = document.createElement("div");
+          title.className = "option-title";
+          title.textContent = option.label || option.id || "选项";
+          const detail = document.createElement("div");
+          detail.className = "option-detail";
+          detail.textContent = option.id ? "id · " + option.id : "";
+          item.append(title, detail);
+          list.append(item);
+        });
+        businessOutputEl.append(section("需要补充的选项", list));
+      }
+
+      const structured = document.createElement("pre");
+      structured.textContent = safeJson(output);
+      businessOutputEl.append(section("结构化 output", structured));
+    }
+
+    function renderResponse(body, httpStatus, elapsedMs) {
+      responseEmptyEl.hidden = true;
+      responseContentEl.hidden = false;
+      responseEl.textContent = safeJson(body);
+      const ok = httpStatus >= 200 && httpStatus < 300;
+      setPill(httpStatusEl, "HTTP " + httpStatus, ok ? "ok" : "bad");
+      const task = body && body.task ? body.task : null;
+      const state = task && task.status ? task.status.state : body && body.error ? "请求失败" : "无 Task";
+      setPill(taskStateEl, state, ok && task ? (state === "TASK_STATE_COMPLETED" ? "ok" : "warn") : "bad");
+      renderTaskSummary(task, httpStatus, elapsedMs);
+      renderBusiness(task, body);
+    }
+
+    function clearResponse() {
+      responseEmptyEl.hidden = false;
+      responseContentEl.hidden = true;
+      responseEl.textContent = "";
+      taskSummaryEl.replaceChildren();
+      businessOutputEl.replaceChildren();
+      setPill(httpStatusEl, "等待请求", "");
+      setPill(taskStateEl, "尚未发送", "");
+    }
+
+    async function sendRequest() {
+      requestErrorEl.textContent = "";
+      let body;
+      try {
+        body = JSON.parse(requestEl.value);
+      } catch (error) {
+        requestErrorEl.textContent = "请求 JSON 格式错误，请先点击格式化或修正语法。";
+        return;
+      }
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        requestErrorEl.textContent = "请求体必须是 JSON 对象。";
+        return;
+      }
+
+      const headers = {
+        "Content-Type": "application/json",
+        "A2A-Version": "1.0"
+      };
+      const token = tokenEl.value.trim();
+      if (token) headers.Authorization = "Bearer " + token;
+
+      sendButton.disabled = true;
+      sendButton.textContent = "发送中…";
+      const started = performance.now();
+      try {
+        const response = await fetch(REQUEST_ENDPOINT, {
+          method: "POST",
+          headers: headers,
+          body: JSON.stringify(body)
+        });
+        const elapsedMs = performance.now() - started;
+        const rawResponse = await response.text();
+        let responseBody;
+        try {
+          responseBody = rawResponse ? JSON.parse(rawResponse) : {};
+        } catch (error) {
+          responseBody = { error: { message: "服务端返回了无法解析的响应", raw: rawResponse } };
+        }
+        renderResponse(responseBody, response.status, elapsedMs);
+      } catch (error) {
+        const elapsedMs = performance.now() - started;
+        renderResponse({ error: { message: error.message || "网络请求失败" } }, 0, elapsedMs);
+        requestErrorEl.textContent = "请求未到达服务端，请检查 FastAPI 是否正在运行。";
+      } finally {
+        sendButton.disabled = false;
+        sendButton.textContent = "发送 A2A 请求";
+      }
+    }
+
+    async function checkService() {
+      try {
+        const result = await Promise.all([
+          fetch("/health"),
+          fetch("/.well-known/agent-card.json")
+        ]);
+        const health = await result[0].json();
+        const card = await result[1].json();
+        if (result[0].ok && health.status === "ok") {
+          setPill(servicePillEl, "服务在线", "ok");
+        } else {
+          setPill(servicePillEl, "服务异常", "bad");
+        }
+        agentNameEl.textContent = "Agent Card · " + (card.name || "已读取");
+      } catch (error) {
+        setPill(servicePillEl, "服务不可达", "bad");
+        agentNameEl.textContent = "Agent Card 读取失败";
+      }
+    }
+
+    document.getElementById("format-request").addEventListener("click", function () {
+      try {
+        requestEl.value = safeJson(JSON.parse(requestEl.value));
+        requestErrorEl.textContent = "";
+      } catch (error) {
+        requestErrorEl.textContent = "请求 JSON 格式错误，无法格式化。";
+      }
+    });
+
+    document.getElementById("format-response").addEventListener("click", function () {
+      try {
+        responseEl.textContent = safeJson(JSON.parse(responseEl.textContent));
+      } catch (error) {
+        responseEl.textContent = "当前响应不是可格式化的 JSON。";
+      }
+    });
+
+    document.getElementById("generate-request").addEventListener("click", function () {
+      setRequest(questionEl.value.trim() || DEFAULT_QUESTION);
+    });
+
+    document.getElementById("reset-request").addEventListener("click", function () {
+      setRequest(DEFAULT_QUESTION);
+    });
+
+    document.getElementById("copy-request").addEventListener("click", function (event) {
+      copyText(requestEl.value, event.currentTarget);
+    });
+
+    document.getElementById("copy-response").addEventListener("click", function (event) {
+      if (responseEl.textContent) copyText(responseEl.textContent, event.currentTarget);
+    });
+
+    document.getElementById("clear-response").addEventListener("click", clearResponse);
+    sendButton.addEventListener("click", sendRequest);
+
+    setRequest(DEFAULT_QUESTION);
+    checkService();
+  </script>
+</body>
+</html>
