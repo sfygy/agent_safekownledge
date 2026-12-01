@@ -1,0 +1,506 @@
+{
+  "audit_scope": "当前仓库已实现的 FastAPI 接口、A2A 路由和 /brain 页面入口",
+  "generated_at": "2026-11-30",
+  "git_revision": "474f968",
+  "instruction_file": "接口梳理参考/全量接口梳理与源码核查指令.md",
+  "instruction_file_size_bytes": 0,
+  "instruction_file_status": "空文件，未提供可执行步骤",
+  "reference_documents": [
+    "接口梳理参考/定格开发基线.md",
+    "docs/接口说明.md",
+    "docs/A2A_1.0/A2A接入执行文档.md",
+    "docs/A2A_1.0/A2A接入设计.md"
+  ],
+  "counts": {
+    "source_route_declarations": 15,
+    "core_routes": 10,
+    "a2a_routes": 5,
+    "static_mounts": 1,
+    "business_entries": 16,
+    "framework_generated_entries": 4
+  },
+  "test_run": {
+    "command": ".\\.venv\\Scripts\\python.exe -m unittest discover -s tests -v",
+    "total": 149,
+    "passed": 149,
+    "failed": 0,
+    "errors": 0,
+    "blocked_tests": []
+  },
+  "targeted_recheck": {
+    "command": ".\\.venv\\Scripts\\python.exe -m unittest tests.test_leaf_lookup -v",
+    "total": 2,
+    "passed": 2,
+    "failed": 0,
+    "errors": 0
+  },
+  "runtime_smoke": {
+    "status": "completed",
+    "checks": {
+      "/health": {
+        "status_code": 200,
+        "content_type": "application/json"
+      },
+      "/ready": {
+        "status_code": 200,
+        "content_type": "application/json"
+      },
+      "/brain": {
+        "status_code": 200,
+        "content_type": "text/html; charset=utf-8"
+      },
+      "/.well-known/agent-card.json": {
+        "status_code": 200,
+        "content_type": "application/json"
+      },
+      "/docs": {
+        "status_code": 200,
+        "content_type": "text/html; charset=utf-8"
+      },
+      "/redoc": {
+        "status_code": 200,
+        "content_type": "text/html; charset=utf-8"
+      },
+      "/openapi.json": {
+        "status_code": 200,
+        "content_type": "application/json"
+      }
+    }
+  },
+  "documentation_aliases": [
+    {
+      "source_path": "/tasks/{task_id}",
+      "documented_path": "/tasks/{id}",
+      "meaning": "参数占位名不同，路由语义相同。"
+    },
+    {
+      "source_path": "/tasks/{task_id}:cancel",
+      "documented_path": "/tasks/{id}:cancel",
+      "meaning": "参数占位名不同，路由语义相同。"
+    }
+  ],
+  "findings": [
+    "源码声明的 15 个业务 HTTP 路由与 A2A 五接口加核心业务接口的基线一致，另有 /brain 一个静态入口。",
+    "A2A 路由通过 A2A_PUBLIC_URL 的路径前缀挂载，默认前缀为空。源码位于 app/a2a/router.py，未在 app/main.py 的装饰器列表中直接展开。",
+    "FastAPI 还自动提供 /openapi.json、/docs、/docs/oauth2-redirect 和 /redoc 四个框架入口，它们不属于业务接口清单。",
+    "当前完整测试共 149 项，已全部通过。此前两项叶子回看测试因 KingbaseES 容器未启动而受阻，本次重测已恢复。",
+    "参考 Excel 的 404 条外部平台接口不纳入本次仓库接口实现核查，避免把外部平台清单误当成本服务契约。",
+    "A2A 文档使用 /tasks/{id} 和 /tasks/{id}:cancel，源码与开发基线使用 /tasks/{task_id} 和 /tasks/{task_id}:cancel。两者只是占位参数名称不同。"
+  ],
+  "missing_documentation_matches": [],
+  "inventory": [
+    {
+      "method": "GET",
+      "path": "/.well-known/agent-card.json",
+      "handler": "agent_card",
+      "source": "app/a2a/router.py:80",
+      "request_annotation": "无",
+      "router_owner": "router",
+      "group": "A2A 1.0",
+      "request": "无；公开访问",
+      "dependency": "配置",
+      "responses": "200；Cache-Control: no-store",
+      "tests": [
+        "tests/test_a2a_routes.py",
+        "tests/test_a2a_client.py",
+        "tests/test_a2a_models.py"
+      ],
+      "documented_in": [
+        "docs/A2A_1.0/A2A接入执行文档.md",
+        "docs/A2A_1.0/A2A接入设计.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "expected_docs": [
+        "docs/A2A_1.0/A2A接入执行文档.md",
+        "docs/A2A_1.0/A2A接入设计.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "notes": "路径相对 A2A_PUBLIC_URL 的路径前缀。默认挂在根路径。",
+      "audit_status": "已实现，源码可定位"
+    },
+    {
+      "method": "POST",
+      "path": "/message:send",
+      "handler": "message_send",
+      "source": "app/a2a/router.py:107",
+      "request_annotation": "Request",
+      "router_owner": "router",
+      "group": "A2A 1.0",
+      "request": "HTTP+JSON SendMessageRequest；A2A-Version: 1.0；可选 Bearer",
+      "dependency": "SQLite 任务存储；知识问答适配层",
+      "responses": "200；400/401/504；任务查询或内部错误可为 404/500",
+      "tests": [
+        "tests/test_a2a_routes.py",
+        "tests/test_a2a_client.py"
+      ],
+      "documented_in": [
+        "docs/A2A_1.0/A2A接入执行文档.md",
+        "docs/A2A_1.0/A2A接入设计.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "expected_docs": [
+        "docs/A2A_1.0/A2A接入执行文档.md",
+        "docs/A2A_1.0/A2A接入设计.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "notes": "默认等待终态；returnImmediately=true 时返回工作中任务。",
+      "audit_status": "已实现，源码可定位"
+    },
+    {
+      "method": "POST",
+      "path": "/message:stream",
+      "handler": "message_stream",
+      "source": "app/a2a/router.py:87",
+      "request_annotation": "Request",
+      "router_owner": "router",
+      "group": "A2A 1.0",
+      "request": "HTTP+JSON SendMessageRequest；A2A-Version: 1.0；可选 Bearer",
+      "dependency": "SQLite 任务存储；知识问答适配层",
+      "responses": "SSE 200；协议错误 400/401；执行异常 500",
+      "tests": [
+        "tests/test_a2a_routes.py",
+        "tests/test_a2a_client.py"
+      ],
+      "documented_in": [
+        "docs/A2A_1.0/A2A接入执行文档.md",
+        "docs/A2A_1.0/A2A接入设计.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "expected_docs": [
+        "docs/A2A_1.0/A2A接入执行文档.md",
+        "docs/A2A_1.0/A2A接入设计.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "notes": "首帧持久化任务，终态或 INPUT_REQUIRED 后关闭流。",
+      "audit_status": "已实现，源码可定位"
+    },
+    {
+      "method": "GET",
+      "path": "/tasks/{task_id}",
+      "handler": "get_task",
+      "source": "app/a2a/router.py:114",
+      "request_annotation": "Request",
+      "router_owner": "router",
+      "group": "A2A 1.0",
+      "request": "路径参数 task_id；A2A-Version: 1.0；可选 historyLength 和 Bearer",
+      "dependency": "SQLite 任务存储",
+      "responses": "200；400 参数错误；401 未认证；404 任务不存在；500 内部错误",
+      "tests": [
+        "tests/test_a2a_routes.py",
+        "tests/test_a2a_client.py"
+      ],
+      "documented_in": [
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "expected_docs": [
+        "docs/A2A_1.0/A2A接入执行文档.md",
+        "docs/A2A_1.0/A2A接入设计.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "notes": "断流后读取同一任务及已落库 Artifact。",
+      "audit_status": "已实现，源码可定位"
+    },
+    {
+      "method": "POST",
+      "path": "/tasks/{task_id}:cancel",
+      "handler": "cancel_task",
+      "source": "app/a2a/router.py:134",
+      "request_annotation": "Request",
+      "router_owner": "router",
+      "group": "A2A 1.0",
+      "request": "路径参数 task_id；可选空 JSON；A2A-Version: 1.0；可选 Bearer",
+      "dependency": "SQLite 任务存储",
+      "responses": "200；400/401；404 任务不存在；500 内部错误",
+      "tests": [
+        "tests/test_a2a_routes.py",
+        "tests/test_a2a_client.py"
+      ],
+      "documented_in": [
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "expected_docs": [
+        "docs/A2A_1.0/A2A接入执行文档.md",
+        "docs/A2A_1.0/A2A接入设计.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "notes": "取消后的迟到完成结果不会回写。重复取消返回原任务。",
+      "audit_status": "已实现，源码可定位"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/milvus/collections",
+      "handler": "milvus_collections",
+      "source": "app/main.py:76",
+      "request_annotation": "无",
+      "router_owner": "app",
+      "group": "Milvus 管理",
+      "request": "无",
+      "dependency": "Milvus",
+      "responses": "200；503 milvus_unavailable",
+      "tests": [
+        "tests/test_milvus_admin.py"
+      ],
+      "documented_in": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "expected_docs": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "notes": "只读集合列表。",
+      "audit_status": "已实现，源码可定位"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/milvus/collections/{name}/sample",
+      "handler": "milvus_sample",
+      "source": "app/main.py:88",
+      "request_annotation": "int",
+      "router_owner": "app",
+      "group": "Milvus 管理",
+      "request": "路径参数 name:string；查询参数 limit:int，服务端限制为 1 到 20",
+      "dependency": "Milvus",
+      "responses": "200；404 集合不存在；503 milvus_unavailable",
+      "tests": [
+        "tests/test_milvus_admin.py"
+      ],
+      "documented_in": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "expected_docs": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "notes": "只返回主键和向量摘要，不返回条款正文。",
+      "audit_status": "已实现，源码可定位"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/admin/milvus/search",
+      "handler": "milvus_search",
+      "source": "app/main.py:105",
+      "request_annotation": "MilvusSearchRequest",
+      "router_owner": "app",
+      "group": "Milvus 管理",
+      "request": "MilvusSearchRequest：query、collection、limit",
+      "dependency": "Milvus；bge-m3",
+      "responses": "200；400 问句不足两个字；404 集合不存在；503 milvus_unavailable",
+      "tests": [
+        "tests/test_milvus_admin.py"
+      ],
+      "documented_in": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "expected_docs": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "notes": "命中只返回 leaf_id 和 score。",
+      "audit_status": "已实现，源码可定位"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/agent/safety_experience_kb/invoke",
+      "handler": "safety_experience_invoke",
+      "source": "app/main.py:143",
+      "request_annotation": "AgentInvokeRequest",
+      "router_owner": "app",
+      "group": "工人调用",
+      "request": "AgentInvokeRequest：task_id、request_id、trace_id、actor、step_input",
+      "dependency": "KingbaseES；Milvus；可选 LLM；bge-m3",
+      "responses": "200；422 校验失败；503 output.error=kingbase_unavailable",
+      "tests": [
+        "tests/test_agent_invoke.py",
+        "tests/test_preflight.py"
+      ],
+      "documented_in": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "expected_docs": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "notes": "单步调用，不保存大脑检查点，不调用其他智能体。",
+      "audit_status": "已实现，源码可定位"
+    },
+    {
+      "method": "GET",
+      "path": "/health",
+      "handler": "health",
+      "source": "app/main.py:23",
+      "request_annotation": "无",
+      "router_owner": "app",
+      "group": "核心业务",
+      "request": "无",
+      "dependency": "无",
+      "responses": "200；返回 status、service",
+      "tests": [
+        "tests/test_a2a_routes.py"
+      ],
+      "documented_in": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "expected_docs": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "notes": "进程存活检查。",
+      "audit_status": "已实现，源码可定位"
+    },
+    {
+      "method": "GET",
+      "path": "/ready",
+      "handler": "ready",
+      "source": "app/main.py:28",
+      "request_annotation": "无",
+      "router_owner": "app",
+      "group": "核心业务",
+      "request": "无",
+      "dependency": "配置状态，不主动探测数据库",
+      "responses": "200；status 为 ready 或 degraded",
+      "tests": [
+        "tests/test_a2a_routes.py"
+      ],
+      "documented_in": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "expected_docs": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "notes": "报告 LLM、bge-m3、KingbaseES、Milvus 和空本体适配器配置。",
+      "audit_status": "已实现，源码可定位"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/kb/ingest",
+      "handler": "kb_ingest",
+      "source": "app/main.py:159",
+      "request_annotation": "IngestRequest | None",
+      "router_owner": "app",
+      "group": "知识库",
+      "request": "IngestRequest 或空请求体：leaves_path、review_path、manifest_path",
+      "dependency": "KingbaseES；Milvus；bge-m3（正文变化时）",
+      "responses": "200；400 输入或复核校验失败；503 ingest_failed",
+      "tests": [
+        "tests/test_ingest.py"
+      ],
+      "documented_in": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "expected_docs": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "notes": "仅导入复核状态为通过的叶子，按既有 leaf_id 幂等更新。",
+      "audit_status": "已实现，源码可定位"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/kb/leaves/{leaf_id}",
+      "handler": "kb_leaf",
+      "source": "app/main.py:51",
+      "request_annotation": "str",
+      "router_owner": "app",
+      "group": "知识库",
+      "request": "路径参数 leaf_id:string",
+      "dependency": "KingbaseES",
+      "responses": "200；404 现行叶子不存在；503 kingbase_unavailable",
+      "tests": [
+        "tests/test_leaf_lookup.py"
+      ],
+      "documented_in": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "expected_docs": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "notes": "只返回 valid=现行 的叶子，正文来自 kb.kb_leaf.text。",
+      "audit_status": "已实现，源码可定位"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/knowledge/query",
+      "handler": "knowledge_query",
+      "source": "app/main.py:130",
+      "request_annotation": "KnowledgeQueryRequest",
+      "router_owner": "app",
+      "group": "知识库",
+      "request": "KnowledgeQueryRequest：query、limit",
+      "dependency": "KingbaseES；Milvus；可选 LLM；bge-m3",
+      "responses": "200；422 校验失败；503 output.error=kingbase_unavailable",
+      "tests": [
+        "tests/test_query.py",
+        "tests/test_conclude.py"
+      ],
+      "documented_in": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "expected_docs": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "notes": "在服务内分类、检索并组装原文引用。",
+      "audit_status": "已实现，源码可定位"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/knowledge/search",
+      "handler": "knowledge_search",
+      "source": "app/main.py:123",
+      "request_annotation": "KnowledgeSearchRequest",
+      "router_owner": "app",
+      "group": "知识库",
+      "request": "KnowledgeSearchRequest：query、limit",
+      "dependency": "KingbaseES；Milvus；bge-m3",
+      "responses": "200；Pydantic 校验失败 422；依赖异常未在路由层捕获",
+      "tests": [
+        "tests/test_query.py",
+        "tests/test_keyword_modes.py"
+      ],
+      "documented_in": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "expected_docs": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "notes": "同时返回 keyword 和 vector，不生成 speech。",
+      "audit_status": "已实现，源码可定位"
+    },
+    {
+      "method": "GET/HEAD/静态文件",
+      "path": "/brain",
+      "handler": "StaticFiles",
+      "source": "app/main.py:194",
+      "group": "页面入口",
+      "request": "无",
+      "dependency": "web/brain.html",
+      "responses": "200 HTML；静态资源由挂载目录提供",
+      "tests": [
+        "tests/test_brain_page.py"
+      ],
+      "documented_in": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "expected_docs": [
+        "docs/接口说明.md",
+        "接口梳理参考/定格开发基线.md"
+      ],
+      "notes": "模拟大脑页面。",
+      "audit_status": "已实现，源码可定位"
+    }
+  ]
+}
