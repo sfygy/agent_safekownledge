@@ -21,8 +21,12 @@ _PREMISE_CUE = ("是不是", "可以了吧")
 _PREMISE_TOKEN = re.compile(
     r"\d+(?:\.\d+)?(?:小时|天|次|级)?|[一二三四五六七八九十百]+(?:小时|天|次|级)?|每年|每月|每周|每天|一次"
 )
-_VAGUE_REFERENCE = re.compile(r"(那台|这台|这个|那个)([\u4e00-\u9fff]{1,8})")
-_EQUIPMENT_TAG = re.compile(r"(?:[A-Za-z]{1,8}-?\d+|\d+号|[一二三四五六七八九十]+号)")
+_VAGUE_REFERENCE = re.compile(r"(那台|这台|这个|那个)([\u4e00-\u9fffA-Za-z0-9]{1,8})")
+_EQUIPMENT_TAG = re.compile(r"(?:[A-Za-z]{1,8}-\d+|\d+号|[一二三四五六七八九十]+号)")
+_PROCEDURE_CUES = ("怎么办", "怎么处理", "如何处理", "如何", "怎么", "步骤", "处置")
+_CLARIFY_EQUIPMENT = ("流量计", "换热器", "仪表", "管道", "机组")
+_VENTILATION_ABSENT = ("没有强制通风设施", "不具有强制通风设施")
+_VENTILATION_PRESENT = "具有强制通风设施"
 
 _WORK_TYPES = (
     "临时用电",
@@ -58,6 +62,7 @@ _HAZARDS = ("中毒", "窒息", "泄漏", "火灾", "翻滚")
 _POSTS = ("作业批准人", "基层管理单元", "审批人", "值班领导", "运行岗", "站长")
 _AREAS = ("储罐区", "工艺区", "装车区", "罐顶", "阀室", "码头")
 _ENV_CONDITIONS = (
+    "不具有强制通风设施",
     "没有强制通风设施",
     "具有强制通风设施",
     "运行压力高于历史最大操作压力",
@@ -147,7 +152,6 @@ class QuestionPlan:
 
     route: str
     demands: tuple[Demand, ...] = ()
-    anaphora: str = ""
     context_relation: str = ""
 
 
@@ -218,13 +222,22 @@ def _alias_at_start(tail: str) -> str:
     return best
 
 
+def _equipment_at_start(tail: str) -> str:
+    best = ""
+    for term in _CLARIFY_EQUIPMENT:
+        if tail.startswith(term) and len(term) > len(best):
+            best = term
+    return best
+
+
 def anaphora_mention(question: str) -> str:
-    """Equipment word after a demonstrative. Empty when the tail is not a known type."""
+    """Equipment word after a demonstrative. Empty when the tail names no equipment."""
 
     match = _VAGUE_REFERENCE.search(_compact(question))
     if match is None:
         return ""
-    return _alias_at_start(match.group(2))
+    tail = match.group(2)
+    return _alias_at_start(tail) or _equipment_at_start(tail)
 
 
 def _needs_clarify(compact: str, object_ids: tuple[str, ...]) -> bool:
@@ -236,7 +249,7 @@ def _needs_clarify(compact: str, object_ids: tuple[str, ...]) -> bool:
     pronoun, tail = match.group(1), match.group(2)
     if pronoun in {"那台", "这台"}:
         return True
-    return _alias_at_start(tail) != ""
+    return _alias_at_start(tail) != "" or _equipment_at_start(tail) != ""
 
 
 def _context_relation(compact: str, object_ids: tuple[str, ...], unresolved: bool) -> str:
@@ -261,6 +274,8 @@ def negation_topic(compact: str) -> str:
         if marker not in shielded:
             continue
         topic = shielded.split(marker, 1)[1].replace("\u0000", "").strip("？?。的了吗")
+        if marker == "不能" and any(cue in topic for cue in _PROCEDURE_CUES):
+            return ""
         if len(topic) >= 2:
             return topic
     return ""
@@ -298,6 +313,28 @@ def special_reading(question: str) -> SpecialReading:
     )
 
 
+def _constraint_present(token: str, haystack: str) -> bool:
+    """Match a stated condition. A positive phrase does not match its 不/没 form."""
+
+    if not token or not haystack:
+        return False
+    if token in _VENTILATION_ABSENT:
+        return any(form in haystack for form in _VENTILATION_ABSENT)
+    if token == _VENTILATION_PRESENT:
+        start = 0
+        while True:
+            index = haystack.find(token, start)
+            if index < 0:
+                return False
+            if index == 0 or haystack[index - 1] not in "不没":
+                return True
+            start = index + len(token)
+    index = haystack.find(token)
+    if index < 0:
+        return False
+    return index == 0 or haystack[index - 1] not in "不没"
+
+
 def leaf_matches_constraints(hit: dict[str, Any], constraints: tuple[str, ...]) -> bool:
     """A leaf with no condition is generic. A stated condition must meet the question."""
 
@@ -307,7 +344,7 @@ def leaf_matches_constraints(hit: dict[str, Any], constraints: tuple[str, ...]) 
     if not condition:
         return True
     text = _compact(str(hit.get("text") or ""))
-    return any(token in condition or token in text for token in constraints)
+    return any(_constraint_present(token, condition) or _constraint_present(token, text) for token in constraints)
 
 
 def _subject(first: str) -> str:
@@ -335,7 +372,8 @@ def split_demands(question: str) -> tuple[str, ...]:
         return tuple(parts)
     restored = [parts[0]]
     for part in parts[1:]:
-        restored.append(part if subject in part else subject + part)
+        elided = part.startswith(_COMPOUND_CUES) and subject not in part
+        restored.append(subject + part if elided else part)
     return tuple(restored)
 
 
@@ -429,18 +467,12 @@ def understand_question(
     compact = _compact(question)
     aligned = pack_has_objects(ontology_pack)
     demands = tuple(_demand(part, ids, aligned) for part in split_demands(question))
-    unresolved = _needs_clarify(compact, ids)
-    mention = anaphora_mention(question)
+    unresolved = any(_needs_clarify(_compact(item.text), ids) for item in demands)
     return QuestionPlan(
         "clarify" if unresolved else "knowledge",
         demands,
-        mention,
         _context_relation(compact, ids, unresolved),
     )
-
-
-def load_equipment_catalog() -> tuple[tuple[str, str, tuple[str, ...]], ...]:
-    return _EQUIPMENT_CATALOG
 
 
 def cards_for_mention(

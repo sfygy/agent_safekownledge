@@ -722,7 +722,6 @@ def _invoke_graph(
 ) -> dict[str, Any]:
     from app.agent_graph import get_agent_graph
 
-    reading = preflight_query(query, object_ids, ontology_pack)
     final = get_agent_graph().invoke(
         {
             "query": query,
@@ -737,7 +736,6 @@ def _invoke_graph(
                 "ontology_client": ontology_client,
                 "ontology_pack": ontology_pack,
                 "object_ids": list(_object_ids(object_ids)),
-                "preflight": reading,
             }
         },
     )
@@ -790,6 +788,49 @@ def _speech_for_kept(part: dict[str, Any], kept_ids: list[str]) -> str:
     return "\n\n".join(blocks)
 
 
+def _citation_rows(part: dict[str, Any]) -> list[dict[str, Any]]:
+    output = part.get("output") if isinstance(part.get("output"), dict) else {}
+    rows: list[dict[str, Any]] = []
+    for item in output.get("citations") or []:
+        if isinstance(item, dict) and item.get("leaf_id"):
+            rows.append(item)
+    return rows
+
+
+def _allocate_citations(parts: list[dict[str, Any]], limit: int) -> list[list[dict[str, Any]]]:
+    """Keep at most ``limit`` citations, with one slot reserved per demand that has one."""
+
+    grouped = [_citation_rows(part) if part.get("status") == "completed" else [] for part in parts]
+    chosen: list[list[dict[str, Any]]] = [[] for _ in grouped]
+    seen: set[str] = set()
+
+    def total() -> int:
+        return sum(len(group) for group in chosen)
+
+    for index, items in enumerate(grouped):
+        if total() >= limit:
+            break
+        for item in items:
+            leaf_id = str(item["leaf_id"])
+            if leaf_id in seen:
+                continue
+            seen.add(leaf_id)
+            chosen[index].append(item)
+            break
+    for index, items in enumerate(grouped):
+        if total() >= limit:
+            break
+        for item in items:
+            if total() >= limit:
+                break
+            leaf_id = str(item["leaf_id"])
+            if leaf_id in seen:
+                continue
+            seen.add(leaf_id)
+            chosen[index].append(item)
+    return chosen
+
+
 def _answer_compound(
     plan: Any,
     *,
@@ -816,51 +857,45 @@ def _answer_compound(
         )
         for demand in plan.demands
     ]
-    if parts and all(part.get("status") == "failed" for part in parts):
-        return parts[0]
+    failed = next((part for part in parts if part.get("status") == "failed"), None)
+    if failed is not None:
+        return failed
 
-    citations: list[dict[str, Any]] = []
-    seen: set[str] = set()
+    chosen = _allocate_citations(parts, limit)
+    citations = [item for group in chosen for item in group]
+    final_ids = {str(item.get("leaf_id")) for item in citations}
     speeches: list[str] = []
     sub_questions: list[dict[str, Any]] = []
     paths: list[str] = []
-    for demand, part in zip(plan.demands, parts):
+    for demand, part, kept in zip(plan.demands, parts, chosen):
         output = part.get("output") if isinstance(part.get("output"), dict) else {}
         if part.get("status") == "completed":
             for name in output.get("paths_used") or []:
                 if name not in paths:
                     paths.append(name)
-        found_ids = [
-            item.get("leaf_id")
-            for item in (output.get("citations") or [])
-            if isinstance(item, dict) and item.get("leaf_id")
-        ]
-        kept_ids: list[str] = []
-        if part.get("status") == "completed":
-            for item in output.get("citations") or []:
-                if not isinstance(item, dict) or not item.get("leaf_id"):
-                    continue
-                leaf_id = str(item["leaf_id"])
-                if leaf_id in seen or len(citations) >= limit:
-                    continue
-                seen.add(leaf_id)
-                citations.append(item)
-                kept_ids.append(leaf_id)
+        found_ids = [str(item["leaf_id"]) for item in _citation_rows(part)]
+        kept_ids = [str(item["leaf_id"]) for item in kept]
+        represented = [leaf_id for leaf_id in found_ids if leaf_id in final_ids]
         if output.get("answer_status") == "not_found":
             sub_status = "not_found"
             block = str(part.get("speech") or "")
-        elif part.get("status") != "completed":
-            sub_status = "not_found"
-            block = ""
+            cited = kept_ids
         elif kept_ids:
             sub_status = "answered"
             block = _speech_for_kept(part, kept_ids)
-        elif found_ids:
+            cited = kept_ids
+        elif represented:
             sub_status = "answered"
             block = ""
+            cited = represented
+        elif found_ids:
+            sub_status = "truncated"
+            block = ""
+            cited = []
         else:
             sub_status = "not_found"
             block = str(part.get("speech") or "")
+            cited = []
         if block and (not speeches or speeches[-1] != block):
             speeches.append(block)
         sub_questions.append(
@@ -868,12 +903,11 @@ def _answer_compound(
                 "question": demand.text,
                 "question_type": demand.question_type,
                 "answer_status": sub_status,
-                "citation_leaf_ids": kept_ids,
+                "citation_leaf_ids": cited,
             }
         )
 
     conflicts: list[dict[str, Any]] = []
-    final_ids = {item.get("leaf_id") for item in citations}
     seen_conflicts: set[tuple[str, ...]] = set()
     for part in parts:
         output = part.get("output") if isinstance(part.get("output"), dict) else {}

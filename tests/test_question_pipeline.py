@@ -11,6 +11,7 @@ from app.question_pipeline import (
     cards_for_mention,
     decide_paths,
     path1_should_run,
+    split_demands,
     understand_question,
 )
 
@@ -250,6 +251,162 @@ class ReadingStepsTest(unittest.TestCase):
             ontology_client=named,
         )
         self.assertIn("align", named.calls)
+
+    def test_procedure_phrase_is_not_a_prohibition_question(self) -> None:
+        plan = understand_question("泄漏不能及时消除怎么办？")
+        self.assertEqual(plan.demands[0].negation_topic, "")
+        result = answer_from_hits(
+            "泄漏不能及时消除怎么办？",
+            [leaf(leaf_id="risk", text="对于不能及时消除的泄漏应当进行风险评估。", obligation="shall")],
+            [],
+        )
+        self.assertIn("应当进行风险评估", result["speech"])
+        self.assertNotIn("禁止或豁免", result["speech"])
+
+    def test_subject_is_not_pasted_onto_a_part_that_has_its_own(self) -> None:
+        self.assertEqual(
+            split_demands("受限空间作业有哪些危害、动火作业有哪些危害"),
+            ("受限空间作业有哪些危害", "动火作业有哪些危害"),
+        )
+        self.assertEqual(
+            split_demands("密封点台账要记什么、什么时候更新、谁负责建？"),
+            ("密封点台账要记什么", "密封点台账什么时候更新", "密封点台账谁负责建"),
+        )
+
+    def test_later_demand_keeps_a_citation_when_the_first_fills_the_cap(self) -> None:
+        def keyword(query: str, limit: int) -> list[dict[str, object]]:
+            if "谁负责" in query:
+                return [leaf(leaf_id="who", text="站长负责。", obligation="shall", score=20)]
+            return [
+                leaf(leaf_id=f"a{i}", locator=f"第{i}条", text=f"事项{i}应当执行。", obligation="shall", score=20)
+                for i in range(5)
+            ]
+
+        result = answer_question(
+            "密封点台账要记什么、谁负责建？",
+            keyword_search=keyword,
+            vector_search=lambda _query, limit: [],
+        )
+        ids = [item["leaf_id"] for item in result["output"]["citations"]]
+        self.assertIn("who", ids)
+        self.assertLessEqual(len(ids), 5)
+        self.assertIn("站长负责", result["speech"])
+        self.assertEqual(result["output"]["sub_questions"][1]["answer_status"], "answered")
+        self.assertEqual(result["output"]["sub_questions"][1]["citation_leaf_ids"], ["who"])
+
+    def test_a_demand_dropped_by_the_cap_is_not_called_a_miss(self) -> None:
+        def keyword(query: str, limit: int) -> list[dict[str, object]]:
+            if "谁负责" in query:
+                return [leaf(leaf_id="who", text="站长负责。", obligation="shall", score=20)]
+            return [leaf(leaf_id="note", text="应当记录台账。", obligation="shall", score=20)]
+
+        result = answer_question(
+            "密封点台账要记什么、谁负责建？",
+            limit=1,
+            keyword_search=keyword,
+            vector_search=lambda _query, limit: [],
+        )
+        self.assertEqual([item["leaf_id"] for item in result["output"]["citations"]], ["note"])
+        dropped = result["output"]["sub_questions"][1]
+        self.assertEqual(dropped["answer_status"], "truncated")
+        self.assertEqual(dropped["citation_leaf_ids"], [])
+        self.assertNotIn("库中没有找到", result["speech"])
+        self.assertNotIn("站长负责", result["speech"])
+
+    def test_one_failed_demand_fails_the_whole_answer(self) -> None:
+        def keyword(query: str, limit: int) -> list[dict[str, object]]:
+            if "谁负责" in query:
+                raise RuntimeError("db down")
+            return [leaf(text="应当记录。", obligation="shall")]
+
+        result = answer_question(
+            "密封点台账要记什么、谁负责建？",
+            keyword_search=keyword,
+            vector_search=lambda _query, limit: [],
+        )
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["speech"], "知识库暂时不可用。")
+        self.assertNotIn("应当记录", result["speech"])
+
+    def test_one_unresolved_demand_clarifies_before_any_search(self) -> None:
+        def forbidden(*_args: object, **_kwargs: object) -> list[dict[str, object]]:
+            raise AssertionError("search should not run")
+
+        result = answer_question(
+            "那台泵检修要注意什么、3号罐怎么保养",
+            keyword_search=forbidden,
+            vector_search=forbidden,
+        )
+        self.assertEqual(result["status"], "need_clarify")
+        self.assertEqual(result["cards"][0]["id"], "equipment-type:pump")
+
+    def test_latin_equipment_name_and_uncatalogued_type_ask_for_a_tag(self) -> None:
+        def forbidden(*_args: object, **_kwargs: object) -> list[dict[str, object]]:
+            raise AssertionError("search should not run")
+
+        tank = answer_question("那个LNG储罐的液位限值是多少？", keyword_search=forbidden, vector_search=forbidden)
+        self.assertEqual(tank["status"], "need_clarify")
+        self.assertEqual(tank["cards"][0]["id"], "equipment-type:lng-tank")
+
+        meter = answer_question("那个流量计的校验周期是多少？", keyword_search=forbidden, vector_search=forbidden)
+        self.assertEqual(meter["status"], "need_clarify")
+        self.assertIn("流量计", meter["speech"])
+        self.assertEqual(meter["cards"][0]["id"], "equipment-type:unspecified")
+
+    def test_standard_code_is_not_an_equipment_tag(self) -> None:
+        called = {"n": 0}
+
+        def keyword(_query: str, limit: int) -> list[dict[str, object]]:
+            called["n"] += 1
+            return [leaf(text="按现行条款执行。", obligation="shall")]
+
+        client = RecordingClient()
+        numbered = answer_question(
+            "GB50160的间距是多少",
+            keyword_search=lambda _query, limit: [leaf(text="间距按现行条款执行。", obligation="shall")],
+            vector_search=lambda _query, limit: [],
+            ontology_client=client,
+        )
+        self.assertEqual(numbered["status"], "completed")
+        self.assertEqual(client.calls, [])
+
+        coded = answer_question(
+            "那个GB50160怎么执行？",
+            keyword_search=keyword,
+            vector_search=lambda _query, limit: [],
+        )
+        self.assertEqual(coded["status"], "completed")
+        self.assertGreater(called["n"], 0)
+
+    def test_ventilation_polarity_keeps_only_the_matching_limit(self) -> None:
+        absent = leaf(
+            leaf_id="absent",
+            leaf_type="limit",
+            text="1 区：不具有强制通风设施的密闭空间。",
+            obligation="",
+            limit_name="所在区域级别",
+            limit_value="1",
+            limit_unit="区",
+            limit_condition="不具有强制通风设施的密闭空间。",
+            score=10,
+        )
+        present = leaf(
+            leaf_id="present",
+            leaf_type="limit",
+            text="2 区：具有强制通风设施的密闭空间。",
+            obligation="",
+            limit_name="所在区域级别",
+            limit_value="2",
+            limit_unit="区",
+            limit_condition="具有强制通风设施的密闭空间。",
+            score=40,
+        )
+        without = answer_from_hits("没有强制通风设施的受限空间氧含量多少", [absent, present], [])
+        self.assertEqual([item["leaf_id"] for item in without["output"]["citations"]], ["absent"])
+        with_air = answer_from_hits("具有强制通风设施的受限空间氧含量多少", [absent, present], [])
+        self.assertEqual([item["leaf_id"] for item in with_air["output"]["citations"]], ["present"])
+        phrased = answer_from_hits("不具有强制通风设施的受限空间氧含量多少", [absent, present], [])
+        self.assertEqual([item["leaf_id"] for item in phrased["output"]["citations"]], ["absent"])
 
 
 if __name__ == "__main__":
