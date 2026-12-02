@@ -2,11 +2,39 @@
 
 from __future__ import annotations
 
+import re
 import unittest
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from app.main import app
+
+_A2A_HTML = (Path(__file__).resolve().parents[1] / "web" / "a2a.html").read_text(encoding="utf-8")
+
+
+def _should_cap_progress_at_100(task_state: str, worker_status: str | None) -> bool:
+    """Mirror ``shouldCapProgressAt100`` in ``web/a2a.html`` for contract tests."""
+
+    if task_state == "TASK_STATE_COMPLETED":
+        return True
+    if task_state == "TASK_STATE_INPUT_REQUIRED":
+        return worker_status in ("need_clarify", "need_delegate")
+    return False
+
+
+def _display_progress_percent(
+    task_state: str,
+    worker_status: str | None,
+    worker_progress: int | None,
+    latest_progress: int,
+) -> int:
+    percent = latest_progress
+    if worker_progress is not None:
+        percent = worker_progress
+    if _should_cap_progress_at_100(task_state, worker_status):
+        percent = max(percent, 100)
+    return min(max(percent, 0), 100)
 
 
 class A2APageTest(unittest.TestCase):
@@ -26,4 +54,34 @@ class A2APageTest(unittest.TestCase):
         self.assertIn("lng.station.worker.input/v1", response.text)
         self.assertIn("Artifact 汇总", response.text)
         self.assertIn("原始响应 JSON", response.text)
+        self.assertIn("shouldCapProgressAt100", response.text)
+
+
+class A2AProgressPercentTest(unittest.TestCase):
+    def test_failed_task_keeps_worker_percent(self) -> None:
+        self.assertEqual(_display_progress_percent("TASK_STATE_FAILED", "failed", 37, 37), 37)
+
+    def test_completed_caps_to_100(self) -> None:
+        self.assertEqual(_display_progress_percent("TASK_STATE_COMPLETED", "completed", 99, 50), 100)
+
+    def test_need_clarify_caps_to_100(self) -> None:
+        self.assertEqual(_display_progress_percent("TASK_STATE_INPUT_REQUIRED", "need_clarify", 75, 75), 100)
+
+    def test_need_delegate_caps_to_100(self) -> None:
+        self.assertEqual(_display_progress_percent("TASK_STATE_INPUT_REQUIRED", "need_delegate", 60, 60), 100)
+
+    def test_working_does_not_cap(self) -> None:
+        self.assertEqual(_display_progress_percent("TASK_STATE_WORKING", None, None, 62), 62)
+
+    def test_should_cap_logic_matches_page_source(self) -> None:
+        self.assertIn("function shouldCapProgressAt100", _A2A_HTML)
+        self.assertRegex(_A2A_HTML, r'worker\.status === "need_clarify"')
+        self.assertRegex(_A2A_HTML, r'worker\.status === "need_delegate"')
+        cap_block = re.search(
+            r"function shouldCapProgressAt100\(l1State\)\s*\{[\s\S]*?\n    \}",
+            _A2A_HTML,
+        )
+        self.assertIsNotNone(cap_block)
+        assert cap_block is not None
+        self.assertNotIn("TASK_STATE_FAILED", cap_block.group(0))
 

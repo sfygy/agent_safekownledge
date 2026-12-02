@@ -879,6 +879,20 @@
       return state;
     }
 
+    function shouldCapProgressAt100(l1State) {
+      const worker = l1State.workerData;
+      if (!worker || worker.schema !== "lng.station.worker.output/v1") {
+        return false;
+      }
+      if (l1State.taskState === "TASK_STATE_COMPLETED") {
+        return true;
+      }
+      if (l1State.taskState === "TASK_STATE_INPUT_REQUIRED") {
+        return worker.status === "need_clarify" || worker.status === "need_delegate";
+      }
+      return false;
+    }
+
     function progressPercent(l1State) {
       let percent = l1State.latestProgress && l1State.latestProgress.progress
         ? Number(l1State.latestProgress.progress.percent) || 0
@@ -887,12 +901,11 @@
         ? l1State.latestProgress.progress.milestone || ""
         : "";
       const worker = l1State.workerData;
-      const terminal = l1State.taskState === "TASK_STATE_COMPLETED" || l1State.taskState === "TASK_STATE_FAILED";
       if (worker && worker.schema === "lng.station.worker.output/v1" && worker.progress) {
         percent = Number(worker.progress.percent) || percent;
         if (worker.progress.milestone) milestone = worker.progress.milestone;
       }
-      if (terminal && worker && worker.schema === "lng.station.worker.output/v1") {
+      if (shouldCapProgressAt100(l1State)) {
         percent = Math.max(percent, 100);
       }
       return { percent: Math.min(Math.max(percent, 0), 100), milestone: milestone };
