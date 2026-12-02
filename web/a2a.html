@@ -879,6 +879,16 @@
       return state;
     }
 
+    function isTerminalTaskState(taskState) {
+      return (
+        taskState === "TASK_STATE_COMPLETED" ||
+        taskState === "TASK_STATE_FAILED" ||
+        taskState === "TASK_STATE_INPUT_REQUIRED" ||
+        taskState === "TASK_STATE_CANCELED" ||
+        taskState === "TASK_STATE_REJECTED"
+      );
+    }
+
     function shouldCapProgressAt100(l1State) {
       const worker = l1State.workerData;
       if (!worker || worker.schema !== "lng.station.worker.output/v1") {
@@ -1134,15 +1144,25 @@
       businessOutputEl.replaceChildren();
       const l1State = collectL1State(task);
       const workerReady = l1State.workerData && l1State.workerData.schema === "lng.station.worker.output/v1";
-      const terminal =
-        l1State.taskState === "TASK_STATE_COMPLETED" ||
-        l1State.taskState === "TASK_STATE_FAILED" ||
-        l1State.taskState === "TASK_STATE_INPUT_REQUIRED";
+      const terminal = isTerminalTaskState(l1State.taskState);
       if (!workerReady && !terminal && !(body && body.error)) {
         const pending = document.createElement("p");
         pending.className = "panel-note";
         pending.textContent = "业务结果将在任务结束后展示；上方为路径与实时进度。";
         businessOutputEl.append(section("最终结果", pending));
+        return;
+      }
+      if (!workerReady && terminal && !(body && body.error)) {
+        const ended = document.createElement("p");
+        ended.className = "panel-note";
+        if (l1State.taskState === "TASK_STATE_CANCELED") {
+          ended.textContent = "任务已取消，无业务工人 Artifact。";
+        } else if (l1State.taskState === "TASK_STATE_REJECTED") {
+          ended.textContent = "任务已拒绝，无业务工人 Artifact。";
+        } else {
+          ended.textContent = "任务已结束，未收到业务工人 Artifact。";
+        }
+        businessOutputEl.append(section("最终结果", ended));
         return;
       }
       if (body && body.error) {

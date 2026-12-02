@@ -13,6 +13,21 @@ from app.main import app
 _A2A_HTML = (Path(__file__).resolve().parents[1] / "web" / "a2a.html").read_text(encoding="utf-8")
 
 
+_TERMINAL_TASK_STATES = frozenset(
+    {
+        "TASK_STATE_COMPLETED",
+        "TASK_STATE_FAILED",
+        "TASK_STATE_INPUT_REQUIRED",
+        "TASK_STATE_CANCELED",
+        "TASK_STATE_REJECTED",
+    }
+)
+
+
+def _is_terminal_task_state(task_state: str) -> bool:
+    return task_state in _TERMINAL_TASK_STATES
+
+
 def _should_cap_progress_at_100(task_state: str, worker_status: str | None) -> bool:
     """Mirror ``shouldCapProgressAt100`` in ``web/a2a.html`` for contract tests."""
 
@@ -55,6 +70,26 @@ class A2APageTest(unittest.TestCase):
         self.assertIn("Artifact 汇总", response.text)
         self.assertIn("原始响应 JSON", response.text)
         self.assertIn("shouldCapProgressAt100", response.text)
+        self.assertIn("isTerminalTaskState", response.text)
+        self.assertIn("TASK_STATE_CANCELED", response.text)
+        self.assertIn("TASK_STATE_REJECTED", response.text)
+
+
+class A2ATerminalStateTest(unittest.TestCase):
+    def test_canceled_and_rejected_are_terminal(self) -> None:
+        self.assertTrue(_is_terminal_task_state("TASK_STATE_CANCELED"))
+        self.assertTrue(_is_terminal_task_state("TASK_STATE_REJECTED"))
+
+    def test_working_is_not_terminal(self) -> None:
+        self.assertFalse(_is_terminal_task_state("TASK_STATE_WORKING"))
+
+    def test_terminal_helper_in_page_source(self) -> None:
+        self.assertIn("function isTerminalTaskState", _A2A_HTML)
+        block = re.search(r"function isTerminalTaskState\(taskState\)\s*\{[\s\S]*?\n    \}", _A2A_HTML)
+        self.assertIsNotNone(block)
+        assert block is not None
+        for state in _TERMINAL_TASK_STATES:
+            self.assertIn(state, block.group(0))
 
 
 class A2AProgressPercentTest(unittest.TestCase):
