@@ -7,7 +7,7 @@ state that output enters.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -44,6 +44,9 @@ def validate_worker_input(data: Mapping[str, Any]) -> tuple[str | None, dict[str
     return trace_id, actor
 
 
+Publish = Callable[[dict[str, Any]], None]
+
+
 def adapt_worker(data: Mapping[str, Any], *, answer: Any = None) -> WorkerAdaptation:
     """Validate ``data`` and answer its question.
 
@@ -53,8 +56,9 @@ def adapt_worker(data: Mapping[str, Any], *, answer: Any = None) -> WorkerAdapta
     """
 
     step, trace_id, actor = _validated_input(data)
+    reporter = _l1_reporter_from_data(data)
     try:
-        result = _answer(step, answer)
+        result = _answer(step, answer, l1=reporter)
     except Exception:
         return WorkerAdaptation(
             task_outcome=TaskState.FAILED,
@@ -63,7 +67,44 @@ def adapt_worker(data: Mapping[str, Any], *, answer: Any = None) -> WorkerAdapta
             actor=actor,
         )
     outcome, artifact = _adapt_result(result)
+    artifact = _stamp_terminal_progress(artifact, outcome, reporter)
     return WorkerAdaptation(outcome, artifact, trace_id, actor)
+
+
+def _l1_reporter_from_data(data: Mapping[str, Any]) -> Any:
+    publish = _l1_publish_from_data(data)
+    if publish is None:
+        return None
+    from app.l1.reporter import PublishingL1Reporter
+
+    return PublishingL1Reporter(publish)
+
+
+def _l1_publish_from_data(data: Mapping[str, Any]) -> Publish | None:
+    config = data.get("config")
+    if not isinstance(config, dict):
+        return None
+    configurable = config.get("configurable")
+    if not isinstance(configurable, dict):
+        return None
+    publish = configurable.get("l1_publish")
+    return publish if callable(publish) else None
+
+
+def _stamp_terminal_progress(artifact: dict[str, Any], outcome: TaskState, reporter: Any) -> dict[str, Any]:
+    from app.l1.reporter import PublishingL1Reporter
+
+    if reporter is None or not isinstance(reporter, PublishingL1Reporter):
+        return artifact
+    status = artifact.get("status")
+    success = outcome in {TaskState.COMPLETED, TaskState.INPUT_REQUIRED} and status in {
+        "completed",
+        "need_clarify",
+        "need_delegate",
+    }
+    stamped = dict(artifact)
+    stamped["progress"] = reporter.terminal_progress(success=success)
+    return stamped
 
 
 def _validated_input(data: Any) -> tuple[StepInput, str | None, dict[str, Any]]:
@@ -104,7 +145,7 @@ def _actor(value: Any) -> dict[str, Any]:
     return actor
 
 
-def _answer(step: StepInput, answer: Any) -> Any:
+def _answer(step: StepInput, answer: Any, *, l1: Any = None) -> Any:
     pack = step.ontology_pack.model_dump()
     object_ids = list(step.entities.object_ids)
     if answer is None:
@@ -116,8 +157,9 @@ def _answer(step: StepInput, answer: Any) -> Any:
             ontology_pack=pack,
             object_ids=object_ids,
             conclude=configured_conclude(),
+            l1=l1,
         )
-    return answer(step.question, ontology_pack=pack, object_ids=object_ids)
+    return answer(step.question, ontology_pack=pack, object_ids=object_ids, l1=l1)
 
 
 def _adapt_result(result: Any) -> tuple[TaskState, dict[str, Any]]:

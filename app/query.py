@@ -719,6 +719,7 @@ def _invoke_graph(
     ontology_client: Any,
     ontology_pack: dict[str, Any] | None,
     object_ids: list[str] | None,
+    l1: Any = None,
 ) -> dict[str, Any]:
     from app.agent_graph import get_agent_graph
 
@@ -736,6 +737,7 @@ def _invoke_graph(
                 "ontology_client": ontology_client,
                 "ontology_pack": ontology_pack,
                 "object_ids": list(_object_ids(object_ids)),
+                "l1_reporter": l1,
             }
         },
     )
@@ -841,11 +843,16 @@ def _answer_compound(
     ontology_client: Any,
     ontology_pack: dict[str, Any] | None,
     object_ids: list[str] | None,
+    l1: Any = None,
 ) -> dict[str, Any]:
     """Run each demand on its own, then keep one ordered answer."""
 
-    parts = [
-        _invoke_graph(
+    parts: list[dict[str, Any]] = []
+    for index, demand in enumerate(plan.demands):
+        step_id = f"sub_retrieve:{index}"
+        if l1 is not None:
+            l1.on_step_start(step_id, f"子问检索 · {demand.text.strip()[:24]}")
+        part = _invoke_graph(
             demand.text,
             limit=limit,
             recall=recall,
@@ -854,9 +861,13 @@ def _answer_compound(
             ontology_client=ontology_client,
             ontology_pack=ontology_pack,
             object_ids=object_ids,
+            l1=l1,
         )
-        for demand in plan.demands
-    ]
+        parts.append(part)
+        if l1 is not None:
+            l1.on_step_end(step_id, "子问检索完成")
+    if l1 is not None:
+        l1.on_step_start("merge", "合并证据与答案")
     failed = next((part for part in parts if part.get("status") == "failed"), None)
     if failed is not None:
         return failed
@@ -938,6 +949,8 @@ def _answer_compound(
     ontology = _merge_ontology(parts)
     if ontology is not None:
         output["ontology"] = ontology
+    if l1 is not None:
+        l1.on_step_end("merge", "合并证据与答案")
     return _completed("\n\n".join(speeches), output)
 
 
@@ -977,14 +990,18 @@ def answer_question(
     ontology_pack: dict[str, Any] | None = None,
     object_ids: list[str] | None = None,
     conclude: Any = None,
+    l1: Any = None,
 ) -> dict[str, Any]:
     """Run the six reading steps, then search only the demands that still need evidence."""
 
+    from app.l1.reporter import reporter_or_null
     from app.question_pipeline import understand_question
 
     bounded = max(1, min(limit, MAX_CITATIONS))
     recall = max(bounded, _RECALL_FLOOR)
     plan = understand_question(query, object_ids, ontology_pack)
+    reporter = reporter_or_null(l1)
+    reporter.bind_plan(plan)
     if plan.route == "knowledge" and len(plan.demands) > 1:
         result = _answer_compound(
             plan,
@@ -995,6 +1012,7 @@ def answer_question(
             ontology_client=ontology_client,
             ontology_pack=ontology_pack,
             object_ids=object_ids,
+            l1=l1,
         )
     else:
         result = _invoke_graph(
@@ -1006,9 +1024,22 @@ def answer_question(
             ontology_client=ontology_client,
             ontology_pack=ontology_pack,
             object_ids=object_ids,
+            l1=l1,
         )
+    answer_started = False
     if conclude is not None:
+        if l1 is not None:
+            l1.on_step_start("answer", "答案生成")
+            answer_started = True
         from app.conclude import attach_conclusion
 
         result = attach_conclusion(result, query, conclude)
-    return _prepend_premise(result, query)
+    elif l1 is not None and result.get("status") == "completed":
+        output = result.get("output") if isinstance(result.get("output"), dict) else {}
+        if output.get("answer_status") == "answered":
+            l1.on_step_start("answer", "答案生成")
+            answer_started = True
+    result = _prepend_premise(result, query)
+    if l1 is not None and answer_started:
+        l1.on_step_end("answer", "答案生成")
+    return result

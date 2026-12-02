@@ -1,0 +1,1 @@
+"""L1 task path and execution progress for A2A observability."""

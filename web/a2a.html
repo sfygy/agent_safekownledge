@@ -510,7 +510,8 @@
       </div>
     </div>
     <div class="meta-row">
-      <span><strong>入口</strong> POST /message:send</span>
+      <span><strong>入口</strong> POST /message:stream</span>
+      <span><strong>兼容</strong> POST /message:send</span>
       <span><strong>版本</strong> A2A-Version: 1.0</span>
       <span><strong>响应</strong> Task / Artifact / 业务 output</span>
       <span id="agent-name">Agent Card 读取中</span>
@@ -571,6 +572,7 @@
           <div id="response-empty" class="response-empty">发送请求后，这里会显示 Task、Artifact 和业务回答。</div>
           <div id="response-content" hidden>
             <div id="task-summary" class="summary"></div>
+            <div id="l1-observability" class="business"></div>
             <div id="business-output" class="business"></div>
             <div class="raw-heading">
               <h3>原始响应 JSON</h3>
@@ -586,8 +588,9 @@
       <h2 id="protocol-title">本轮协议路径</h2>
       <div class="protocol-flow">
         <span>大脑模拟端</span><b>→</b>
-        <span>POST /message:send</span><b>→</b>
+        <span>POST /message:stream</span><b>→</b>
         <span>Task</span><b>→</b>
+        <span>路径 / 进度</span><b>→</b>
         <span>Artifact</span><b>→</b>
         <span>业务 output</span>
       </div>
@@ -595,7 +598,7 @@
   </main>
 
   <script>
-    const REQUEST_ENDPOINT = "/message:send";
+    const REQUEST_ENDPOINT = "/message:stream";
     const DEFAULT_QUESTION = "发生设备泄漏应该如何处置？";
 
     const requestEl = document.getElementById("request-json");
@@ -607,6 +610,7 @@
     const responseContentEl = document.getElementById("response-content");
     const responseEl = document.getElementById("response-json");
     const taskSummaryEl = document.getElementById("task-summary");
+    const l1OutputEl = document.getElementById("l1-observability");
     const businessOutputEl = document.getElementById("business-output");
     const httpStatusEl = document.getElementById("http-status");
     const taskStateEl = document.getElementById("task-state");
@@ -730,11 +734,7 @@
       return item;
     }
 
-    function getArtifactData(task) {
-      if (!task || !Array.isArray(task.artifacts) || !task.artifacts.length) {
-        return {};
-      }
-      const artifact = task.artifacts[task.artifacts.length - 1];
+    function artifactPayload(artifact) {
       if (!artifact || !Array.isArray(artifact.parts)) return {};
       for (let i = 0; i < artifact.parts.length; i += 1) {
         if (artifact.parts[i] && artifact.parts[i].data && typeof artifact.parts[i].data === "object") {
@@ -742,6 +742,59 @@
         }
       }
       return {};
+    }
+
+    function getArtifactData(task) {
+      if (!task || !Array.isArray(task.artifacts) || !task.artifacts.length) {
+        return {};
+      }
+      for (let index = task.artifacts.length - 1; index >= 0; index -= 1) {
+        const payload = artifactPayload(task.artifacts[index]);
+        if (payload.schema === "lng.station.worker.output/v1") {
+          return payload;
+        }
+      }
+      return artifactPayload(task.artifacts[task.artifacts.length - 1]);
+    }
+
+    function renderL1(task, events) {
+      l1OutputEl.replaceChildren();
+      if (!task || !Array.isArray(task.artifacts) || !task.artifacts.length) {
+        return;
+      }
+      let pathData = null;
+      let latestProgress = null;
+      task.artifacts.forEach(function (artifact) {
+        const payload = artifactPayload(artifact);
+        if (payload.schema === "lng.local.task_path/v0") {
+          pathData = payload;
+        }
+        if (payload.schema === "lng.local.task_progress/v0") {
+          latestProgress = payload;
+        }
+      });
+      if (pathData && Array.isArray(pathData.steps)) {
+        const list = document.createElement("ul");
+        list.className = "citation-list";
+        pathData.steps.forEach(function (step) {
+          const item = document.createElement("li");
+          item.textContent = (step.order || "") + ". " + (step.name || step.id) + " · " + (step.state || "pending");
+          list.appendChild(item);
+        });
+        l1OutputEl.append(section("任务路径", list));
+      }
+      if (latestProgress && latestProgress.progress) {
+        const progress = document.createElement("p");
+        progress.className = "speech";
+        progress.textContent = "当前环节：" + latestProgress.progress.milestone
+          + "（" + latestProgress.progress.percent + "%）";
+        l1OutputEl.append(section("执行进度", progress));
+      }
+      if (events && events.length) {
+        const frames = document.createElement("pre");
+        frames.textContent = JSON.stringify(events, null, 2);
+        l1OutputEl.append(section("SSE 事件", frames));
+      }
     }
 
     function renderTaskSummary(task, httpStatus, elapsedMs) {
@@ -836,7 +889,7 @@
       businessOutputEl.append(section("结构化 output", structured));
     }
 
-    function renderResponse(body, httpStatus, elapsedMs) {
+    function renderResponse(body, httpStatus, elapsedMs, events) {
       responseEmptyEl.hidden = true;
       responseContentEl.hidden = false;
       responseEl.textContent = safeJson(body);
@@ -846,6 +899,7 @@
       const state = task && task.status ? task.status.state : body && body.error ? "请求失败" : "无 Task";
       setPill(taskStateEl, state, ok && task ? (state === "TASK_STATE_COMPLETED" ? "ok" : "warn") : "bad");
       renderTaskSummary(task, httpStatus, elapsedMs);
+      renderL1(task, events || []);
       renderBusiness(task, body);
     }
 
@@ -854,6 +908,7 @@
       responseContentEl.hidden = true;
       responseEl.textContent = "";
       taskSummaryEl.replaceChildren();
+      l1OutputEl.replaceChildren();
       businessOutputEl.replaceChildren();
       setPill(httpStatusEl, "等待请求", "");
       setPill(taskStateEl, "尚未发送", "");
@@ -881,7 +936,7 @@
       if (token) headers.Authorization = "Bearer " + token;
 
       sendButton.disabled = true;
-      sendButton.textContent = "发送中…";
+      sendButton.textContent = "流式接收中…";
       const started = performance.now();
       try {
         const response = await fetch(REQUEST_ENDPOINT, {
@@ -889,15 +944,64 @@
           headers: headers,
           body: JSON.stringify(body)
         });
-        const elapsedMs = performance.now() - started;
-        const rawResponse = await response.text();
-        let responseBody;
-        try {
-          responseBody = rawResponse ? JSON.parse(rawResponse) : {};
-        } catch (error) {
-          responseBody = { error: { message: "服务端返回了无法解析的响应", raw: rawResponse } };
+        if (!response.ok || !response.body) {
+          const rawResponse = await response.text();
+          let responseBody;
+          try {
+            responseBody = rawResponse ? JSON.parse(rawResponse) : {};
+          } catch (error) {
+            responseBody = { error: { message: "服务端返回了无法解析的响应", raw: rawResponse } };
+          }
+          renderResponse(responseBody, response.status, performance.now() - started);
+          return;
         }
-        renderResponse(responseBody, response.status, elapsedMs);
+        const decoder = new TextDecoder();
+        const reader = response.body.getReader();
+        let buffer = "";
+        let lastTask = null;
+        const events = [];
+        let artifacts = [];
+        while (true) {
+          const part = await reader.read();
+          if (part.done) break;
+          buffer += decoder.decode(part.value, { stream: true });
+          const chunks = buffer.split("\n\n");
+          buffer = chunks.pop() || "";
+          chunks.forEach(function (chunk) {
+            const line = chunk.split("\n").find(function (row) {
+              return row.indexOf("data: ") === 0;
+            });
+            if (!line) return;
+            let payload;
+            try {
+              payload = JSON.parse(line.slice(6));
+            } catch (error) {
+              return;
+            }
+            events.push(payload);
+            if (payload.task) {
+              lastTask = payload.task;
+              artifacts = Array.isArray(payload.task.artifacts) ? payload.task.artifacts.slice() : [];
+            }
+            if (payload.artifactUpdate && payload.artifactUpdate.artifact) {
+              artifacts.push(payload.artifactUpdate.artifact);
+              if (lastTask) {
+                lastTask = Object.assign({}, lastTask, { artifacts: artifacts.slice() });
+              }
+            }
+            if (payload.statusUpdate && payload.statusUpdate.status && lastTask) {
+              lastTask = Object.assign({}, lastTask, { status: payload.statusUpdate.status });
+            }
+            if (lastTask) {
+              renderResponse(
+                { task: lastTask },
+                response.status,
+                performance.now() - started,
+                events.slice()
+              );
+            }
+          });
+        }
       } catch (error) {
         const elapsedMs = performance.now() - started;
         renderResponse({ error: { message: error.message || "网络请求失败" } }, 0, elapsedMs);

@@ -16,6 +16,8 @@ class A2APageTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("text/html", response.headers["content-type"])
         self.assertIn("/message:send", response.text)
+        self.assertIn("/message:stream", response.text)
+        self.assertIn("l1-observability", response.text)
         self.assertIn("A2A-Version", response.text)
         self.assertIn("lng.station.worker.input/v1", response.text)
         self.assertIn("原始响应 JSON", response.text)

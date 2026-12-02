@@ -29,6 +29,23 @@ def _artifact(status: str = "completed") -> dict:
     }
 
 
+def _task_path() -> dict:
+    return {
+        "schema": "lng.local.task_path/v0",
+        "kind": "task_path",
+        "route": "knowledge",
+        "steps": [{"id": "understand", "name": "任务理解", "state": "completed"}],
+    }
+
+
+def _task_progress(percent: int = 20) -> dict:
+    return {
+        "schema": "lng.local.task_progress/v0",
+        "kind": "task_progress",
+        "progress": {"link": "understand", "milestone": "任务理解", "percent": percent},
+    }
+
+
 class TaskMachineTest(unittest.TestCase):
     def test_new_message_moves_from_submitted_to_working(self) -> None:
         machine = TaskMachine(ids=_ids("task-1", "ctx-1"))
@@ -243,6 +260,59 @@ class TaskMachineTest(unittest.TestCase):
                 task = machine.get("task-1")
                 self.assertEqual(task.state, TaskState.WORKING)
                 self.assertEqual(task.artifacts, ())
+
+    def test_append_working_keeps_the_task_in_working(self) -> None:
+        machine = TaskMachine(ids=_ids("task-1", "ctx-1"))
+        machine.begin("msg-1")
+        machine.start("task-1")
+        path = machine.append_working("task-1", _task_path())
+        progress = machine.append_working("task-1", _task_progress(35))
+        self.assertEqual(path.effect, "appended")
+        self.assertEqual(progress.effect, "appended")
+        self.assertEqual(progress.task.state, TaskState.WORKING)
+        self.assertEqual(len(progress.task.artifacts), 2)
+        self.assertEqual(progress.task.artifacts[0]["schema"], "lng.local.task_path/v0")
+        self.assertEqual(progress.task.artifacts[1]["progress"]["percent"], 35)
+
+        finished = machine.finish("task-1", TaskState.COMPLETED, _artifact())
+        self.assertEqual(finished.effect, "finished")
+        self.assertEqual(finished.task.state, TaskState.COMPLETED)
+        self.assertEqual(len(finished.task.artifacts), 3)
+        self.assertEqual(finished.task.artifacts[-1]["status"], "completed")
+
+    def test_append_after_cancel_is_ignored(self) -> None:
+        machine = TaskMachine(ids=_ids("task-1", "ctx-1"))
+        machine.begin("msg-1")
+        machine.start("task-1")
+        machine.append_working("task-1", _task_progress(10))
+        canceled = machine.cancel("task-1")
+        ignored = machine.append_working("task-1", _task_progress(50))
+        self.assertEqual(canceled.effect, "canceled")
+        self.assertEqual(ignored.effect, "ignored")
+        self.assertEqual(len(ignored.task.artifacts), 1)
+        self.assertEqual(ignored.task.artifacts[0]["progress"]["percent"], 10)
+
+    def test_append_rejects_terminal_worker_payload(self) -> None:
+        machine = TaskMachine(ids=_ids("task-1", "ctx-1"))
+        machine.begin("msg-1")
+        machine.start("task-1")
+        with self.assertRaises(MachineError) as caught:
+            machine.append_working("task-1", _artifact("completed"))
+        self.assertEqual(caught.exception.code, "invalid_state")
+        self.assertEqual(machine.get("task-1").artifacts, ())
+
+    def test_append_rejects_submitted_and_finished_states(self) -> None:
+        machine = TaskMachine(ids=_ids("task-1", "ctx-1"))
+        machine.begin("msg-1")
+        with self.assertRaises(MachineError) as caught:
+            machine.append_working("task-1", _task_path())
+        self.assertEqual(caught.exception.code, "invalid_state")
+
+        machine.start("task-1")
+        machine.finish("task-1", TaskState.COMPLETED, _artifact())
+        with self.assertRaises(MachineError) as finished:
+            machine.append_working("task-1", _task_progress())
+        self.assertEqual(finished.exception.code, "invalid_state")
 
     def test_completed_clarify_does_not_continue_the_task(self) -> None:
         machine = TaskMachine(ids=_ids("task-1", "ctx-1"))

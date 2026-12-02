@@ -24,6 +24,7 @@ from app.a2a.machine import (
     TaskState,
     TaskView,
     _Task,
+    apply_append,
     apply_cancel,
     apply_finish,
     bind_message,
@@ -53,6 +54,8 @@ class TaskStore(Protocol):
     def start(self, task_id: str) -> Step: ...
 
     def finish(self, task_id: str, outcome: TaskState, artifact: dict) -> Step: ...
+
+    def append_working(self, task_id: str, artifact: dict) -> Step: ...
 
     def cancel(self, task_id: str) -> Step: ...
 
@@ -201,6 +204,11 @@ class SqliteTaskStore:
         with self._lock:
             return self._transaction(lambda: self._finish(task_id, outcome, artifact), write=True)
 
+    def append_working(self, task_id: str, artifact: dict) -> Step:
+        _reject_secrets(artifact)
+        with self._lock:
+            return self._transaction(lambda: self._append_working(task_id, artifact), write=True)
+
     def cancel(self, task_id: str) -> Step:
         with self._lock:
             return self._transaction(lambda: self._cancel(task_id), write=True)
@@ -282,6 +290,18 @@ class SqliteTaskStore:
         before = len(stored.task.artifacts)
         effect = apply_finish(stored.task, outcome, artifact)
         if effect == "finished":
+            stored.task.artifacts[before:] = [
+                self._insert_artifact(stored.task.id, item) for item in stored.task.artifacts[before:]
+            ]
+            stored.updated_at = _now()
+            self._save_task(stored)
+        return Step(effect, self._view(stored))
+
+    def _append_working(self, task_id: str, artifact: dict) -> Step:
+        stored = self._required(task_id)
+        before = len(stored.task.artifacts)
+        effect = apply_append(stored.task, artifact)
+        if effect == "appended":
             stored.task.artifacts[before:] = [
                 self._insert_artifact(stored.task.id, item) for item in stored.task.artifacts[before:]
             ]

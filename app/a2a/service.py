@@ -171,8 +171,12 @@ class TaskService:
         if current.state is not TaskState.WORKING:
             self._log(current, _last_message_id(current), "discarded")
             return current
+        def publish(body: Mapping[str, Any]) -> None:
+            self.store.append_working(task_id, dict(body))
+
+        run_data = _worker_data_with_l1(data, publish)
         try:
-            adapted = self.executor(data)
+            adapted = self.executor(run_data)
         except Exception:
             adapted = _failed_adaptation(current.trace_id)
         if not isinstance(adapted, WorkerAdaptation):
@@ -321,6 +325,16 @@ class TaskService:
             view.state.value,
             reason,
         )
+
+
+def _worker_data_with_l1(data: Mapping[str, Any], publish: Any) -> dict[str, Any]:
+    body = dict(data)
+    config = dict(body.get("config") or {})
+    configurable = dict(config.get("configurable") or {})
+    configurable["l1_publish"] = publish
+    config["configurable"] = configurable
+    body["config"] = config
+    return body
 
 
 def _worker_data(message: InboundMessage) -> dict[str, Any]:

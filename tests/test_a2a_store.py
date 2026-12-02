@@ -33,6 +33,23 @@ def _worker(status: str, speech: str = "按原文回答。") -> dict:
     }
 
 
+def _task_path() -> dict:
+    return {
+        "schema": "lng.local.task_path/v0",
+        "kind": "task_path",
+        "route": "knowledge",
+        "steps": [{"id": "understand", "name": "任务理解", "state": "completed"}],
+    }
+
+
+def _task_progress(percent: int) -> dict:
+    return {
+        "schema": "lng.local.task_progress/v0",
+        "kind": "task_progress",
+        "progress": {"link": "retrieve", "milestone": "检索", "percent": percent},
+    }
+
+
 class SqliteTaskStoreTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -101,6 +118,70 @@ class SqliteTaskStoreTest(unittest.TestCase):
         self.assertEqual(results[0].task.id, results[1].task.id)
         self.assertEqual({item.effect for item in results}, {"created", "replayed"})
         self.assertEqual(_task_count(self.path), 1)
+
+    def test_append_working_persists_in_order_and_stays_working(self) -> None:
+        with SqliteTaskStore(self.path, ids=_ids("task-1", "ctx-1", "art-1", "art-2", "art-3")) as store:
+            store.begin("msg-1")
+            store.start("task-1")
+            path = store.append_working("task-1", _task_path())
+            progress = store.append_working("task-1", _task_progress(40))
+            self.assertEqual(path.effect, "appended")
+            self.assertEqual(progress.effect, "appended")
+            self.assertEqual(progress.task.state, TaskState.WORKING)
+            self.assertEqual(len(progress.task.artifacts), 2)
+            self.assertEqual(progress.task.artifacts[0]["artifactId"], "art-1")
+            self.assertEqual(progress.task.artifacts[1]["artifactId"], "art-2")
+            finished = store.finish("task-1", TaskState.COMPLETED, _worker("completed"))
+            self.assertEqual(finished.task.state, TaskState.COMPLETED)
+            self.assertEqual(len(finished.task.artifacts), 3)
+
+        with SqliteTaskStore(self.path) as again:
+            found = again.get("task-1")
+        self.assertEqual(found.state, TaskState.COMPLETED)
+        self.assertEqual(len(found.artifacts), 3)
+        self.assertEqual(
+            found.artifacts[0]["parts"][0]["data"]["schema"],
+            "lng.local.task_path/v0",
+        )
+        self.assertEqual(found.artifacts[1]["parts"][0]["data"]["progress"]["percent"], 40)
+        self.assertEqual(found.artifacts[2]["parts"][0]["data"]["status"], "completed")
+
+        connection = sqlite3.connect(self.path)
+        try:
+            rows = connection.execute(
+                "SELECT seq FROM artifacts WHERE task_id = ? ORDER BY seq",
+                ("task-1",),
+            ).fetchall()
+        finally:
+            connection.close()
+        self.assertEqual([row[0] for row in rows], [1, 2, 3])
+
+    def test_append_after_cancel_does_not_insert(self) -> None:
+        with SqliteTaskStore(self.path, ids=_ids("task-1", "ctx-1", "art-1", "status-1")) as store:
+            store.begin("msg-1")
+            store.start("task-1")
+            store.append_working("task-1", _task_progress(15))
+            store.cancel("task-1")
+            ignored = store.append_working("task-1", _task_progress(80))
+        self.assertEqual(ignored.effect, "ignored")
+        self.assertEqual(len(ignored.task.artifacts), 1)
+
+        with SqliteTaskStore(self.path) as again:
+            found = again.get("task-1")
+        self.assertEqual(found.state, TaskState.CANCELED)
+        self.assertEqual(len(found.artifacts), 1)
+
+    def test_rejected_append_does_not_leave_an_artifact(self) -> None:
+        with SqliteTaskStore(self.path, ids=_ids("task-1", "ctx-1")) as store:
+            store.begin("msg-1")
+            store.start("task-1")
+            with self.assertRaises(MachineError) as caught:
+                store.append_working("task-1", _worker("completed"))
+            self.assertEqual(caught.exception.code, "invalid_state")
+        with SqliteTaskStore(self.path) as again:
+            found = again.get("task-1")
+        self.assertEqual(found.state, TaskState.WORKING)
+        self.assertEqual(found.artifacts, ())
 
     def test_committed_artifact_survives_reopen(self) -> None:
         artifact = _worker("completed")

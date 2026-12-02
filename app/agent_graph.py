@@ -43,6 +43,10 @@ class AnswerState(TypedDict, total=False):
     result: dict[str, Any]
 
 
+def _l1_reporter(config: RunnableConfig | None) -> Any:
+    return _configurable(config).get("l1_reporter")
+
+
 def _configurable(config: RunnableConfig | None) -> dict[str, Any]:
     if not isinstance(config, dict):
         return {}
@@ -111,15 +115,27 @@ def route_after_classify(state: AnswerState) -> str | list[str]:
     return "out_of_scope"
 
 
-def need_clarify(state: AnswerState) -> dict[str, Any]:
+def need_clarify(state: AnswerState, config: RunnableConfig) -> dict[str, Any]:
     """Stop before every retrieval path and ask which equipment is meant."""
 
-    return {"result": clarify_result(state["query"])}
+    reporter = _l1_reporter(config)
+    if reporter is not None:
+        reporter.on_step_start("clarify", "识别缺失信息")
+    result = {"result": clarify_result(state["query"])}
+    if reporter is not None:
+        reporter.on_step_end("clarify", "识别缺失信息")
+    return result
 
 
-def out_of_scope(state: AnswerState) -> dict[str, Any]:
+def out_of_scope(state: AnswerState, config: RunnableConfig) -> dict[str, Any]:
+    reporter = _l1_reporter(config)
+    if reporter is not None:
+        reporter.on_step_start("scope", "范围判断")
     intent = QueryIntent(state["scope"], state.get("question_type"), state.get("suggest_intent"))
-    return {"result": _out_of_scope(intent)}
+    result = {"result": _out_of_scope(intent)}
+    if reporter is not None:
+        reporter.on_step_end("scope", "范围判断")
+    return result
 
 
 def path_ontology(state: AnswerState, config: RunnableConfig) -> dict[str, Any]:
@@ -161,35 +177,57 @@ def _vector_search(config: RunnableConfig):
 def path_keyword(state: AnswerState, config: RunnableConfig) -> dict[str, Any]:
     """Path 2. A search failure is a flag; the exception text stays out of the answer."""
 
+    reporter = _l1_reporter(config)
+    if reporter is not None:
+        reporter.on_parallel("keyword", "running")
     search = _keyword_search(config)
     try:
         hits = search(state["query"], limit=_recall_limit(state))
     except Exception:
-        return {"keyword_hits": [], "keyword_error": True}
+        payload = {"keyword_hits": [], "keyword_error": True}
+        if reporter is not None:
+            reporter.on_parallel("keyword", "done")
+        return payload
+    if reporter is not None:
+        reporter.on_parallel("keyword", "done")
     return {"keyword_hits": list(hits), "keyword_error": False}
 
 
 def path_vector(state: AnswerState, config: RunnableConfig) -> dict[str, Any]:
     """Path 3. A search failure clears the hits and records that retrieval did not finish."""
 
+    reporter = _l1_reporter(config)
+    if reporter is not None:
+        reporter.on_parallel("vector", "running")
     search = _vector_search(config)
     try:
         hits = search(state["query"], limit=_recall_limit(state))
     except Exception:
-        return {"vector_hits": [], "vector_ok": False}
+        payload = {"vector_hits": [], "vector_ok": False}
+        if reporter is not None:
+            reporter.on_parallel("vector", "done")
+        return payload
+    if reporter is not None:
+        reporter.on_parallel("vector", "done")
     return {"vector_hits": list(hits), "vector_ok": True}
 
 
-def compose(state: AnswerState) -> dict[str, Any]:
+def compose(state: AnswerState, config: RunnableConfig) -> dict[str, Any]:
     """Join the three paths, apply the path 3 citation rule, then assemble the answer."""
 
+    reporter = _l1_reporter(config)
+    if reporter is not None:
+        reporter.on_step_start("evidence", "证据汇总")
     intent = QueryIntent(
         state.get("scope") or "knowledge_qa",
         state.get("question_type"),
         state.get("suggest_intent"),
     )
     if state.get("keyword_error"):
-        return {"result": _store_failed(intent)}
+        payload = {"result": _store_failed(intent)}
+        if reporter is not None:
+            reporter.on_step_end("evidence", "证据汇总")
+        return payload
 
     keyword_hits = list(state.get("keyword_hits") or [])
     vector_hits = list(state.get("vector_hits") or [])
@@ -208,7 +246,10 @@ def compose(state: AnswerState) -> dict[str, Any]:
         if isinstance(citations, list):
             output["citations"] = [item for item in citations if item.get("leaf_id") in allowed]
         output["ontology"] = state.get("ontology") or _empty_ontology(None)
-    return {"result": result}
+    payload = {"result": result}
+    if reporter is not None:
+        reporter.on_step_end("evidence", "证据汇总")
+    return payload
 
 
 def build_agent_graph():

@@ -35,6 +35,9 @@ _OUTCOME_STATUS = {
     TaskState.FAILED: {"failed"},
     TaskState.INPUT_REQUIRED: {"need_clarify"},
 }
+_INTERIM_SCHEMAS = frozenset({"lng.local.task_path/v0", "lng.local.task_progress/v0"})
+_INTERIM_WORKER_STATUS = frozenset({"task_path", "progress"})
+_WORKER_OUTPUT_SCHEMA = "lng.station.worker.output/v1"
 
 
 class MachineError(Exception):
@@ -109,6 +112,46 @@ def mark_started(task: _Task) -> None:
     if task.state is not TaskState.SUBMITTED:
         raise MachineError("invalid_state")
     task.state = TaskState.WORKING
+
+
+def _append_payload(artifact: dict) -> dict:
+    """Return the JSON body stored on an Artifact row."""
+
+    if isinstance(artifact.get("parts"), list):
+        for part in artifact["parts"]:
+            if isinstance(part, dict) and isinstance(part.get("data"), dict):
+                return part["data"]
+        raise MachineError("invalid_state")
+    if not isinstance(artifact, dict):
+        raise MachineError("invalid_state")
+    return artifact
+
+
+def _interim_payload_allowed(payload: dict) -> bool:
+    schema = payload.get("schema")
+    if schema in _INTERIM_SCHEMAS:
+        return True
+    if schema == _WORKER_OUTPUT_SCHEMA:
+        status = payload.get("status")
+        return isinstance(status, str) and status in _INTERIM_WORKER_STATUS
+    return False
+
+
+def apply_append(task: _Task, artifact: dict) -> str:
+    """Append one interim Artifact while the task stays ``WORKING``.
+
+    ``CANCELED`` tasks ignore the write. Only L1 interim payloads are accepted.
+    """
+
+    if task.state is TaskState.CANCELED:
+        return "ignored"
+    if task.state is not TaskState.WORKING:
+        raise MachineError("invalid_state")
+    payload = _append_payload(artifact)
+    if not _interim_payload_allowed(payload):
+        raise MachineError("invalid_state")
+    task.artifacts.append(copy.deepcopy(artifact))
+    return "appended"
 
 
 def apply_finish(task: _Task, outcome: TaskState, artifact: dict) -> str:
@@ -209,6 +252,14 @@ class TaskMachine:
             task = self._require(task_id)
             mark_started(task)
             return Step("started", self._view(task))
+
+    def append_working(self, task_id: str, artifact: dict) -> Step:
+        """Store one interim artifact without leaving ``WORKING``."""
+
+        with self._lock:
+            task = self._require(task_id)
+            effect = apply_append(task, artifact)
+            return Step(effect, self._view(task))
 
     def finish(self, task_id: str, outcome: TaskState, artifact: dict) -> Step:
         """Store one artifact and leave ``WORKING`` in the same step.
