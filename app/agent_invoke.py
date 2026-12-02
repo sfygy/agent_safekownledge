@@ -57,18 +57,12 @@ def invoke_agent(request: AgentInvokeRequest, *, answer: Any = None) -> dict[str
 
     step = request.step_input
     pack = step.ontology_pack.model_dump()
-    object_ids = list(step.entities.object_ids)
     if answer is None:
         from app.conclude import configured_conclude
 
-        result = answer_question(
-            step.question,
-            ontology_pack=pack,
-            object_ids=object_ids,
-            conclude=configured_conclude(),
-        )
+        result = answer_question(step.question, ontology_pack=pack, conclude=configured_conclude())
     else:
-        result = answer(step.question, ontology_pack=pack, object_ids=object_ids)
+        result = answer(step.question, ontology_pack=pack)
     output = result.get("output")
     cards = result.get("cards")
     status = result.get("status")

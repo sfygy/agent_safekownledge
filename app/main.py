@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -192,13 +191,4 @@ class BrainPages(StaticFiles):
 
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
-
-
-@app.get("/a2a")
-def a2a_console() -> FileResponse:
-    """Serve the A2A request and response workbench."""
-
-    return FileResponse(WEB_DIR / "a2a.html")
-
-
 app.mount("/brain", BrainPages(directory=str(WEB_DIR), html=True), name="brain")

@@ -31,7 +31,6 @@ LangGraph 只替换 [`app/query.py`](app/query.py) 里 `answer_question` 的**�
 flowchart TD
   startNode([START]) --> classify
   classify -->|应急或实时| outOfScope[out_of_scope]
-  classify -->|指代未消解| needClarify[need_clarify]
   classify -->|知识问答| pathOntology[path_ontology]
   classify -->|知识问答| pathKeyword[path_keyword]
   classify -->|知识问答| pathVector[path_vector]
@@ -39,11 +38,10 @@ flowchart TD
   pathKeyword --> compose
   pathVector --> compose
   outOfScope --> endNode([END])
-  needClarify --> endNode
   compose --> endNode
 ```
 
-- `classify` 先读本地问句。应急、实时直接到 `out_of_scope`，指代未消解到 `need_clarify`，都不检索。
+- `classify` 调用现有 `classify_query`。应急、实时直接到 `out_of_scope`，不检索。
 - 三条路径并行写互不重叠的状态键：本体结果、关键词命中、向量命中及 `vector_ok`。
 - 关键词异常仍返回 `kingbase_unavailable`；向量异常仍降级为只走关键词。合并、选引用、冲突和 `speech` 继续走 `answer_from_hits`。
 - 大脑已传入的 `question_type` 仍不覆盖本地分类，与现在 [`app/agent_invoke.py`](app/agent_invoke.py) 的行为一致。
@@ -58,7 +56,7 @@ flowchart TD
 
 ## 明确不做
 
-- 复合拆问、否定式、错误前提和指代澄清在问答流水线内用确定性规则处理，不新增大脑主图节点，也不交给大模型判定。
+- 不实现设计稿里尚未落地的复合拆问、否定式、错误前提和澄清卡新协议。
 - 不把条款正文写入图状态持久化，不建金仓检查点表。
 - 不把 `/v1/knowledge/search`、入库、Milvus 管理改成图节点。
 

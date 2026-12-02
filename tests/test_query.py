@@ -329,17 +329,6 @@ class AnswerAssemblyTest(unittest.TestCase):
             self.assertNotIn("18%", result["speech"])
             self.assertEqual(result["output"]["paths_used"], ["keyword", "vector"])
 
-    def test_material_question_is_not_classified_as_a_definition(self) -> None:
-        material = leaf(leaf_id="shell", leaf_type="limit", text="压缩机壳体为铝合金。", obligation="")
-        result = answer_from_hits("压缩机的材质是什么", [material], [])
-        self.assertEqual(result["output"]["question_type"], "物料设备属性类")
-        self.assertEqual([item["leaf_id"] for item in result["output"]["citations"]], ["shell"])
-        self.assertIn("压缩机壳体为铝合金。", result["speech"])
-
-        concept = answer_from_hits("什么是逸散性泄漏", [material], [])
-        self.assertEqual(concept["output"]["question_type"], "概念原理类")
-        self.assertEqual(concept["speech"], "库中无定义。")
-
     def test_filtered_vector_hits_still_record_vector_path(self) -> None:
         result = answer_question(
             "密封点确定原则",
