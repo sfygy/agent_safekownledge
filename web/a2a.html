@@ -479,6 +479,153 @@
 
     .protocol-flow b { color: var(--accent); font-weight: 500; }
 
+    .l1-board {
+      display: grid;
+      gap: 12px;
+    }
+
+    .path-track {
+      display: grid;
+      gap: 8px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .path-step {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: rgba(12, 28, 34, .65);
+    }
+
+    .path-step-index {
+      width: 26px;
+      height: 26px;
+      display: grid;
+      place-items: center;
+      border-radius: 999px;
+      color: var(--muted);
+      background: #1c3540;
+      font: 11px/1 "IBM Plex Mono", Consolas, monospace;
+    }
+
+    .path-step-body { min-width: 0; }
+
+    .path-step-title {
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 650;
+    }
+
+    .path-step-id {
+      margin-top: 2px;
+      color: var(--subtle);
+      font: 11px/1.3 "IBM Plex Mono", Consolas, monospace;
+    }
+
+    .path-step-state {
+      border-radius: 999px;
+      padding: 4px 9px;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+
+    .path-step-state.pending { color: var(--muted); background: #1c3540; }
+    .path-step-state.running { color: #b7f2df; background: rgba(45, 159, 140, .22); }
+    .path-step-state.done { color: #b7f2df; background: rgba(45, 159, 140, .28); }
+    .path-step-state.skipped { color: var(--muted); background: rgba(114, 133, 143, .2); }
+    .path-step-state.failed { color: #ffc0ba; background: rgba(240, 139, 134, .2); }
+
+    .path-step.running { border-color: rgba(93, 212, 180, .45); }
+
+    .parallel-branches {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .branch-chip {
+      border-radius: 6px;
+      padding: 3px 8px;
+      font: 11px/1.3 "IBM Plex Mono", Consolas, monospace;
+      border: 1px solid var(--line);
+      color: var(--muted);
+      background: rgba(20, 38, 46, .9);
+    }
+
+    .branch-chip.done { color: #b7f2df; border-color: rgba(45, 159, 140, .4); }
+    .branch-chip.running { color: #c5def8; border-color: rgba(139, 185, 235, .35); }
+    .branch-chip.failed { color: #ffc0ba; border-color: rgba(240, 139, 134, .4); }
+
+    .progress-meter {
+      height: 8px;
+      margin: 10px 0 6px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: #1c3540;
+    }
+
+    .progress-meter-fill {
+      height: 100%;
+      width: 0;
+      border-radius: inherit;
+      background: linear-gradient(90deg, var(--accent-deep), var(--accent));
+      transition: width .25s ease;
+    }
+
+    .progress-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .progress-meta strong {
+      color: var(--ink);
+      font-size: 14px;
+    }
+
+    .artifact-rollup {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .artifact-chip {
+      border-radius: 6px;
+      padding: 4px 8px;
+      color: var(--muted);
+      background: #1c3540;
+      font: 11px/1.3 "IBM Plex Mono", Consolas, monospace;
+    }
+
+    .sse-log {
+      max-height: 220px;
+      margin: 0;
+      overflow: auto;
+      padding: 10px;
+      border-radius: 8px;
+      background: rgba(8, 20, 25, .85);
+      color: var(--subtle);
+      font: 11px/1.45 "IBM Plex Mono", Consolas, monospace;
+    }
+
+    details.l1-details > summary {
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 12px;
+      user-select: none;
+    }
+
     @media (max-width: 980px) {
       .workspace { grid-template-columns: 1fr; }
       textarea { min-height: 360px; }
@@ -572,8 +719,8 @@
           <div id="response-empty" class="response-empty">发送请求后，这里会显示 Task、Artifact 和业务回答。</div>
           <div id="response-content" hidden>
             <div id="task-summary" class="summary"></div>
-            <div id="l1-observability" class="business"></div>
-            <div id="business-output" class="business"></div>
+            <div id="l1-observability" class="business l1-board" data-l1-panel="observability"></div>
+            <div id="business-output" class="business" data-result-panel="final"></div>
             <div class="raw-heading">
               <h3>原始响应 JSON</h3>
               <button class="small-button" id="format-response" type="button">格式化</button>
@@ -672,8 +819,83 @@
 
     function setPill(element, text, kind) {
       element.textContent = text;
-      element.className = element.className.replace(/s+(ok|bad|warn)/g, "");
+      element.className = element.className.replace(/\s+(ok|bad|warn)\b/g, "");
       if (kind) element.classList.add(kind);
+    }
+
+    const STEP_STATE_LABEL = {
+      pending: "待执行",
+      running: "进行中",
+      done: "已完成",
+      skipped: "已跳过",
+      failed: "失败"
+    };
+
+    function taskArtifacts(task) {
+      return task && Array.isArray(task.artifacts) ? task.artifacts : [];
+    }
+
+    function isWorkerOutput(payload) {
+      return payload && payload.schema === "lng.station.worker.output/v1";
+    }
+
+    function isInterimL1(payload) {
+      return (
+        payload &&
+        (payload.schema === "lng.local.task_path/v0" || payload.schema === "lng.local.task_progress/v0")
+      );
+    }
+
+    function collectL1State(task) {
+      const state = {
+        pathData: null,
+        stepStates: {},
+        latestProgress: null,
+        parallel: null,
+        artifactCounts: {},
+        workerData: getArtifactData(task),
+        taskState: task && task.status ? task.status.state : ""
+      };
+      taskArtifacts(task).forEach(function (artifact) {
+        const payload = artifactPayload(artifact);
+        const schema = payload.schema || "unknown";
+        state.artifactCounts[schema] = (state.artifactCounts[schema] || 0) + 1;
+        if (payload.schema === "lng.local.task_path/v0") {
+          state.pathData = payload;
+          (payload.steps || []).forEach(function (step) {
+            state.stepStates[step.id] = step.state || "pending";
+          });
+        }
+        if (payload.schema === "lng.local.task_progress/v0") {
+          state.latestProgress = payload;
+          if (payload.step_id) {
+            state.stepStates[payload.step_id] = payload.state || "running";
+          }
+          if (payload.parallel && payload.parallel.branches) {
+            state.parallel = payload.parallel;
+          }
+        }
+      });
+      return state;
+    }
+
+    function progressPercent(l1State) {
+      let percent = l1State.latestProgress && l1State.latestProgress.progress
+        ? Number(l1State.latestProgress.progress.percent) || 0
+        : 0;
+      let milestone = l1State.latestProgress && l1State.latestProgress.progress
+        ? l1State.latestProgress.progress.milestone || ""
+        : "";
+      const worker = l1State.workerData;
+      const terminal = l1State.taskState === "TASK_STATE_COMPLETED" || l1State.taskState === "TASK_STATE_FAILED";
+      if (worker && worker.schema === "lng.station.worker.output/v1" && worker.progress) {
+        percent = Number(worker.progress.percent) || percent;
+        if (worker.progress.milestone) milestone = worker.progress.milestone;
+      }
+      if (terminal && worker && worker.schema === "lng.station.worker.output/v1") {
+        percent = Math.max(percent, 100);
+      }
+      return { percent: Math.min(Math.max(percent, 0), 100), milestone: milestone };
     }
 
     function safeJson(value) {
@@ -759,57 +981,120 @@
 
     function renderL1(task, events) {
       l1OutputEl.replaceChildren();
-      if (!task || !Array.isArray(task.artifacts) || !task.artifacts.length) {
+      if (!task || !taskArtifacts(task).length) {
         return;
       }
-      let pathData = null;
-      const stepStates = {};
-      let latestProgress = null;
-      let workerData = getArtifactData(task);
-      task.artifacts.forEach(function (artifact) {
-        const payload = artifactPayload(artifact);
-        if (payload.schema === "lng.local.task_path/v0") {
-          pathData = payload;
-          (payload.steps || []).forEach(function (step) {
-            stepStates[step.id] = step.state || "pending";
-          });
-        }
-        if (payload.schema === "lng.local.task_progress/v0") {
-          latestProgress = payload;
-          if (payload.step_id) {
-            stepStates[payload.step_id] = payload.state || "running";
-          }
-        }
-      });
-      if (pathData && Array.isArray(pathData.steps)) {
-        const list = document.createElement("ul");
-        list.className = "citation-list";
-        pathData.steps.forEach(function (step) {
+      const l1State = collectL1State(task);
+      const { percent, milestone } = progressPercent(l1State);
+
+      if (l1State.pathData && Array.isArray(l1State.pathData.steps)) {
+        const list = document.createElement("ol");
+        list.className = "path-track";
+        list.id = "task-path-track";
+        l1State.pathData.steps.forEach(function (step) {
+          const state = l1State.stepStates[step.id] || step.state || "pending";
           const item = document.createElement("li");
-          const state = stepStates[step.id] || step.state || "pending";
-          item.textContent = (step.order || "") + ". " + (step.name || step.id) + " · " + state;
-          list.appendChild(item);
+          item.className = "path-step" + (state === "running" ? " running" : "");
+          const index = document.createElement("span");
+          index.className = "path-step-index";
+          index.textContent = String(step.order || "");
+          const body = document.createElement("div");
+          body.className = "path-step-body";
+          const title = document.createElement("div");
+          title.className = "path-step-title";
+          title.textContent = step.name || step.id;
+          const meta = document.createElement("div");
+          meta.className = "path-step-id";
+          meta.textContent = step.id + (step.parallel_group ? " · 并行组 " + step.parallel_group : "");
+          body.append(title, meta);
+          if (step.id === "retrieve" && l1State.parallel && l1State.parallel.branches) {
+            const branches = document.createElement("div");
+            branches.className = "parallel-branches";
+            branches.id = "retrieve-parallel-branches";
+            Object.keys(l1State.parallel.branches).forEach(function (name) {
+              const branchState = l1State.parallel.branches[name];
+              const chip = document.createElement("span");
+              chip.className = "branch-chip " + branchState;
+              chip.textContent = name + " · " + (STEP_STATE_LABEL[branchState] || branchState);
+              branches.append(chip);
+            });
+            body.append(branches);
+          }
+          const pill = document.createElement("span");
+          pill.className = "path-step-state " + state;
+          pill.textContent = STEP_STATE_LABEL[state] || state;
+          item.append(index, body, pill);
+          list.append(item);
         });
-        l1OutputEl.append(section("任务路径", list));
+        const routeNote = document.createElement("p");
+        routeNote.className = "panel-note";
+        routeNote.textContent =
+          "路由 · " +
+          (l1State.pathData.route || "—") +
+          (l1State.pathData.compound ? "（复合问句）" : "");
+        const pathWrap = document.createElement("div");
+        pathWrap.append(routeNote, list);
+        l1OutputEl.append(section("任务路径", pathWrap));
       }
-      let displayPercent = latestProgress && latestProgress.progress ? latestProgress.progress.percent : 0;
-      let displayMilestone = latestProgress && latestProgress.progress ? latestProgress.progress.milestone : "";
-      if (workerData.schema === "lng.station.worker.output/v1" && workerData.progress) {
-        displayPercent = workerData.progress.percent;
-        if (workerData.progress.milestone) {
-          displayMilestone = workerData.progress.milestone;
-        }
+
+      const progressPanel = document.createElement("div");
+      progressPanel.id = "l1-progress-panel";
+      const meta = document.createElement("div");
+      meta.className = "progress-meta";
+      const left = document.createElement("span");
+      left.innerHTML = "当前环节 <strong>" + (milestone || "—") + "</strong>";
+      const right = document.createElement("span");
+      right.textContent = percent + "%";
+      meta.append(left, right);
+      const meter = document.createElement("div");
+      meter.className = "progress-meter";
+      meter.setAttribute("role", "progressbar");
+      meter.setAttribute("aria-valuemin", "0");
+      meter.setAttribute("aria-valuemax", "100");
+      meter.setAttribute("aria-valuenow", String(percent));
+      const fill = document.createElement("div");
+      fill.className = "progress-meter-fill";
+      fill.style.width = percent + "%";
+      meter.append(fill);
+      progressPanel.append(meta, meter);
+      if (l1State.latestProgress && l1State.latestProgress.progress && l1State.latestProgress.progress.link) {
+        const link = document.createElement("p");
+        link.className = "panel-note";
+        link.textContent = "环节标识 · " + l1State.latestProgress.progress.link;
+        progressPanel.append(link);
       }
-      if (displayMilestone || displayPercent) {
-        const progress = document.createElement("p");
-        progress.className = "speech";
-        progress.textContent = "当前环节：" + displayMilestone + "（" + displayPercent + "%）";
-        l1OutputEl.append(section("执行进度", progress));
+      l1OutputEl.append(section("执行进度", progressPanel));
+
+      const rollup = document.createElement("div");
+      rollup.className = "artifact-rollup";
+      rollup.id = "artifact-rollup";
+      const labels = {
+        "lng.local.task_path/v0": "任务路径",
+        "lng.local.task_progress/v0": "进度",
+        "lng.station.worker.output/v1": "业务结果"
+      };
+      Object.keys(l1State.artifactCounts).forEach(function (schema) {
+        const chip = document.createElement("span");
+        chip.className = "artifact-chip";
+        const name = labels[schema] || schema;
+        chip.textContent = name + " × " + l1State.artifactCounts[schema];
+        rollup.append(chip);
+      });
+      if (rollup.childNodes.length) {
+        l1OutputEl.append(section("Artifact 汇总", rollup));
       }
+
       if (events && events.length) {
+        const details = document.createElement("details");
+        details.className = "l1-details";
+        const summary = document.createElement("summary");
+        summary.textContent = "SSE 原始事件（" + events.length + " 帧）";
         const frames = document.createElement("pre");
+        frames.className = "sse-log";
+        frames.id = "sse-event-log";
         frames.textContent = JSON.stringify(events, null, 2);
-        l1OutputEl.append(section("SSE 事件", frames));
+        details.append(summary, frames);
+        l1OutputEl.append(section("实时事件", details));
       }
     }
 
@@ -817,6 +1102,7 @@
       taskSummaryEl.replaceChildren();
       const state = task && task.status ? task.status.state : "";
       const artifactData = getArtifactData(task);
+      const artifacts = taskArtifacts(task);
       const stats = document.createElement("div");
       stats.className = "stats";
       stats.append(
@@ -825,13 +1111,27 @@
         stat("Task ID", task && task.id),
         stat("Context ID", task && task.contextId),
         stat("Task 状态", state),
-        stat("Artifact 状态", artifactData.status)
+        stat("Artifact 数", String(artifacts.length)),
+        stat("业务终态", artifactData.status || "—")
       );
       taskSummaryEl.append(stats);
     }
 
     function renderBusiness(task, body) {
       businessOutputEl.replaceChildren();
+      const l1State = collectL1State(task);
+      const workerReady = l1State.workerData && l1State.workerData.schema === "lng.station.worker.output/v1";
+      const terminal =
+        l1State.taskState === "TASK_STATE_COMPLETED" ||
+        l1State.taskState === "TASK_STATE_FAILED" ||
+        l1State.taskState === "TASK_STATE_INPUT_REQUIRED";
+      if (!workerReady && !terminal && !(body && body.error)) {
+        const pending = document.createElement("p");
+        pending.className = "panel-note";
+        pending.textContent = "业务结果将在任务结束后展示；上方为路径与实时进度。";
+        businessOutputEl.append(section("最终结果", pending));
+        return;
+      }
       if (body && body.error) {
         const message = document.createElement("p");
         message.className = "speech";
@@ -913,7 +1213,13 @@
       setPill(httpStatusEl, "HTTP " + httpStatus, ok ? "ok" : "bad");
       const task = body && body.task ? body.task : null;
       const state = task && task.status ? task.status.state : body && body.error ? "请求失败" : "无 Task";
-      setPill(taskStateEl, state, ok && task ? (state === "TASK_STATE_COMPLETED" ? "ok" : "warn") : "bad");
+      let stateKind = "bad";
+      if (ok && task) {
+        if (state === "TASK_STATE_COMPLETED") stateKind = "ok";
+        else if (state === "TASK_STATE_WORKING") stateKind = "warn";
+        else stateKind = "warn";
+      }
+      setPill(taskStateEl, state, stateKind);
       renderTaskSummary(task, httpStatus, elapsedMs);
       renderL1(task, events || []);
       renderBusiness(task, body);
