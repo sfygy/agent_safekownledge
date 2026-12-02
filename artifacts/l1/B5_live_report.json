@@ -1,0 +1,180 @@
+{
+  "infra": {
+    "at": "2026-12-02T08:33:27.721671+00:00",
+    "kingbase_leaves_current": 105,
+    "keyword_hits": 2,
+    "vector_hits": 2
+  },
+  "cases": [
+    {
+      "case_id": "B5-01-normal",
+      "query": "什么是逸散性泄漏？",
+      "ok": true,
+      "notes": "L1-01/02 正常检索问答",
+      "checks": [
+        "task_path emitted",
+        "retrieve done",
+        "keyword branch reported",
+        "progress monotonic"
+      ],
+      "errors": [],
+      "result_status": "completed",
+      "route": "knowledge",
+      "paths_used": [
+        "keyword",
+        "vector"
+      ],
+      "citation_count": 3,
+      "progress_count": 8,
+      "percents": [
+        37,
+        37,
+        37,
+        50,
+        62,
+        75,
+        87,
+        99
+      ],
+      "final_step_states": {
+        "retrieve": "done",
+        "evidence": "done",
+        "answer": "done"
+      }
+    },
+    {
+      "case_id": "B5-02-concept",
+      "query": "液化天然气的主要成分是什么？",
+      "ok": true,
+      "notes": "L1-06 概念类",
+      "checks": [
+        "task_path emitted",
+        "retrieve done",
+        "keyword branch reported",
+        "progress monotonic"
+      ],
+      "errors": [],
+      "result_status": "completed",
+      "route": "knowledge",
+      "paths_used": [
+        "keyword",
+        "vector"
+      ],
+      "citation_count": 1,
+      "progress_count": 8,
+      "percents": [
+        37,
+        37,
+        37,
+        50,
+        62,
+        75,
+        87,
+        99
+      ],
+      "final_step_states": {
+        "retrieve": "done",
+        "evidence": "done",
+        "answer": "done"
+      }
+    },
+    {
+      "case_id": "B5-03-standard-code",
+      "query": "GB50160的防火间距要求是什么？",
+      "ok": true,
+      "notes": "L1-06 标准编号不误判设备澄清",
+      "checks": [
+        "task_path emitted",
+        "retrieve done",
+        "keyword branch reported",
+        "progress monotonic"
+      ],
+      "errors": [],
+      "result_status": "completed",
+      "route": "knowledge",
+      "paths_used": [
+        "keyword",
+        "vector"
+      ],
+      "citation_count": 1,
+      "progress_count": 8,
+      "percents": [
+        37,
+        37,
+        37,
+        50,
+        62,
+        75,
+        87,
+        99
+      ],
+      "final_step_states": {
+        "retrieve": "done",
+        "evidence": "done",
+        "answer": "done"
+      }
+    },
+    {
+      "case_id": "B5-04-clarify",
+      "query": "那个LNG储罐的液位限值是多少？",
+      "ok": true,
+      "notes": "L1-06 指代/设备标签澄清",
+      "checks": [
+        "task_path emitted",
+        "clarify path shape",
+        "progress monotonic",
+        "no full knowledge retrieve chain"
+      ],
+      "errors": [],
+      "result_status": "need_clarify",
+      "route": "clarify",
+      "paths_used": [],
+      "citation_count": 0,
+      "progress_count": 2,
+      "percents": [
+        75,
+        99
+      ],
+      "final_step_states": {
+        "clarify": "done"
+      }
+    },
+    {
+      "case_id": "B5-05-compound",
+      "query": "储罐什么时候巡检、谁负责审批？",
+      "ok": true,
+      "notes": "L1-04 复合问答（sub_retrieve + merge）",
+      "checks": [
+        "task_path emitted",
+        "compound sub_retrieve progress",
+        "progress monotonic"
+      ],
+      "errors": [],
+      "result_status": "completed",
+      "route": "knowledge",
+      "paths_used": [
+        "keyword",
+        "vector"
+      ],
+      "citation_count": 5,
+      "progress_count": 8,
+      "percents": [
+        41,
+        50,
+        58,
+        66,
+        75,
+        83,
+        91,
+        99
+      ],
+      "final_step_states": {
+        "sub_retrieve:0": "done",
+        "sub_retrieve:1": "done",
+        "merge": "done",
+        "answer": "done"
+      }
+    }
+  ],
+  "all_ok": true
+}
