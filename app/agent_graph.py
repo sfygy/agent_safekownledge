@@ -186,7 +186,7 @@ def path_keyword(state: AnswerState, config: RunnableConfig) -> dict[str, Any]:
     except Exception:
         payload = {"keyword_hits": [], "keyword_error": True}
         if reporter is not None:
-            reporter.on_parallel("keyword", "done")
+            reporter.on_parallel("keyword", "failed")
         return payload
     if reporter is not None:
         reporter.on_parallel("keyword", "done")
@@ -205,7 +205,7 @@ def path_vector(state: AnswerState, config: RunnableConfig) -> dict[str, Any]:
     except Exception:
         payload = {"vector_hits": [], "vector_ok": False}
         if reporter is not None:
-            reporter.on_parallel("vector", "done")
+            reporter.on_parallel("vector", "failed")
         return payload
     if reporter is not None:
         reporter.on_parallel("vector", "done")
@@ -216,18 +216,15 @@ def compose(state: AnswerState, config: RunnableConfig) -> dict[str, Any]:
     """Join the three paths, apply the path 3 citation rule, then assemble the answer."""
 
     reporter = _l1_reporter(config)
-    if reporter is not None:
-        reporter.on_step_start("evidence", "证据汇总")
     intent = QueryIntent(
         state.get("scope") or "knowledge_qa",
         state.get("question_type"),
         state.get("suggest_intent"),
     )
     if state.get("keyword_error"):
-        payload = {"result": _store_failed(intent)}
-        if reporter is not None:
-            reporter.on_step_end("evidence", "证据汇总")
-        return payload
+        return {"result": _store_failed(intent)}
+    if reporter is not None:
+        reporter.on_step_start("evidence", "证据汇总")
 
     keyword_hits = list(state.get("keyword_hits") or [])
     vector_hits = list(state.get("vector_hits") or [])

@@ -62,24 +62,49 @@ class PublishingL1Reporter:
         self._publish(task_path_payload(path))
 
     def on_step_start(self, step_id: str, milestone: str) -> None:
+        if not self._has_step(step_id):
+            return
         self._live = self._apply(step_id, "running")
         self._emit(step_id, milestone, "running")
 
     def on_step_end(self, step_id: str, milestone: str) -> None:
+        if not self._has_step(step_id):
+            return
         self._live = self._apply(step_id, "done")
         self._emit(step_id, milestone, "done")
 
     def on_parallel(self, branch: str, state: str) -> None:
+        if not self._has_step("retrieve"):
+            return
+        prev = retrieve_step_state(self._parallel)
         self._parallel = retrieve_branch_done(self._parallel, branch, state)
         retrieve_state = retrieve_step_state(self._parallel)
-        if self._live is not None and any(step.id == "retrieve" for step in self._live.steps):
+        if self._live is not None:
             self._live = apply_step_state(self._live, "retrieve", retrieve_state)
         milestone = "关键词与向量检索"
         if branch == "keyword":
-            milestone = "关键词检索" + ("已完成" if state == "done" else "进行中")
+            if state == "done":
+                milestone = "关键词检索已完成"
+            elif state == "failed":
+                milestone = "关键词检索失败"
+            else:
+                milestone = "关键词检索进行中"
         elif branch == "vector":
-            milestone = "向量检索" + ("已完成" if state == "done" else "进行中")
+            if state == "done":
+                milestone = "向量检索已完成"
+            elif state == "failed":
+                milestone = "向量检索失败"
+            else:
+                milestone = "向量检索进行中"
+        if retrieve_state == "done" and prev != "done":
+            milestone = "关键词与向量检索已完成"
         self._emit("retrieve", milestone, retrieve_state, parallel=self._parallel)
+
+    def _has_step(self, step_id: str) -> bool:
+        path = self._live or self._path
+        if path is None:
+            return False
+        return any(step.id == step_id for step in path.steps)
 
     def _apply(self, step_id: str, state: str) -> TaskPath | None:
         if self._live is None:
@@ -105,8 +130,10 @@ class PublishingL1Reporter:
             state=state,
             parallel=parallel,
         )
-        self._publish(body)
         clipped = min(percent, 99)
+        clipped = max(clipped, self._last_percent)
+        body["progress"]["percent"] = clipped
+        self._publish(body)
         self._last_link = link
         self._last_milestone = milestone
         self._last_percent = clipped

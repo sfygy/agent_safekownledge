@@ -763,14 +763,22 @@
         return;
       }
       let pathData = null;
+      const stepStates = {};
       let latestProgress = null;
+      let workerData = getArtifactData(task);
       task.artifacts.forEach(function (artifact) {
         const payload = artifactPayload(artifact);
         if (payload.schema === "lng.local.task_path/v0") {
           pathData = payload;
+          (payload.steps || []).forEach(function (step) {
+            stepStates[step.id] = step.state || "pending";
+          });
         }
         if (payload.schema === "lng.local.task_progress/v0") {
           latestProgress = payload;
+          if (payload.step_id) {
+            stepStates[payload.step_id] = payload.state || "running";
+          }
         }
       });
       if (pathData && Array.isArray(pathData.steps)) {
@@ -778,16 +786,24 @@
         list.className = "citation-list";
         pathData.steps.forEach(function (step) {
           const item = document.createElement("li");
-          item.textContent = (step.order || "") + ". " + (step.name || step.id) + " · " + (step.state || "pending");
+          const state = stepStates[step.id] || step.state || "pending";
+          item.textContent = (step.order || "") + ". " + (step.name || step.id) + " · " + state;
           list.appendChild(item);
         });
         l1OutputEl.append(section("任务路径", list));
       }
-      if (latestProgress && latestProgress.progress) {
+      let displayPercent = latestProgress && latestProgress.progress ? latestProgress.progress.percent : 0;
+      let displayMilestone = latestProgress && latestProgress.progress ? latestProgress.progress.milestone : "";
+      if (workerData.schema === "lng.station.worker.output/v1" && workerData.progress) {
+        displayPercent = workerData.progress.percent;
+        if (workerData.progress.milestone) {
+          displayMilestone = workerData.progress.milestone;
+        }
+      }
+      if (displayMilestone || displayPercent) {
         const progress = document.createElement("p");
         progress.className = "speech";
-        progress.textContent = "当前环节：" + latestProgress.progress.milestone
-          + "（" + latestProgress.progress.percent + "%）";
+        progress.textContent = "当前环节：" + displayMilestone + "（" + displayPercent + "%）";
         l1OutputEl.append(section("执行进度", progress));
       }
       if (events && events.length) {

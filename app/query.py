@@ -861,16 +861,15 @@ def _answer_compound(
             ontology_client=ontology_client,
             ontology_pack=ontology_pack,
             object_ids=object_ids,
-            l1=l1,
+            l1=None,
         )
+        if part.get("status") == "failed":
+            return part
         parts.append(part)
         if l1 is not None:
             l1.on_step_end(step_id, "子问检索完成")
     if l1 is not None:
         l1.on_step_start("merge", "合并证据与答案")
-    failed = next((part for part in parts if part.get("status") == "failed"), None)
-    if failed is not None:
-        return failed
 
     chosen = _allocate_citations(parts, limit)
     citations = [item for group in chosen for item in group]
@@ -1034,11 +1033,14 @@ def answer_question(
         from app.conclude import attach_conclusion
 
         result = attach_conclusion(result, query, conclude)
-    elif l1 is not None and result.get("status") == "completed":
-        output = result.get("output") if isinstance(result.get("output"), dict) else {}
-        if output.get("answer_status") == "answered":
-            l1.on_step_start("answer", "答案生成")
-            answer_started = True
+    elif (
+        l1 is not None
+        and plan.route == "knowledge"
+        and result.get("status") == "completed"
+        and isinstance(result.get("output"), dict)
+    ):
+        l1.on_step_start("answer", "答案生成")
+        answer_started = True
     result = _prepend_premise(result, query)
     if l1 is not None and answer_started:
         l1.on_step_end("answer", "答案生成")

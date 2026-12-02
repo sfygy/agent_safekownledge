@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from app.l1.path import TaskPath, TaskPathStep
 
 _RETRIEVE_BRANCHES = frozenset({"keyword", "vector"})
+_REQUIRED_RETRIEVE_BRANCHES = ("keyword", "vector")
 
 
 @dataclass(frozen=True)
@@ -58,14 +59,17 @@ def retrieve_branch_done(parallel: ParallelProgress, branch: str, state: str) ->
 def retrieve_step_state(parallel: ParallelProgress) -> str:
     """Map keyword/vector branch states onto the single ``retrieve`` step."""
 
-    if not parallel.branches:
+    branches = parallel.branches
+    if not branches:
         return "pending"
-    states = set(parallel.branches.values())
-    if states <= {"done"}:
-        return "done"
-    if "running" in states or "done" in states:
+    if any(state == "failed" for state in branches.values()):
         return "running"
-    return "pending"
+    if any(state == "running" for state in branches.values()):
+        return "running"
+    for branch in _REQUIRED_RETRIEVE_BRANCHES:
+        if branch not in branches or branches[branch] != "done":
+            return "running"
+    return "done"
 
 
 def progress_payload(
