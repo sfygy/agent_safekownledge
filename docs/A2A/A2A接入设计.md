@@ -1,6 +1,6 @@
 # A2A 接入设计
 
-本文件是第二节点的设计基线。2026-11-27 按审查意见修订后，第三节点仍不开始编码。现有 `/v1` 业务接口、`/brain` 页面、知识检索和 LangGraph 问答图保持不动，A2A 只加在它们外面。
+本文件是第二节点的设计基线。2026-11-27 按审查意见修订后，第三节点仍不开始编码。现有 `/v1` 业务接口、`/brain` 页面、知识检索和 LangGraph 问答图保持不动，A2A 只加在它们外面。现行实现以 [../A2A_1.0/A2A接入设计.md](../A2A_1.0/A2A接入设计.md) 为准：本智能体的 `need_clarify` 进入 `TASK_STATE_INPUT_REQUIRED`，不把澄清写成任务完成。
 
 执行记录见 [A2A接入执行文档.md](A2A接入执行文档.md)，口径见 [A2A接入开发指令.md](A2A接入开发指令.md)。字段以 A2A Specification 1.0.0 的 HTTP+JSON 绑定为准：<https://a2a-protocol.org/v1.0.0/specification/>。
 
@@ -215,7 +215,8 @@ Artifact 外壳含 `artifactId` 和 `parts`。业务结果放在：
 | 当前状态 | 事件 | 下一状态 |
 | --- | --- | --- |
 | 无 | 校验通过的新消息 | `TASK_STATE_SUBMITTED`，随后 `TASK_STATE_WORKING` |
-| `TASK_STATE_WORKING` | 正常完成、澄清或改派 | `TASK_STATE_COMPLETED` |
+| `TASK_STATE_WORKING` | 正常完成或改派 | `TASK_STATE_COMPLETED` |
+| `TASK_STATE_WORKING` | 澄清 | `TASK_STATE_INPUT_REQUIRED` |
 | `TASK_STATE_WORKING` | 问答失败、抛错或重启回收 | `TASK_STATE_FAILED` |
 | `TASK_STATE_WORKING` 或 `TASK_STATE_SUBMITTED` | 取消 | `TASK_STATE_CANCELED` |
 | `TASK_STATE_INPUT_REQUIRED` | 匹配的新消息 | `TASK_STATE_WORKING` |
@@ -223,7 +224,7 @@ Artifact 外壳含 `artifactId` 和 `parts`。业务结果放在：
 | `TASK_STATE_CANCELED` | 再次取消 | 保持不变，HTTP 200 |
 | `TASK_STATE_COMPLETED`、`TASK_STATE_FAILED`、`TASK_STATE_REJECTED` | 取消 | 保持不变，HTTP 400 |
 
-正常问答不进入 `TASK_STATE_INPUT_REQUIRED`。模型保留该状态。`need_clarify` 的任务状态是 `TASK_STATE_COMPLETED`，业务态写在 Artifact.data。知识问答失败用 `TASK_STATE_FAILED`，不用 `TASK_STATE_REJECTED`。
+知识问答的澄清进入 `TASK_STATE_INPUT_REQUIRED`，业务态写在 Artifact.data。知识问答失败用 `TASK_STATE_FAILED`，不用 `TASK_STATE_REJECTED`。
 
 ## 7. 幂等、上下文、取消和重启
 
@@ -330,7 +331,7 @@ data: {"statusUpdate":{"taskId":"...","contextId":"...","status":{"state":"TASK_
 | --- | --- | --- | --- |
 | `completed`，且 `answer_status` 不是 `out_of_scope` | `TASK_STATE_COMPLETED` | `completed` | `null` |
 | `completed`，`answer_status=out_of_scope` | `TASK_STATE_COMPLETED` | `need_delegate` | `suggest_intent` |
-| `need_clarify` | `TASK_STATE_COMPLETED` | `need_clarify` | `null` |
+| `need_clarify` | `TASK_STATE_INPUT_REQUIRED` | `need_clarify` | `null` |
 | `failed`，含知识库不可用 | `TASK_STATE_FAILED` | `failed` | `null` |
 | 其他或抛错 | `TASK_STATE_FAILED` | `failed` | `null` |
 

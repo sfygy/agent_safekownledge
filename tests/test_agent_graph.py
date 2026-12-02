@@ -85,10 +85,11 @@ class AgentGraphTest(unittest.TestCase):
         self.assertEqual(list(graph.interrupt_after_nodes), [])
         self.assertEqual(
             set(graph.builder.nodes),
-            {"classify", "out_of_scope", "path_ontology", "path_keyword", "path_vector", "compose"},
+            {"classify", "out_of_scope", "need_clarify", "path_ontology", "path_keyword", "path_vector", "compose"},
         )
         self.assertIn(("__start__", "classify"), graph.builder.edges)
         self.assertIn(("out_of_scope", "__end__"), graph.builder.edges)
+        self.assertIn(("need_clarify", "__end__"), graph.builder.edges)
         self.assertIn(("compose", "__end__"), graph.builder.edges)
         joins = {(frozenset(sources), target) for sources, target in graph.builder.waiting_edges}
         self.assertIn(
@@ -98,7 +99,7 @@ class AgentGraphTest(unittest.TestCase):
         spec = next(iter(graph.builder.branches["classify"].values()))
         self.assertEqual(
             set(spec.ends),
-            {"out_of_scope", "path_ontology", "path_keyword", "path_vector"},
+            {"out_of_scope", "need_clarify", "path_ontology", "path_keyword", "path_vector"},
         )
 
     def test_emergency_and_realtime_do_not_start_the_three_paths(self) -> None:
@@ -127,6 +128,28 @@ class AgentGraphTest(unittest.TestCase):
             self.assertEqual(result["output"]["suggest_intent"], suggest)
             self.assertNotIn("ontology", result["output"])
         self.assertEqual(client.calls, [])
+
+    def test_unresolved_equipment_does_not_start_the_three_paths(self) -> None:
+        graph = build_agent_graph()
+
+        def forbidden(*_args: object, **_kwargs: object) -> list[dict[str, object]]:
+            raise AssertionError("search should not run")
+
+        events = list(
+            graph.stream(
+                {"query": "那台泵检修要注意什么？", "limit": 5, "recall": 8},
+                _config(forbidden, forbidden, RecordingClient()),
+                stream_mode="updates",
+            )
+        )
+        self.assertEqual(_names(events), ["classify", "need_clarify"])
+        result = events[-1]["need_clarify"]["result"]
+        self.assertEqual(result["status"], "need_clarify")
+        self.assertEqual(result["output"]["citations"], [])
+        self.assertEqual(result["output"]["paths_used"], [])
+        self.assertNotIn("ontology", result["output"])
+        self.assertNotIn("出处：", result["speech"])
+        self.assertEqual(result["cards"], [{"id": "equipment-type:pump", "label": "泵"}])
 
     def test_knowledge_question_starts_all_three_paths_with_empty_ontology(self) -> None:
         graph = build_agent_graph()

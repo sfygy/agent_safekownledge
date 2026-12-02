@@ -106,12 +106,18 @@ def _actor(value: Any) -> dict[str, Any]:
 
 def _answer(step: StepInput, answer: Any) -> Any:
     pack = step.ontology_pack.model_dump()
+    object_ids = list(step.entities.object_ids)
     if answer is None:
         from app.conclude import configured_conclude
         from app.query import answer_question
 
-        return answer_question(step.question, ontology_pack=pack, conclude=configured_conclude())
-    return answer(step.question, ontology_pack=pack)
+        return answer_question(
+            step.question,
+            ontology_pack=pack,
+            object_ids=object_ids,
+            conclude=configured_conclude(),
+        )
+    return answer(step.question, ontology_pack=pack, object_ids=object_ids)
 
 
 def _adapt_result(result: Any) -> tuple[TaskState, dict[str, Any]]:

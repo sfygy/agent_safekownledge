@@ -7,47 +7,11 @@ returns clause text. A leaf id from this path is not a citation.
 
 from __future__ import annotations
 
-import re
 from typing import Any, Protocol
 
 
 RELATIONS = ("instance_of", "located_in", "applies_to", "duty_of")
 MAX_DEPTH = 3
-
-# These types must consult path 1. Concept and comparison questions must not.
-_ALWAYS = frozenset({"职责归属类", "案例经验类"})
-_NEVER = frozenset({"概念原理类", "比较差异类"})
-_OBJECT_CUES = (
-    "动火",
-    "热工票",
-    "受限空间",
-    "盲板",
-    "吊装",
-    "高处",
-    "临时用电",
-    "动土",
-    "断路",
-    "储罐区",
-    "罐顶",
-    "号罐",
-    "码头",
-    "工艺区",
-    "装车区",
-    "储罐",
-    "卸料臂",
-    "气化器",
-    "压缩机",
-    "阀门",
-    "法兰",
-    "泄漏",
-    "火灾",
-    "翻滚",
-    "中毒",
-    "窒息",
-    "审批人",
-    "作业批准人",
-    "站长",
-)
 _PACK_KEYS = ("posts", "equipment", "object_ids", "areas", "work_types", "hazards", "leaf_ids")
 
 
@@ -96,8 +60,9 @@ class EmptyOntologyClient:
 def mentions_object(question: str) -> bool:
     """Whether the question names equipment, a post, an area, a work type, or a hazard."""
 
-    compact = re.sub(r"\s+", "", question)
-    return any(cue in compact for cue in _OBJECT_CUES)
+    from app.question_pipeline import has_scope_entity
+
+    return has_scope_entity(question)
 
 
 def pack_has_objects(ontology_pack: dict[str, Any] | None) -> bool:
@@ -106,14 +71,22 @@ def pack_has_objects(ontology_pack: dict[str, Any] | None) -> bool:
     return any(ontology_pack.get(key) for key in _PACK_KEYS)
 
 
-def should_run_path1(question: str, question_type: str | None, ontology_pack: dict[str, Any] | None) -> bool:
-    """Path 1 is skipped for concepts and comparisons, and when nothing names an object."""
+def should_run_path1(
+    question: str,
+    question_type: str | None,
+    ontology_pack: dict[str, Any] | None,
+    object_ids: list[str] | None = None,
+) -> bool:
+    """Choose path 1 from the design table. Concepts and comparisons never run it."""
 
-    if question_type in _NEVER:
-        return False
-    if question_type in _ALWAYS:
-        return True
-    return pack_has_objects(ontology_pack) or mentions_object(question)
+    from app.question_pipeline import path1_should_run
+
+    return path1_should_run(
+        question,
+        question_type,
+        aligned=pack_has_objects(ontology_pack),
+        object_ids=object_ids,
+    )
 
 
 def _confirmed_leaf_id(ref: dict[str, Any] | None) -> str | None:
@@ -132,11 +105,12 @@ def run_path1(
     question_type: str | None,
     client: OntologyClient | None = None,
     ontology_pack: dict[str, Any] | None = None,
+    object_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Align and traverse. An empty graph yields no leaf ids and no clause text."""
 
     ontology = client or EmptyOntologyClient()
-    ran = should_run_path1(question, question_type, ontology_pack)
+    ran = should_run_path1(question, question_type, ontology_pack, object_ids)
     result: dict[str, Any] = {
         "adapter": ontology.adapter_name,
         "ran": ran,

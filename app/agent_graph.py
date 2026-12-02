@@ -1,9 +1,9 @@
 """One LangGraph for a single answer inside this agent.
 
-The graph classifies the question, then either returns out of scope or runs
-path 1, path 2, and path 3 together. It has no checkpointer and does not
-interrupt. Search callables and the ontology client come from
-``config["configurable"]``.
+The graph classifies one demand, then either returns out of scope, asks for
+the equipment, or runs path 1, path 2, and path 3 together. It has no
+checkpointer and does not interrupt. Search callables and the ontology client
+come from ``config["configurable"]``.
 """
 
 from __future__ import annotations
@@ -22,15 +22,16 @@ from app.query import (
     _out_of_scope,
     _store_failed,
     answer_from_hits,
-    classify_query,
     filter_vector_hits,
 )
+from app.question_pipeline import clarify_result, understand_question
 
 
 class AnswerState(TypedDict, total=False):
     query: str
     limit: int
     recall: int
+    object_ids: list[str]
     scope: str
     question_type: str | None
     suggest_intent: str | None
@@ -79,6 +80,21 @@ def _empty_ontology(client: Any) -> dict[str, Any]:
 def classify(state: AnswerState) -> dict[str, Any]:
     """Use the local question text. A supplied question type does not win."""
 
+    plan = understand_question(state["query"], state.get("object_ids"))
+    if plan.route == "clarify":
+        return {"scope": "clarify", "question_type": None, "suggest_intent": None}
+    if plan.route == "emergency":
+        return {"scope": "emergency", "question_type": None, "suggest_intent": "emergency"}
+    if plan.route == "realtime_query":
+        return {"scope": "realtime_query", "question_type": None, "suggest_intent": "realtime_query"}
+    if len(plan.demands) == 1:
+        return {
+            "scope": "knowledge_qa",
+            "question_type": plan.demands[0].question_type,
+            "suggest_intent": None,
+        }
+    from app.query import classify_query
+
     intent = classify_query(state["query"])
     return {
         "scope": intent.scope,
@@ -88,9 +104,17 @@ def classify(state: AnswerState) -> dict[str, Any]:
 
 
 def route_after_classify(state: AnswerState) -> str | list[str]:
+    if state.get("scope") == "clarify":
+        return "need_clarify"
     if state.get("scope") == "knowledge_qa":
         return ["path_ontology", "path_keyword", "path_vector"]
     return "out_of_scope"
+
+
+def need_clarify(state: AnswerState) -> dict[str, Any]:
+    """Stop before every retrieval path and ask which equipment is meant."""
+
+    return {"result": clarify_result(state["query"])}
 
 
 def out_of_scope(state: AnswerState) -> dict[str, Any]:
@@ -109,6 +133,7 @@ def path_ontology(state: AnswerState, config: RunnableConfig) -> dict[str, Any]:
             state.get("question_type"),
             client=client,
             ontology_pack=configurable.get("ontology_pack"),
+            object_ids=state.get("object_ids"),
         )
     except Exception:
         result = _empty_ontology(client)
@@ -192,6 +217,7 @@ def build_agent_graph():
     graph = StateGraph(AnswerState)
     graph.add_node("classify", classify)
     graph.add_node("out_of_scope", out_of_scope)
+    graph.add_node("need_clarify", need_clarify)
     graph.add_node("path_ontology", path_ontology)
     graph.add_node("path_keyword", path_keyword)
     graph.add_node("path_vector", path_vector)
@@ -200,8 +226,9 @@ def build_agent_graph():
     graph.add_conditional_edges(
         "classify",
         route_after_classify,
-        ["out_of_scope", "path_ontology", "path_keyword", "path_vector"],
+        ["out_of_scope", "need_clarify", "path_ontology", "path_keyword", "path_vector"],
     )
+    graph.add_edge("need_clarify", END)
     graph.add_edge(["path_ontology", "path_keyword", "path_vector"], "compose")
     graph.add_edge("out_of_scope", END)
     graph.add_edge("compose", END)
