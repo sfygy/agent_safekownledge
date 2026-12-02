@@ -1027,13 +1027,10 @@ def answer_question(
         )
     answer_started = False
     if conclude is not None:
-        if l1 is not None:
-            l1.on_step_start("answer", "答案生成")
-            answer_started = True
         from app.conclude import attach_conclusion
 
         result = attach_conclusion(result, query, conclude)
-    elif (
+    if (
         l1 is not None
         and plan.route == "knowledge"
         and result.get("status") == "completed"

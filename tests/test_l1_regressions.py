@@ -22,6 +22,24 @@ class L1RegressionTest(unittest.TestCase):
         parallel = retrieve_branch_done(parallel, "vector", "done")
         self.assertEqual(retrieve_step_state(parallel), "running")
 
+    def test_vector_failed_still_allows_retrieve_done(self) -> None:
+        parallel = ParallelProgress("retrieve", {})
+        parallel = retrieve_branch_done(parallel, "keyword", "done")
+        parallel = retrieve_branch_done(parallel, "vector", "failed")
+        self.assertEqual(retrieve_step_state(parallel), "done")
+
+    def test_keyword_failed_milestone_preserved_when_vector_finishes(self) -> None:
+        published: list[dict] = []
+        reporter = PublishingL1Reporter(published.append)
+        from app.question_pipeline import understand_question
+
+        reporter.bind_plan(understand_question("测试"))
+        reporter.on_parallel("keyword", "failed")
+        reporter.on_parallel("vector", "done")
+        last = published[-1]
+        self.assertEqual(last.get("progress", {}).get("milestone"), "关键词检索失败")
+        self.assertEqual(last.get("state"), "running")
+
     def test_progress_percent_never_regresses(self) -> None:
         published: list[dict] = []
         reporter = PublishingL1Reporter(published.append)
@@ -36,6 +54,41 @@ class L1RegressionTest(unittest.TestCase):
         third = published[-1]["progress"]["percent"]
         self.assertLessEqual(first, second)
         self.assertLessEqual(second, third)
+
+    def test_failed_with_conclude_skips_answer_step(self) -> None:
+        events: list[tuple[str, str]] = []
+
+        class Recorder:
+            def bind_plan(self, plan: object) -> None:
+                return
+
+            def on_step_start(self, step_id: str, milestone: str) -> None:
+                events.append(("start", step_id))
+
+            def on_step_end(self, step_id: str, milestone: str) -> None:
+                events.append(("end", step_id))
+
+            def on_parallel(self, branch: str, state: str) -> None:
+                return
+
+        def keyword_search(query: str, *, limit: int) -> list[dict]:
+            raise RuntimeError("down")
+
+        def vector_search(query: str, *, limit: int) -> list[dict]:
+            return []
+
+        def conclude(_messages: list[dict[str, str]]) -> str:
+            return "不应出现"
+
+        answer_question(
+            "什么是逸散性泄漏？",
+            keyword_search=keyword_search,
+            vector_search=vector_search,
+            conclude=conclude,
+            l1=Recorder(),
+        )
+        self.assertNotIn(("start", "answer"), events)
+        self.assertNotIn(("end", "answer"), events)
 
     def test_keyword_error_does_not_complete_evidence(self) -> None:
         published: list[dict] = []

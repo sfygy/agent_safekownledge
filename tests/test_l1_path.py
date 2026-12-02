@@ -73,6 +73,8 @@ class L1PathTest(unittest.TestCase):
         self.assertEqual(retrieve_step_state(one_done), "running")
         parallel = retrieve_branch_done(one_done, "vector", "done")
         self.assertEqual(retrieve_step_state(parallel), "done")
+        vector_failed = retrieve_branch_done(one_done, "vector", "failed")
+        self.assertEqual(retrieve_step_state(vector_failed), "done")
         payload = progress_payload(
             link="retrieve",
             milestone="检索",

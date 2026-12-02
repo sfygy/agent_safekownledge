@@ -96,7 +96,9 @@ class PublishingL1Reporter:
                 milestone = "向量检索失败"
             else:
                 milestone = "向量检索进行中"
-        if retrieve_state == "done" and prev != "done":
+        if self._parallel.branches.get("keyword") == "failed":
+            milestone = "关键词检索失败"
+        elif retrieve_state == "done" and prev != "done":
             milestone = "关键词与向量检索已完成"
         self._emit("retrieve", milestone, retrieve_state, parallel=self._parallel)
 

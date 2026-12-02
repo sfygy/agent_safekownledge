@@ -62,12 +62,16 @@ def retrieve_step_state(parallel: ParallelProgress) -> str:
     branches = parallel.branches
     if not branches:
         return "pending"
-    if any(state == "failed" for state in branches.values()):
+    if branches.get("keyword") == "failed":
         return "running"
     if any(state == "running" for state in branches.values()):
         return "running"
     for branch in _REQUIRED_RETRIEVE_BRANCHES:
-        if branch not in branches or branches[branch] != "done":
+        state = branches.get(branch)
+        if branch == "keyword":
+            if state != "done":
+                return "running"
+        elif state not in ("done", "failed"):
             return "running"
     return "done"
 
