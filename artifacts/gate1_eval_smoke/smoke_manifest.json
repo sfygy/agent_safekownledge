@@ -1,0 +1,15 @@
+{
+  "phase": "gate1_eval_smoke",
+  "source_pdf": {
+    "path": "artifacts/gate1_eval_smoke/smoke_leaves.jsonl",
+    "sha256": "4fdceda99907d3685a8e6a2d90cfd3cb719b2da308197b7c5356b7faf6ddd84a",
+    "doc_id": "doc-4fdceda99907d368",
+    "doc_name": "国家管网集团站场设备设施泄漏管理细则",
+    "level": "集团级",
+    "valid": "现行",
+    "pages": 16
+  },
+  "counts": {
+    "total_leaf_count": 5
+  }
+}
