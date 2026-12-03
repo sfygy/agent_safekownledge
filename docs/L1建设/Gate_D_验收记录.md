@@ -22,10 +22,10 @@ uv run pytest tests/test_load_kb_sql.py -q
 
 | 套件 | 结果 | 备注 |
 | --- | --- | --- |
-| 全量 `unittest discover` | **214 passed**，7.982s（**1 skipped**） | 含 `test_l1_gate_d1` / `d2` / `d4`、`test_a2a_page` 等 |
-| `tests/test_load_kb_sql.py` | **3 passed**，0.04s | pytest 函数用例，不计入 discover |
-| **合计** | **217 passed**，1 skipped | 相对 B5 记录 203，增量为 L1 Gate C/D 测试 |
-| **Gate D 定向套件** | **135 passed**，11.200s（1 skipped） | `test_query` + 8×`test_a2a_*` + `test_l1_*`（含 gate d1/d2/d4） |
+| 全量 `unittest discover` | **213 passed / 1 skipped**（**Ran 214**） | 跳过：`tests.test_l1_gate_d2_sse_http.GateD2SSEHTTPTest.test_live_base_url_when_configured`（未设置 `GATE_D2_BASE_URL`，不跑对外 uvicorn 探针） |
+| `tests/test_load_kb_sql.py` | **3 passed** | pytest 函数用例，不计入 discover |
+| **合计** | **216 passed / 1 skipped** | 213 + 3；相对 B5 记录 203，增量为 L1 Gate C/D 测试 |
+| **Gate D 定向套件** | **134 passed / 1 skipped**（**Ran 135**） | 同上跳过 D2 对外探针；`test_query` + 8×`test_a2a_*` + `test_l1_*`（含 gate d1/d2/d4） |
 
 定向复跑命令：
 
@@ -70,9 +70,11 @@ uv run python -m unittest tests.test_query tests.test_a2a_adapter tests.test_a2a
 | **证据 Commit** | `26536cdb993d7ecd18b194c4706c75fb45d4059b`（截图/报告）；文档对齐 `5fd4c30ab0351d64aa4a6231ca3c9533ed1c3f68` |
 | **页面基线** | `44fe2da`（含 D2 后端证据链） |
 | **机器报告** | `artifacts/l1/gate_d3_browser_report.json`（`all_cases_ok: true`） |
-| **截图目录** | `artifacts/l1/gate_d3_screenshots/`（D3-01～04 主场景 + canceled / failed / rejected 回放） |
-| **实时流式范围** | 四主场景经 **真实** `/a2a` → `POST /message:stream` 提交；页面路径/进度/SSE 展开与终态一致 |
-| **回放范围（非全流程重跑）** | **失败 37%**、**REJECTED**、部分 **CANCELED 页面终态**：在本地 SQLite **注入回放 Task** 后于页面重放终态展示（见 `gate_d3_browser_report.json` → `notes`）；**流式中途取消**为真实 stream cancel + 页面表现 |
+| **截图目录** | `artifacts/l1/gate_d3_screenshots/` |
+| **浏览器实况（流式）** | D3-01～04 四个主场景：经 **真实** `/a2a` → `POST /message:stream`；页面路径/进度/SSE 展开与工人 Artifact 一致 |
+| **SQLite 回放（仅页面）** | **失败 37%**（`D3-failed-live.png`）、**REJECTED**（`D3-rejected-live.png`）、**CANCELED 页面终态**（`D3-canceled-live.png`）：本地 SQLite 注入 Task 后在页面重放，**非**全流程重跑 |
+| **真实流式取消（仅一例）** | Task `06d1a32c-5e9e-457c-a985-4ccc4deddaac`（`gate_d3_browser_report.json` → `cancel_check.stream_cancel_task_id`）；`cancel_check` 段为真实 stream cancel |
+| **路径保留 / 无工人终态（验收口径）** | 以 **D4** `tests/test_l1_gate_d4_stream_cancel.py` 为准（断流 + cancel 后保留 `task_path`、无 `lng.station.worker.output/v1`） |
 | **Grok 复审** | **已通过**（独立审查，2026-12-03） |
 | **结果** | **通过** |
 
@@ -102,7 +104,7 @@ uv run python -m unittest tests.test_query tests.test_a2a_adapter tests.test_a2a
 | L1-07 | **通过** | `test_a2a_*`；**D4** 断流不取消 + cancel 不产工人 |
 | L1-08 | **通过** | D2/D3 工人 Artifact 契约未改 |
 | L1-09 | **通过** | Gate C `378e9d7` + D3 浏览器 |
-| L1-10 | **通过** | 全量 **217**；定向 **135** |
+| L1-10 | **通过** | 全量 **216 passed / 1 skipped**；定向 **134 passed / 1 skipped** |
 
 ## Gate C 收口项（页面，基线 `378e9d7`）
 
@@ -123,7 +125,7 @@ uv run python -m unittest tests.test_query tests.test_a2a_adapter tests.test_a2a
 | D2 测试与 SSE | `tests/test_l1_gate_d2_sse_http.py`、`scripts/run_gate_d2_sse_verify.py`、`artifacts/l1/gate_d2_sse_capture.json`、`artifacts/l1/gate_d2_sse_capture_live.json` |
 | D3 浏览器 | `docs/L1建设/Gate_D3_浏览器验收记录.md`、`artifacts/l1/gate_d3_browser_report.json`、`artifacts/l1/gate_d3_screenshots/*` |
 | D4 测试 | `tests/test_l1_gate_d4_stream_cancel.py` |
-| 实施方案 | `docs/L1建设/Gate_A_Composer实施方案.md`、`Gate_A_Grok实施方案.md` |
+| 实施方案 | `docs/L1建设/Gate_A_Composer实施方案.md` |
 
 ## 与智能大脑联调边界
 
