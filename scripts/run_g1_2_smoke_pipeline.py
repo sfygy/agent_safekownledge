@@ -78,6 +78,8 @@ def main() -> int:
             [
                 py,
                 str(ROOT / "scripts" / "verify_g1_2_isolation.py"),
+                "--jsonl",
+                str(SMOKE / "smoke_leaves.jsonl"),
                 *(
                     ["--skip-production-snapshot"]
                     if args.skip_production_snapshot

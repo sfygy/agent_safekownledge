@@ -92,8 +92,10 @@ uv run python scripts/run_retrieval_eval_mvp.py `
 | I6 | `unittest tests.test_loader_guards` | 可跑 |
 | I7 | `g1_eval_env.dotenv_lacks_eval_variables` / 烟测脚本 | 可跑 |
 | E* 映射 | `run_retrieval_eval_mvp.py --dry-run` + 烟测题 | 可跑 |
-| I2–I4 | `verify_g1_2_isolation.py` | 需评测库已导入 |
-| I1 | 烟测 pipeline 不加 `--skip-production-snapshot` | 需生产库只读权限 |
+| I2–I4 | `verify_g1_2_isolation.py --jsonl <本批次.jsonl>` | 需评测库已导入且与 JSONL **条数/ID 集合一致** |
+| I1 | 烟测 pipeline 不加 `--skip-production-snapshot` | 需生产库只读权限；`--skip-production-snapshot` 时 **gate 不通过**（`gate_status=incomplete`） |
+
+**说明**：`verify_g1_2_isolation.py` 对 I2/I3 做空库或 0=0 假通过已移除；I4 用 `artifacts/phase2/leaves.jsonl` 中评测库没有的 id；I5 子进程清除评测变量后断言默认 `lng_kb`/`clause_chunks`。
 
 ## 与 G1.3 边界
 
