@@ -1,0 +1,481 @@
+{
+  "transport": "http_live",
+  "base_url": "http://127.0.0.1:8000",
+  "question": "什么是逸散性泄漏？",
+  "task_id": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+  "frame_count": 12,
+  "event_order": [
+    {
+      "index": 0,
+      "kind": "task",
+      "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2"
+    },
+    {
+      "index": 1,
+      "kind": "artifactUpdate",
+      "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+      "artifact_schema": "lng.local.task_path/v0"
+    },
+    {
+      "index": 2,
+      "kind": "artifactUpdate",
+      "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+      "artifact_schema": "lng.local.task_progress/v0"
+    },
+    {
+      "index": 3,
+      "kind": "artifactUpdate",
+      "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+      "artifact_schema": "lng.local.task_progress/v0"
+    },
+    {
+      "index": 4,
+      "kind": "artifactUpdate",
+      "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+      "artifact_schema": "lng.local.task_progress/v0"
+    },
+    {
+      "index": 5,
+      "kind": "artifactUpdate",
+      "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+      "artifact_schema": "lng.local.task_progress/v0"
+    },
+    {
+      "index": 6,
+      "kind": "artifactUpdate",
+      "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+      "artifact_schema": "lng.local.task_progress/v0"
+    },
+    {
+      "index": 7,
+      "kind": "artifactUpdate",
+      "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+      "artifact_schema": "lng.local.task_progress/v0"
+    },
+    {
+      "index": 8,
+      "kind": "artifactUpdate",
+      "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+      "artifact_schema": "lng.local.task_progress/v0"
+    },
+    {
+      "index": 9,
+      "kind": "artifactUpdate",
+      "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+      "artifact_schema": "lng.local.task_progress/v0"
+    },
+    {
+      "index": 10,
+      "kind": "artifactUpdate",
+      "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+      "artifact_schema": "lng.station.worker.output/v1"
+    },
+    {
+      "index": 11,
+      "kind": "statusUpdate",
+      "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+      "terminal_state": "TASK_STATE_COMPLETED"
+    }
+  ],
+  "raw_sse": "data: {\"task\":{\"id\":\"c729ede7-5c4a-4ad3-ab98-d15c192cccc2\",\"contextId\":\"a05120cf-d026-45b0-bcdc-e42eac91631c\",\"status\":{\"state\":\"TASK_STATE_WORKING\",\"message\":{\"messageId\":\"1bd394c7-b2d5-4ee8-a2cd-c9b47b5bcc80\",\"role\":\"ROLE_AGENT\",\"parts\":[{\"text\":\"正在检索安全经验知识。\"}],\"taskId\":\"c729ede7-5c4a-4ad3-ab98-d15c192cccc2\",\"contextId\":\"a05120cf-d026-45b0-bcdc-e42eac91631c\"}},\"artifacts\":[]}}\n\ndata: {\"artifactUpdate\":{\"taskId\":\"c729ede7-5c4a-4ad3-ab98-d15c192cccc2\",\"contextId\":\"a05120cf-d026-45b0-bcdc-e42eac91631c\",\"artifact\":{\"artifactId\":\"9dba51a1-38cb-4197-a7e9-b504fe32f573\",\"parts\":[{\"data\":{\"schema\":\"lng.local.task_path/v0\",\"kind\":\"task_path\",\"route\":\"knowledge\",\"compound\":false,\"steps\":[{\"id\":\"understand\",\"name\":\"任务理解\",\"order\":1,\"state\":\"done\",\"parallel_group\":null},{\"id\":\"retrieve\",\"name\":\"关键词与向量检索\",\"order\":2,\"state\":\"pending\",\"parallel_group\":\"retrieve\"},{\"id\":\"evidence\",\"name\":\"证据汇总\",\"order\":3,\"state\":\"pending\",\"parallel_group\":null},{\"id\":\"answer\",\"name\":\"答案生成\",\"order\":4,\"state\":\"pending\",\"parallel_group\":null}]},\"mediaType\":\"application/json\"}]}}}\n\ndata: {\"artifactUpdate\":{\"taskId\":\"c729ede7-5c4a-4ad3-ab98-d15c192cccc2\",\"contextId\":\"a05120cf-d026-45b0-bcdc-e42eac91631c\",\"artifact\":{\"artifactId\":\"b0f29249-664c-402c-a3ab-92d2bc796874\",\"parts\":[{\"data\":{\"schema\":\"lng.local.task_progress/v0\",\"kind\":\"task_progress\",\"step_id\":\"retrieve\",\"state\":\"running\",\"progress\":{\"link\":\"retrieve\",\"milestone\":\"关键词检索进行中\",\"percent\":37},\"parallel\":{\"group\":\"retrieve\",\"branches\":{\"keyword\":\"running\"}}},\"mediaType\":\"application/json\"}]}}}\n\ndata: {\"artifactUpdate\":{\"taskId\":\"c729ede7-5c4a-4ad3-ab98-d15c192cccc2\",\"contextId\":\"a05120cf-d026-45b0-bcdc-e42eac91631c\",\"artifact\":{\"artifactId\":\"753f2fc4-bb26-4b05-9b4e-b0d65548641f\",\"parts\":[{\"data\":{\"schema\":\"lng.local.task_progress/v0\",\"kind\":\"task_progress\",\"step_id\":\"retrieve\",\"state\":\"running\",\"progress\":{\"link\":\"retrieve\",\"milestone\":\"向量检索进行中\",\"percent\":37},\"parallel\":{\"group\":\"retrieve\",\"branches\":{\"keyword\":\"running\",\"vector\":\"running\"}}},\"mediaType\":\"application/json\"}]}}}\n\ndata: {\"artifactUpdate\":{\"taskId\":\"c729ede7-5c4a-4ad3-ab98-d15c192cccc2\",\"contextId\":\"a05120cf-d026-45b0-bcdc-e42eac91631c\",\"artifact\":{\"artifactId\":\"aac0b513-27b4-401a-9677-84d948b6ad30\",\"parts\":[{\"data\":{\"schema\":\"lng.local.task_progress/v0\",\"kind\":\"task_progress\",\"step_id\":\"retrieve\",\"state\":\"running\",\"progress\":{\"link\":\"retrieve\",\"milestone\":\"关键词检索已完成\",\"percent\":37},\"parallel\":{\"group\":\"retrieve\",\"branches\":{\"keyword\":\"done\",\"vector\":\"running\"}}},\"mediaType\":\"application/json\"}]}}}\n\ndata: {\"artifactUpdate\":{\"taskId\":\"c729ede7-5c4a-4ad3-ab98-d15c192cccc2\",\"contextId\":\"a05120cf-d026-45b0-bcdc-e42eac91631c\",\"artifact\":{\"artifactId\":\"e4cd9b31-5971-4a4f-ba78-668ba76f289b\",\"parts\":[{\"data\":{\"schema\":\"lng.local.task_progress/v0\",\"kind\":\"task_progress\",\"step_id\":\"retrieve\",\"state\":\"done\",\"progress\":{\"link\":\"retrieve\",\"milestone\":\"关键词与向量检索已完成\",\"percent\":50},\"parallel\":{\"group\":\"retrieve\",\"branches\":{\"keyword\":\"done\",\"vector\":\"done\"}}},\"mediaType\":\"application/json\"}]}}}\n\ndata: {\"artifactUpdate\":{\"taskId\":\"c729ede7-5c4a-4ad3-ab98-d15c192cccc2\",\"contextId\":\"a05120cf-d026-45b0-bcdc-e42eac91631c\",\"artifact\":{\"artifactId\":\"6b09889a-878f-4701-a541-f966f2a04d7f\",\"parts\":[{\"data\":{\"schema\":\"lng.local.task_progress/v0\",\"kind\":\"task_progress\",\"step_id\":\"evidence\",\"state\":\"running\",\"progress\":{\"link\":\"evidence\",\"milestone\":\"证据汇总\",\"percent\":62}},\"mediaType\":\"application/json\"}]}}}\n\ndata: {\"artifactUpdate\":{\"taskId\":\"c729ede7-5c4a-4ad3-ab98-d15c192cccc2\",\"contextId\":\"a05120cf-d026-45b0-bcdc-e42eac91631c\",\"artifact\":{\"artifactId\":\"93f3ab60-7a55-4c49-ac8b-733df20af22a\",\"parts\":[{\"data\":{\"schema\":\"lng.local.task_progress/v0\",\"kind\":\"task_progress\",\"step_id\":\"evidence\",\"state\":\"done\",\"progress\":{\"link\":\"evidence\",\"milestone\":\"证据汇总\",\"percent\":75}},\"mediaType\":\"application/json\"}]}}}\n\ndata: {\"artifactUpdate\":{\"taskId\":\"c729ede7-5c4a-4ad3-ab98-d15c192cccc2\",\"contextId\":\"a05120cf-d026-45b0-bcdc-e42eac91631c\",\"artifact\":{\"artifactId\":\"bfce5343-89e6-4c71-be3c-c3b11ebb9ce4\",\"parts\":[{\"data\":{\"schema\":\"lng.local.task_progress/v0\",\"kind\":\"task_progress\",\"step_id\":\"answer\",\"state\":\"running\",\"progress\":{\"link\":\"answer\",\"milestone\":\"答案生成\",\"percent\":87}},\"mediaType\":\"application/json\"}]}}}\n\ndata: {\"artifactUpdate\":{\"taskId\":\"c729ede7-5c4a-4ad3-ab98-d15c192cccc2\",\"contextId\":\"a05120cf-d026-45b0-bcdc-e42eac91631c\",\"artifact\":{\"artifactId\":\"dc54184c-09f0-4bdd-83b1-fc6f95272ccc\",\"parts\":[{\"data\":{\"schema\":\"lng.local.task_progress/v0\",\"kind\":\"task_progress\",\"step_id\":\"answer\",\"state\":\"done\",\"progress\":{\"link\":\"answer\",\"milestone\":\"答案生成\",\"percent\":99}},\"mediaType\":\"application/json\"}]}}}\n\ndata: {\"artifactUpdate\":{\"taskId\":\"c729ede7-5c4a-4ad3-ab98-d15c192cccc2\",\"contextId\":\"a05120cf-d026-45b0-bcdc-e42eac91631c\",\"artifact\":{\"artifactId\":\"d6ac34ee-5273-4631-9afb-30065fabe979\",\"parts\":[{\"data\":{\"schema\":\"lng.station.worker.output/v1\",\"status\":\"completed\",\"output\":{\"answer_status\":\"answered\",\"question_type\":\"概念原理类\",\"paths_used\":[\"keyword\",\"vector\"],\"citations\":[{\"leaf_id\":\"kb-safety-2026-c6bfc482a961\",\"doc_name\":\"国家管网集团站场设备设施泄漏管理细则\",\"title_name\":\"第一章 总则\",\"locator\":\"第三条（二）\",\"quote\":\"术语与定义（二）逸散性泄漏主要是介质从装置的阀门、法兰、机泵、人孔等密闭系统密封处发生非预期或隐蔽泄漏。\",\"level\":\"集团级\"},{\"leaf_id\":\"kb-safety-2026-d27b7d04f1ad\",\"doc_name\":\"国家管网集团站场设备设施泄漏管理细则\",\"title_name\":\"第一章 总则\",\"locator\":\"第三条（三）\",\"quote\":\"术语与定义（三）突发性泄漏主要是设备设施失效或施工、操作不当导致介质非计划、不受控制地以泼溅、喷涌、溢出等形式从储罐、管道、容器及其它用于转移介质的设施进入周围空间。\",\"level\":\"集团级\"},{\"leaf_id\":\"kb-safety-2026-3f095f89f206\",\"doc_name\":\"国家管网集团站场设备设施泄漏管理细则\",\"title_name\":\"第一章 总则\",\"locator\":\"第三条（一）\",\"quote\":\"术语与定义（一）泄漏不允许介质漏出部位出现了介质漏出的现象，允许有一定漏量的部位超过了规定的值。\",\"level\":\"集团级\"}],\"conflicts\":[],\"suggest_intent\":null,\"ontology\":{\"adapter\":\"empty\",\"ran\":false,\"called_remote\":false,\"aligned\":[],\"leaf_ids\":[]}},\"progress\":{\"link\":\"answer\",\"milestone\":\"答案生成\",\"percent\":100},\"speech\":\"术语与定义（二）逸散性泄漏主要是介质从装置的阀门、法兰、机泵、人孔等密闭系统密封处发生非预期或隐蔽泄漏。\\n出处：《国家管网集团站场设备设施泄漏管理细则》第三条（二）。\\n\\n术语与定义（三）突发性泄漏主要是设备设施失效或施工、操作不当导致介质非计划、不受控制地以泼溅、喷涌、溢出等形式从储罐、管道、容器及其它用于转移介质的设施进入周围空间。\\n出处：《国家管网集团站场设备设施泄漏管理细则》第三条（三）。\\n\\n术语与定义（一）泄漏不允许介质漏出部位出现了介质漏出的现象，允许有一定漏量的部位超过了规定的值。\\n出处：《国家管网集团站场设备设施泄漏管理细则》第三条（一）。\",\"options\":[],\"delegate_to\":null},\"mediaType\":\"application/json\"}]}}}\n\ndata: {\"statusUpdate\":{\"taskId\":\"c729ede7-5c4a-4ad3-ab98-d15c192cccc2\",\"contextId\":\"a05120cf-d026-45b0-bcdc-e42eac91631c\",\"status\":{\"state\":\"TASK_STATE_COMPLETED\",\"message\":{\"messageId\":\"ed527f86-4ccd-42d4-b6ec-570d3caea197\",\"role\":\"ROLE_AGENT\",\"parts\":[{\"text\":\"术语与定义（二）逸散性泄漏主要是介质从装置的阀门、法兰、机泵、人孔等密闭系统密封处发生非预期或隐蔽泄漏。\\n出处：《国家管网集团站场设备设施泄漏管理细则》第三条（二）。\\n\\n术语与定义（三）突发性泄漏主要是设备设施失效或施工、操作不当导致介质非计划、不受控制地以泼溅、喷涌、溢出等形式从储罐、管道、容器及其它用于转移介质的设施进入周围空间。\\n出处：《国家管网集团站场设备设施泄漏管理细则》第三条（三）。\\n\\n术语与定义（一）泄漏不允许介质漏出部位出现了介质漏出的现象，允许有一定漏量的部位超过了规定的值。\\n出处：《国家管网集团站场设备设施泄漏管理细则》第三条（一）。\"}],\"taskId\":\"c729ede7-5c4a-4ad3-ab98-d15c192cccc2\",\"contextId\":\"a05120cf-d026-45b0-bcdc-e42eac91631c\"}}}}\n\n",
+  "frames": [
+    {
+      "task": {
+        "id": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+        "contextId": "a05120cf-d026-45b0-bcdc-e42eac91631c",
+        "status": {
+          "state": "TASK_STATE_WORKING",
+          "message": {
+            "messageId": "1bd394c7-b2d5-4ee8-a2cd-c9b47b5bcc80",
+            "role": "ROLE_AGENT",
+            "parts": [
+              {
+                "text": "正在检索安全经验知识。"
+              }
+            ],
+            "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+            "contextId": "a05120cf-d026-45b0-bcdc-e42eac91631c"
+          }
+        },
+        "artifacts": []
+      }
+    },
+    {
+      "artifactUpdate": {
+        "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+        "contextId": "a05120cf-d026-45b0-bcdc-e42eac91631c",
+        "artifact": {
+          "artifactId": "9dba51a1-38cb-4197-a7e9-b504fe32f573",
+          "parts": [
+            {
+              "data": {
+                "schema": "lng.local.task_path/v0",
+                "kind": "task_path",
+                "route": "knowledge",
+                "compound": false,
+                "steps": [
+                  {
+                    "id": "understand",
+                    "name": "任务理解",
+                    "order": 1,
+                    "state": "done",
+                    "parallel_group": null
+                  },
+                  {
+                    "id": "retrieve",
+                    "name": "关键词与向量检索",
+                    "order": 2,
+                    "state": "pending",
+                    "parallel_group": "retrieve"
+                  },
+                  {
+                    "id": "evidence",
+                    "name": "证据汇总",
+                    "order": 3,
+                    "state": "pending",
+                    "parallel_group": null
+                  },
+                  {
+                    "id": "answer",
+                    "name": "答案生成",
+                    "order": 4,
+                    "state": "pending",
+                    "parallel_group": null
+                  }
+                ]
+              },
+              "mediaType": "application/json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "artifactUpdate": {
+        "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+        "contextId": "a05120cf-d026-45b0-bcdc-e42eac91631c",
+        "artifact": {
+          "artifactId": "b0f29249-664c-402c-a3ab-92d2bc796874",
+          "parts": [
+            {
+              "data": {
+                "schema": "lng.local.task_progress/v0",
+                "kind": "task_progress",
+                "step_id": "retrieve",
+                "state": "running",
+                "progress": {
+                  "link": "retrieve",
+                  "milestone": "关键词检索进行中",
+                  "percent": 37
+                },
+                "parallel": {
+                  "group": "retrieve",
+                  "branches": {
+                    "keyword": "running"
+                  }
+                }
+              },
+              "mediaType": "application/json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "artifactUpdate": {
+        "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+        "contextId": "a05120cf-d026-45b0-bcdc-e42eac91631c",
+        "artifact": {
+          "artifactId": "753f2fc4-bb26-4b05-9b4e-b0d65548641f",
+          "parts": [
+            {
+              "data": {
+                "schema": "lng.local.task_progress/v0",
+                "kind": "task_progress",
+                "step_id": "retrieve",
+                "state": "running",
+                "progress": {
+                  "link": "retrieve",
+                  "milestone": "向量检索进行中",
+                  "percent": 37
+                },
+                "parallel": {
+                  "group": "retrieve",
+                  "branches": {
+                    "keyword": "running",
+                    "vector": "running"
+                  }
+                }
+              },
+              "mediaType": "application/json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "artifactUpdate": {
+        "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+        "contextId": "a05120cf-d026-45b0-bcdc-e42eac91631c",
+        "artifact": {
+          "artifactId": "aac0b513-27b4-401a-9677-84d948b6ad30",
+          "parts": [
+            {
+              "data": {
+                "schema": "lng.local.task_progress/v0",
+                "kind": "task_progress",
+                "step_id": "retrieve",
+                "state": "running",
+                "progress": {
+                  "link": "retrieve",
+                  "milestone": "关键词检索已完成",
+                  "percent": 37
+                },
+                "parallel": {
+                  "group": "retrieve",
+                  "branches": {
+                    "keyword": "done",
+                    "vector": "running"
+                  }
+                }
+              },
+              "mediaType": "application/json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "artifactUpdate": {
+        "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+        "contextId": "a05120cf-d026-45b0-bcdc-e42eac91631c",
+        "artifact": {
+          "artifactId": "e4cd9b31-5971-4a4f-ba78-668ba76f289b",
+          "parts": [
+            {
+              "data": {
+                "schema": "lng.local.task_progress/v0",
+                "kind": "task_progress",
+                "step_id": "retrieve",
+                "state": "done",
+                "progress": {
+                  "link": "retrieve",
+                  "milestone": "关键词与向量检索已完成",
+                  "percent": 50
+                },
+                "parallel": {
+                  "group": "retrieve",
+                  "branches": {
+                    "keyword": "done",
+                    "vector": "done"
+                  }
+                }
+              },
+              "mediaType": "application/json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "artifactUpdate": {
+        "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+        "contextId": "a05120cf-d026-45b0-bcdc-e42eac91631c",
+        "artifact": {
+          "artifactId": "6b09889a-878f-4701-a541-f966f2a04d7f",
+          "parts": [
+            {
+              "data": {
+                "schema": "lng.local.task_progress/v0",
+                "kind": "task_progress",
+                "step_id": "evidence",
+                "state": "running",
+                "progress": {
+                  "link": "evidence",
+                  "milestone": "证据汇总",
+                  "percent": 62
+                }
+              },
+              "mediaType": "application/json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "artifactUpdate": {
+        "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+        "contextId": "a05120cf-d026-45b0-bcdc-e42eac91631c",
+        "artifact": {
+          "artifactId": "93f3ab60-7a55-4c49-ac8b-733df20af22a",
+          "parts": [
+            {
+              "data": {
+                "schema": "lng.local.task_progress/v0",
+                "kind": "task_progress",
+                "step_id": "evidence",
+                "state": "done",
+                "progress": {
+                  "link": "evidence",
+                  "milestone": "证据汇总",
+                  "percent": 75
+                }
+              },
+              "mediaType": "application/json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "artifactUpdate": {
+        "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+        "contextId": "a05120cf-d026-45b0-bcdc-e42eac91631c",
+        "artifact": {
+          "artifactId": "bfce5343-89e6-4c71-be3c-c3b11ebb9ce4",
+          "parts": [
+            {
+              "data": {
+                "schema": "lng.local.task_progress/v0",
+                "kind": "task_progress",
+                "step_id": "answer",
+                "state": "running",
+                "progress": {
+                  "link": "answer",
+                  "milestone": "答案生成",
+                  "percent": 87
+                }
+              },
+              "mediaType": "application/json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "artifactUpdate": {
+        "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+        "contextId": "a05120cf-d026-45b0-bcdc-e42eac91631c",
+        "artifact": {
+          "artifactId": "dc54184c-09f0-4bdd-83b1-fc6f95272ccc",
+          "parts": [
+            {
+              "data": {
+                "schema": "lng.local.task_progress/v0",
+                "kind": "task_progress",
+                "step_id": "answer",
+                "state": "done",
+                "progress": {
+                  "link": "answer",
+                  "milestone": "答案生成",
+                  "percent": 99
+                }
+              },
+              "mediaType": "application/json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "artifactUpdate": {
+        "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+        "contextId": "a05120cf-d026-45b0-bcdc-e42eac91631c",
+        "artifact": {
+          "artifactId": "d6ac34ee-5273-4631-9afb-30065fabe979",
+          "parts": [
+            {
+              "data": {
+                "schema": "lng.station.worker.output/v1",
+                "status": "completed",
+                "output": {
+                  "answer_status": "answered",
+                  "question_type": "概念原理类",
+                  "paths_used": [
+                    "keyword",
+                    "vector"
+                  ],
+                  "citations": [
+                    {
+                      "leaf_id": "kb-safety-2026-c6bfc482a961",
+                      "doc_name": "国家管网集团站场设备设施泄漏管理细则",
+                      "title_name": "第一章 总则",
+                      "locator": "第三条（二）",
+                      "quote": "术语与定义（二）逸散性泄漏主要是介质从装置的阀门、法兰、机泵、人孔等密闭系统密封处发生非预期或隐蔽泄漏。",
+                      "level": "集团级"
+                    },
+                    {
+                      "leaf_id": "kb-safety-2026-d27b7d04f1ad",
+                      "doc_name": "国家管网集团站场设备设施泄漏管理细则",
+                      "title_name": "第一章 总则",
+                      "locator": "第三条（三）",
+                      "quote": "术语与定义（三）突发性泄漏主要是设备设施失效或施工、操作不当导致介质非计划、不受控制地以泼溅、喷涌、溢出等形式从储罐、管道、容器及其它用于转移介质的设施进入周围空间。",
+                      "level": "集团级"
+                    },
+                    {
+                      "leaf_id": "kb-safety-2026-3f095f89f206",
+                      "doc_name": "国家管网集团站场设备设施泄漏管理细则",
+                      "title_name": "第一章 总则",
+                      "locator": "第三条（一）",
+                      "quote": "术语与定义（一）泄漏不允许介质漏出部位出现了介质漏出的现象，允许有一定漏量的部位超过了规定的值。",
+                      "level": "集团级"
+                    }
+                  ],
+                  "conflicts": [],
+                  "suggest_intent": null,
+                  "ontology": {
+                    "adapter": "empty",
+                    "ran": false,
+                    "called_remote": false,
+                    "aligned": [],
+                    "leaf_ids": []
+                  }
+                },
+                "progress": {
+                  "link": "answer",
+                  "milestone": "答案生成",
+                  "percent": 100
+                },
+                "speech": "术语与定义（二）逸散性泄漏主要是介质从装置的阀门、法兰、机泵、人孔等密闭系统密封处发生非预期或隐蔽泄漏。\n出处：《国家管网集团站场设备设施泄漏管理细则》第三条（二）。\n\n术语与定义（三）突发性泄漏主要是设备设施失效或施工、操作不当导致介质非计划、不受控制地以泼溅、喷涌、溢出等形式从储罐、管道、容器及其它用于转移介质的设施进入周围空间。\n出处：《国家管网集团站场设备设施泄漏管理细则》第三条（三）。\n\n术语与定义（一）泄漏不允许介质漏出部位出现了介质漏出的现象，允许有一定漏量的部位超过了规定的值。\n出处：《国家管网集团站场设备设施泄漏管理细则》第三条（一）。",
+                "options": [],
+                "delegate_to": null
+              },
+              "mediaType": "application/json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "statusUpdate": {
+        "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+        "contextId": "a05120cf-d026-45b0-bcdc-e42eac91631c",
+        "status": {
+          "state": "TASK_STATE_COMPLETED",
+          "message": {
+            "messageId": "ed527f86-4ccd-42d4-b6ec-570d3caea197",
+            "role": "ROLE_AGENT",
+            "parts": [
+              {
+                "text": "术语与定义（二）逸散性泄漏主要是介质从装置的阀门、法兰、机泵、人孔等密闭系统密封处发生非预期或隐蔽泄漏。\n出处：《国家管网集团站场设备设施泄漏管理细则》第三条（二）。\n\n术语与定义（三）突发性泄漏主要是设备设施失效或施工、操作不当导致介质非计划、不受控制地以泼溅、喷涌、溢出等形式从储罐、管道、容器及其它用于转移介质的设施进入周围空间。\n出处：《国家管网集团站场设备设施泄漏管理细则》第三条（三）。\n\n术语与定义（一）泄漏不允许介质漏出部位出现了介质漏出的现象，允许有一定漏量的部位超过了规定的值。\n出处：《国家管网集团站场设备设施泄漏管理细则》第三条（一）。"
+              }
+            ],
+            "taskId": "c729ede7-5c4a-4ad3-ab98-d15c192cccc2",
+            "contextId": "a05120cf-d026-45b0-bcdc-e42eac91631c"
+          }
+        }
+      }
+    }
+  ],
+  "verification": {
+    "ok": true,
+    "checks": [
+      "task WORKING",
+      "task_path",
+      "progress>=2",
+      "worker output",
+      "statusUpdate COMPLETED"
+    ],
+    "errors": []
+  }
+}
