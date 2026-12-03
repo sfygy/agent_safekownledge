@@ -30,3 +30,20 @@ class G1DataContractPlaceholderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+from unittest.mock import patch
+
+
+class G1FormalExitTests(unittest.TestCase):
+    def test_formal_batch_exit_zero_with_unmapped(self) -> None:
+        with patch(
+            "scripts.confirm_g1_data_contract._is_example_placeholder",
+            return_value=False,
+        ):
+            _report, exit_code = validate_contract(
+                leaves_path=ROOT / "artifacts/phase2/leaves.jsonl",
+                manifest_path=ROOT / "artifacts/phase2/leaf_manifest.json",
+                questions_path=ROOT / "处理文件/泄漏细则测试用例.jsonl",
+            )
+        self.assertEqual(exit_code, 0)
+

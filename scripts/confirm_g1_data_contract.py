@@ -23,13 +23,14 @@ DEFAULT_DOC = ROOT / "docs" / "评测脚本" / "gate1_G1.0_数据契约确认.md
 
 MANIFEST_SOURCE_KEYS = ("doc_id", "doc_name", "level", "valid", "sha256", "pages")
 
-QUESTION_JSONL_REQUIRED = (
+QUESTION_JSONL_BASE_REQUIRED = (
     "case_id",
     "question",
     "question_type",
-    "expected_citations",
     "doc_name",
 )
+
+QUESTION_JSONL_OPTIONAL_ANSWER = ("correct_leaf_ids", "correct_locators", "expected_citations")
 
 EVAL_EXCEL_COLUMNS = (
     "question_id",
@@ -99,9 +100,10 @@ def _read_questions(path: Path) -> list[dict[str, object]]:
             if not line.strip():
                 continue
             record = json.loads(line)
-            missing = [field for field in QUESTION_JSONL_REQUIRED if field not in record]
+            missing = [field for field in QUESTION_JSONL_BASE_REQUIRED if field not in record]
             if missing:
                 raise SystemExit(f"questions line {line_number}: missing fields {missing}")
+
             records.append(record)
     return records
 
@@ -114,21 +116,6 @@ def _manifest_doc_id(manifest: dict[str, object]) -> str:
         if key not in source:
             raise SystemExit(f"manifest.source_pdf missing {key}")
     return str(source["doc_id"])
-
-
-def _citation_tokens(record: dict[str, object]) -> list[str]:
-    raw = record.get("expected_citations", [])
-    tokens: list[str] = []
-    if isinstance(raw, list):
-        for item in raw:
-            text = str(item).strip()
-            if text:
-                tokens.append(text)
-    else:
-        text = str(raw).strip()
-        if text:
-            tokens.append(text)
-    return tokens
 
 
 def _build_leaf_indexes(
@@ -148,36 +135,65 @@ def _build_leaf_indexes(
     return by_id, locator_to_ids
 
 
+
+def _split_answer_tokens(raw: object) -> list[str]:
+    if raw is None:
+        return []
+    if isinstance(raw, list):
+        tokens: list[str] = []
+        for item in raw:
+            tokens.extend(_split_answer_tokens(item))
+        return tokens
+    text = str(raw).strip()
+    if not text:
+        return []
+    parts = re.split(r"[;,]", text)
+    return [part.strip() for part in parts if part.strip()]
+
+
+def _ground_truth_tokens(record: dict[str, object]) -> list[str]:
+    merged: list[str] = []
+    merged.extend(_split_answer_tokens(record.get("correct_leaf_ids")))
+    merged.extend(_split_answer_tokens(record.get("correct_locators")))
+    if record.get("expected_citations") is not None:
+        merged.extend(_split_answer_tokens(record.get("expected_citations")))
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for token in merged:
+        if token not in seen:
+            seen.add(token)
+            ordered.append(token)
+    return ordered
+
+
 def _classify_question_mapping(
     record: dict[str, object],
     *,
     leaf_by_id: dict[str, dict[str, object]],
     locator_to_id: dict[str, str],
 ) -> tuple[str, list[str], list[str]]:
-    """Gate §3.4 整题裁决：全部 token 成功才 ok，否则整题 unmapped。"""
-    tokens = _citation_tokens(record)
+    """Gate §3.4：合并 correct_leaf_ids/correct_locators；映射后校验 valid。"""
+    tokens = _ground_truth_tokens(record)
     if not tokens:
         return "unmapped_empty", [], []
 
+    mapped_ids: list[str] = []
     failures: list[str] = []
     for token in tokens:
         if LEAF_ID_PATTERN.fullmatch(token):
             if token not in leaf_by_id:
                 failures.append(token)
+            else:
+                mapped_ids.append(token)
             continue
         leaf_id = locator_to_id.get(token)
         if leaf_id is None:
             failures.append(token)
+        else:
+            mapped_ids.append(leaf_id)
 
     if failures:
         return "unmapped_locator", [], failures
-
-    mapped_ids: list[str] = []
-    for token in tokens:
-        if LEAF_ID_PATTERN.fullmatch(token):
-            mapped_ids.append(token)
-        else:
-            mapped_ids.append(locator_to_id[token])
 
     excel_doc = str(record.get("doc_name", "")).strip()
     if excel_doc:
@@ -185,19 +201,25 @@ def _classify_question_mapping(
             if str(leaf_by_id[leaf_id].get("doc_name", "")).strip() != excel_doc:
                 return "unmapped_locator", [], [f"doc_name mismatch @ {leaf_id}"]
 
+    for leaf_id in mapped_ids:
+        if str(leaf_by_id[leaf_id].get("valid", "")).strip() != "现行":
+            return "not_current", [], [leaf_id]
+
     return "ok", mapped_ids, []
 
 
+
 def _map_question_row(record: dict[str, object]) -> dict[str, object]:
-    citations = record.get("expected_citations", [])
-    if isinstance(citations, list):
-        correct_locators = ";".join(str(item) for item in citations)
-    else:
-        correct_locators = str(citations)
+    leaf_raw = record.get("correct_leaf_ids", "")
+    loc_raw = record.get("correct_locators")
+    if loc_raw is None and record.get("expected_citations") is not None:
+        loc_raw = record.get("expected_citations")
+    correct_leaf_ids = ";".join(_split_answer_tokens(leaf_raw))
+    correct_locators = ";".join(_split_answer_tokens(loc_raw))
     return {
         "question_id": record["case_id"],
         "question": record["question"],
-        "correct_leaf_ids": "",
+        "correct_leaf_ids": correct_leaf_ids,
         "correct_locators": correct_locators,
         "doc_name": record["doc_name"],
         "question_type": record["question_type"],
@@ -245,6 +267,7 @@ def validate_contract(
     mapped_ok: list[str] = []
     unmapped_empty: list[str] = []
     unmapped_locator: list[dict[str, object]] = []
+    not_current: list[dict[str, object]] = []
 
     for record in questions:
         qid = str(record["case_id"])
@@ -257,20 +280,28 @@ def validate_contract(
             mapped_ok.append(qid)
         elif status == "unmapped_empty":
             unmapped_empty.append(qid)
+        elif status == "not_current":
+            not_current.append(
+                {
+                    "question_id": qid,
+                    "ground_truth_tokens": _ground_truth_tokens(record),
+                    "non_current_leaf_ids": failures,
+                }
+            )
         else:
             unmapped_locator.append(
                 {
                     "question_id": qid,
-                    "expected_citations": _citation_tokens(record),
+                    "ground_truth_tokens": _ground_truth_tokens(record),
                     "failed_tokens": failures,
                 }
             )
 
-    exit_code = 0
-    if unmapped_empty or unmapped_locator:
-        exit_code = 1
-
     example = _is_example_placeholder(leaves_path, manifest_path, questions_path)
+    # 示例默认路径：有逐题 unmapped 时退出 1（演练）。正式批次：格式合法即 0，unmapped 只写入报告。
+    exit_code = 0
+    if example and (unmapped_empty or unmapped_locator or not_current):
+        exit_code = 1
 
     report = {
         "leaves_role": "baseline_reference",
@@ -286,12 +317,16 @@ def validate_contract(
         "ground_truth_mapping_ok": len(mapped_ok),
         "ground_truth_unmapped_empty": len(unmapped_empty),
         "ground_truth_unmapped_locator": len(unmapped_locator),
+        "ground_truth_not_current": len(not_current),
         "questions_mapped_ok": mapped_ok,
         "questions_unmapped_empty": unmapped_empty,
         "questions_unmapped_locator": unmapped_locator,
+        "questions_ground_truth_not_current": not_current,
+        "valid_questions_estimated": len(mapped_ok),
         "leaf_fields": list(LEAF_FIELDS),
         "manifest_source_pdf_keys": list(MANIFEST_SOURCE_KEYS),
-        "question_jsonl_required": list(QUESTION_JSONL_REQUIRED),
+        "question_jsonl_required": list(QUESTION_JSONL_BASE_REQUIRED),
+        "question_jsonl_optional_answer": list(QUESTION_JSONL_OPTIONAL_ANSWER),
         "eval_columns": list(EVAL_EXCEL_COLUMNS),
         "eval_answer_separators": list(EVAL_ANSWER_SEPARATORS),
         "eval_rule_at_least_one_answer_column": "correct_leaf_ids | correct_locators",
@@ -315,7 +350,7 @@ def render_doc(report: dict[str, object]) -> str:
         if not isinstance(row, dict):
             continue
         qid = row.get("question_id", "")
-        cites = row.get("expected_citations", [])
+        cites = row.get("ground_truth_tokens", row.get("expected_citations", []))
         failed = row.get("failed_tokens", [])
         mismatch_lines += f"- `{qid}`：引用 {cites!r}，无法映射 token {failed!r}\n"
     if not mismatch_lines:
@@ -343,9 +378,9 @@ G1.0 本阶段完成标准：**三种输入格式已定**、与后续评测 Exce
 """
 
     official_note = (
-        "正式团队批次：需 `ground_truth_mapping_ok == question_count` 且无 unmapped 后，方可进入 G1.4 准确率评测。"
+        "正式团队批次：存在 unmapped / not_current 时脚本仍退出 0；评测时逐题移出有效分母，其余题照常计准确率。"
         if not example
-        else "正式开评前须替换示例文件并在团队数据上再次运行本脚本直至退出码 0。"
+        else "正式开评前须替换示例文件；正式批次对账报告中的 unmapped 与 not_current 仅作分母排除清单。"
     )
 
     leaf_fields = report.get("leaf_fields", list(LEAF_FIELDS))
@@ -438,13 +473,17 @@ G1.0 本阶段完成标准：**三种输入格式已定**、与后续评测 Exce
 
 `question_id`：{", ".join(f"`{q}`" for q in empty_ids) if empty_ids else "（无）"}
 
+### 标准答案非 `现行`（{report.get("ground_truth_not_current", 0)} 道）
+
+整题记 `ground_truth_not_current`，不进入有效题分母。
+
 ### locator 未对齐示例题（{report["ground_truth_unmapped_locator"]} 道）
 
 典型原因：叶子 `locator` 已切到条、款（如 `第十九条（一）`），示例仍写 `第十九条`、`附件 1` 等。
 
 {mismatch_lines}
 
-`confirm_g1_data_contract.py` 存在 unmapped 时退出码 **1** 并列出上表。{official_note}
+**退出码**：示例默认路径且存在 unmapped/not_current → **1**；正式批次格式合法 → **0**（unmapped 写入报告）。{official_note}
 
 本文件由 `scripts/confirm_g1_data_contract.py --write-doc` 生成。
 """
@@ -479,7 +518,7 @@ def main() -> int:
         print(
             json.dumps(
                 {
-                    "error": "ground_truth_mapping_incomplete",
+                    "error": "example_placeholder_mapping_incomplete",
                     "unmapped_empty": report["questions_unmapped_empty"],
                     "unmapped_locator": report["questions_unmapped_locator"],
                 },
