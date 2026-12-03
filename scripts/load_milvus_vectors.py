@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -29,11 +28,10 @@ from app.storage_mapping import (
     MILVUS_VECTOR_SOURCE_FIELD,
 )
 from app.text_embedder import BgeTextEmbedder
+from scripts.load_guards import guard_milvus_load, kingbase_database_name
 
 
 DEFAULT_JSONL = ROOT / "artifacts" / "phase2" / "leaves.jsonl"
-CONTAINER = "kingbase"
-KSQL = "/home/kingbase/install/kingbase/bin/ksql"
 
 
 def _read_leaves(path: Path) -> list[dict[str, object]]:
@@ -62,51 +60,35 @@ def _ensure_collection(client: MilvusClient) -> None:
 
 
 def _kingbase_text(leaf_id: str) -> str:
-    password = os.getenv("KINGBASE_PASSWORD", "").strip()
-    if password:
-        import psycopg
+    import psycopg
 
-        with psycopg.connect(
-            host=os.getenv("KINGBASE_HOST", "127.0.0.1"),
-            port=int(os.getenv("KINGBASE_PORT", "54321")),
-            user=os.getenv("KINGBASE_USER", "system"),
-            password=password,
-            dbname=os.getenv("KINGBASE_DB", "lng_kb"),
-            connect_timeout=10,
-        ) as connection:
-            row = connection.execute(
-                "SELECT text FROM kb.kb_leaf WHERE leaf_id = %s",
-                (leaf_id,),
-            ).fetchone()
-        if row is None or row[0] is None:
-            raise SystemExit(f"kingbase leaf text missing: {leaf_id}")
-        return str(row[0])
-
-    sql = f"SELECT text FROM kb.kb_leaf WHERE leaf_id = '{leaf_id}';"
-    completed = subprocess.run(
-        [
-            "docker",
-            "exec",
-            CONTAINER,
-            "bash",
-            "-lc",
-            f"export PGPASSWORD=\"$DB_PASSWORD\"; {KSQL} -U \"$DB_USER\" -d lng_kb -tA -c \"{sql}\"",
-        ],
-        check=False,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        capture_output=True,
-    )
-    if completed.returncode != 0:
-        raise SystemExit((completed.stderr or completed.stdout).strip())
-    return completed.stdout.strip()
+    with psycopg.connect(
+        host=os.getenv("KINGBASE_HOST", "127.0.0.1"),
+        port=int(os.getenv("KINGBASE_PORT", "54321")),
+        user=os.getenv("KINGBASE_USER", "system"),
+        password=os.environ["KINGBASE_PASSWORD"],
+        dbname=kingbase_database_name(),
+        connect_timeout=10,
+    ) as connection:
+        row = connection.execute(
+            "SELECT text FROM kb.kb_leaf WHERE leaf_id = %s",
+            (leaf_id,),
+        ).fetchone()
+    if row is None or row[0] is None:
+        raise SystemExit(f"kingbase leaf text missing: {leaf_id}")
+    return str(row[0])
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jsonl", type=Path, default=DEFAULT_JSONL)
+    parser.add_argument(
+        "--allow-baseline",
+        action="store_true",
+        help="显式允许写入生产 Milvus Collection clause_chunks",
+    )
     args = parser.parse_args()
+    guard_milvus_load(allow_baseline=args.allow_baseline)
     jsonl_path = args.jsonl if args.jsonl.is_absolute() else ROOT / args.jsonl
     records = _read_leaves(jsonl_path)
     settings = load_settings(ROOT)

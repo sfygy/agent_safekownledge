@@ -7,6 +7,8 @@ set. Review-only columns stay in the workbook and are not stored.
 
 from __future__ import annotations
 
+import os
+
 from app.leaf_schema import LEAF_FIELDS
 
 
@@ -46,7 +48,7 @@ KINGBASE_BATCH_TABLE = "kb.kb_ingest_batch"
 
 # The vector collection keeps only the join key and the embedding of text.
 # The sentence itself remains in KingbaseES and is not copied into Milvus.
-MILVUS_COLLECTION = "clause_chunks"
+MILVUS_COLLECTION = os.getenv("MILVUS_COLLECTION", "clause_chunks").strip() or "clause_chunks"
 MILVUS_PRIMARY_KEY = "leaf_id"
 MILVUS_VECTOR_FIELD = "vector"
 MILVUS_VECTOR_SOURCE_FIELD = "text"

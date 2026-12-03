@@ -9,8 +9,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -20,14 +18,12 @@ if str(ROOT) not in sys.path:
 
 from app.leaf_schema import LEAF_FIELDS, validate_leaf_record
 from app.storage_mapping import STRING_LIST_FIELDS
+from scripts.load_guards import guard_kingbase_load, kingbase_database_name
 
 
 DEFAULT_JSONL = ROOT / "artifacts" / "phase2" / "leaves.jsonl"
 DEFAULT_MANIFEST = ROOT / "artifacts" / "phase2" / "leaf_manifest.json"
 DEFAULT_SCHEMA = ROOT / "sql" / "kb_leaf.sql"
-CONTAINER = "kingbase"
-KSQL = "/home/kingbase/install/kingbase/bin/ksql"
-REMOTE_SQL = "/tmp/kb_leaf_load.sql"
 
 
 def _sql_literal(value: object) -> str:
@@ -187,13 +183,6 @@ def _data_statements(records: list[dict[str, object]], manifest: dict[str, objec
     return statements
 
 
-def _database_name() -> str:
-    name = os.getenv("KINGBASE_DB", "lng_kb")
-    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) is None:
-        raise SystemExit("KINGBASE_DB 只能包含字母、数字和下划线")
-    return name
-
-
 def _connect(dbname: str, *, autocommit: bool):
     import psycopg
 
@@ -216,7 +205,7 @@ def _database_missing(exc: BaseException) -> bool:
 def _ensure_database() -> str:
     import psycopg
 
-    target = _database_name()
+    target = kingbase_database_name()
     try:
         with _connect(target, autocommit=True):
             return target
@@ -257,21 +246,18 @@ def _load_via_psycopg(schema_sql: str, records: list[dict[str, object]], manifes
         raise SystemExit(f"loaded {loaded} leaves, expected {len(records)}")
 
 
-def _run(command: list[str]) -> None:
-    completed = subprocess.run(command, check=False, text=True, capture_output=True)
-    if completed.returncode != 0:
-        detail = (completed.stderr or completed.stdout).strip()
-        raise SystemExit(detail or f"command failed: {' '.join(command)}")
-    if completed.stdout.strip():
-        print(completed.stdout.strip())
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jsonl", type=Path, default=DEFAULT_JSONL)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--schema", type=Path, default=DEFAULT_SCHEMA)
+    parser.add_argument(
+        "--allow-baseline",
+        action="store_true",
+        help="显式允许写入生产 Kingbase 库 lng_kb",
+    )
     args = parser.parse_args()
+    guard_kingbase_load(allow_baseline=args.allow_baseline)
     jsonl_path = args.jsonl if args.jsonl.is_absolute() else ROOT / args.jsonl
     manifest_path = args.manifest if args.manifest.is_absolute() else ROOT / args.manifest
     schema_path = args.schema if args.schema.is_absolute() else ROOT / args.schema
@@ -279,39 +265,7 @@ def main() -> int:
     records = _read_jsonl(jsonl_path)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     schema_sql = schema_path.read_text(encoding="utf-8")
-    if os.getenv("KINGBASE_PASSWORD", "").strip():
-        _load_via_psycopg(schema_sql, records, manifest)
-        return 0
-
-    sql_path = ROOT / "artifacts" / "phase2" / "kb_leaf_load.sql"
-    sql_path.write_text(_build_sql(schema_sql, records, manifest), encoding="utf-8")
-
-    _run(["docker", "cp", str(sql_path), f"{CONTAINER}:{REMOTE_SQL}"])
-    _run(
-        [
-            "docker",
-            "exec",
-            CONTAINER,
-            "bash",
-            "-lc",
-            f"export PGPASSWORD=\"$DB_PASSWORD\"; {KSQL} -U \"$DB_USER\" -d lng_kb -v ON_ERROR_STOP=1 -f {REMOTE_SQL}",
-        ]
-    )
-    _run(
-        [
-            "docker",
-            "exec",
-            CONTAINER,
-            "bash",
-            "-lc",
-            (
-                "export PGPASSWORD=\"$DB_PASSWORD\"; "
-                f"{KSQL} -U \"$DB_USER\" -d lng_kb -c "
-                "\"SELECT count(*) AS leaf_count FROM kb.kb_leaf;\""
-            ),
-        ]
-    )
-    print(json.dumps({"database": "lng_kb", "table": "kb.kb_leaf", "loaded": len(records)}, ensure_ascii=False))
+    _load_via_psycopg(schema_sql, records, manifest)
     return 0
 
 
