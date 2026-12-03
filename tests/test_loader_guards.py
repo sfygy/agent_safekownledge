@@ -47,6 +47,13 @@ class LoaderGuardRejectionTests(unittest.TestCase):
                 guard_milvus_load(allow_baseline=False)
         self.assertIn("clause_chunks", str(ctx.exception))
 
+    def test_milvus_rejects_default_production_without_flag(self) -> None:
+        env = {"KINGBASE_PASSWORD": "secret"}
+        with patch.dict(os.environ, env, clear=True):
+            with self.assertRaises(SystemExit) as ctx:
+                guard_milvus_load(allow_baseline=False)
+        self.assertIn("clause_chunks", str(ctx.exception))
+
     def test_milvus_rejects_baseline_without_explicit_env(self) -> None:
         env = {"KINGBASE_PASSWORD": "secret"}
         with patch.dict(os.environ, env, clear=True):

@@ -21,7 +21,6 @@ from pymilvus import DataType, MilvusClient
 from app.config import load_settings
 from app.leaf_schema import validate_leaf_record
 from app.storage_mapping import (
-    MILVUS_COLLECTION,
     MILVUS_PRIMARY_KEY,
     MILVUS_VECTOR_DIMENSION,
     MILVUS_VECTOR_FIELD,
@@ -48,15 +47,15 @@ def _read_leaves(path: Path) -> list[dict[str, object]]:
     return records
 
 
-def _ensure_collection(client: MilvusClient) -> None:
-    if client.has_collection(MILVUS_COLLECTION):
-        client.drop_collection(MILVUS_COLLECTION)
+def _ensure_collection(client: MilvusClient, collection_name: str) -> None:
+    if client.has_collection(collection_name):
+        client.drop_collection(collection_name)
     schema = client.create_schema(auto_id=False, enable_dynamic_field=False)
     schema.add_field(MILVUS_PRIMARY_KEY, DataType.VARCHAR, is_primary=True, max_length=64)
     schema.add_field(MILVUS_VECTOR_FIELD, DataType.FLOAT_VECTOR, dim=MILVUS_VECTOR_DIMENSION)
     index = client.prepare_index_params()
     index.add_index(field_name=MILVUS_VECTOR_FIELD, index_type="AUTOINDEX", metric_type="COSINE")
-    client.create_collection(collection_name=MILVUS_COLLECTION, schema=schema, index_params=index)
+    client.create_collection(collection_name=collection_name, schema=schema, index_params=index)
 
 
 def _kingbase_text(leaf_id: str) -> str:
@@ -88,7 +87,7 @@ def main() -> int:
         help="显式允许写入生产 Milvus Collection clause_chunks",
     )
     args = parser.parse_args()
-    guard_milvus_load(allow_baseline=args.allow_baseline)
+    collection = guard_milvus_load(allow_baseline=args.allow_baseline)
     jsonl_path = args.jsonl if args.jsonl.is_absolute() else ROOT / args.jsonl
     records = _read_leaves(jsonl_path)
     settings = load_settings(ROOT)
@@ -98,19 +97,19 @@ def main() -> int:
         raise SystemExit("embedding dimension does not match the Milvus schema")
 
     client = MilvusClient(uri=settings.milvus_uri, token=settings.milvus_token or None)
-    _ensure_collection(client)
+    _ensure_collection(client, collection)
     client.insert(
-        MILVUS_COLLECTION,
+        collection,
         [
             {MILVUS_PRIMARY_KEY: record["leaf_id"], MILVUS_VECTOR_FIELD: vector}
             for record, vector in zip(records, vectors)
         ],
     )
-    client.flush(MILVUS_COLLECTION)
-    stats = client.get_collection_stats(MILVUS_COLLECTION)
+    client.flush(collection)
+    stats = client.get_collection_stats(collection)
     sample = records[0]
     hits = client.search(
-        collection_name=MILVUS_COLLECTION,
+        collection_name=collection,
         data=[vectors[0]],
         limit=1,
         output_fields=[MILVUS_PRIMARY_KEY],
@@ -121,7 +120,7 @@ def main() -> int:
     print(
         json.dumps(
             {
-                "collection": MILVUS_COLLECTION,
+                "collection": collection,
                 "entity_count": stats.get("row_count", stats),
                 "sample_leaf_id": hit_id,
                 "kingbase_text_matches": matched,

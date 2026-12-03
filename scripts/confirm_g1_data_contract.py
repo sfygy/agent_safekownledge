@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -13,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.leaf_schema import validate_leaf_record
+from app.leaf_schema import LEAF_FIELDS, validate_leaf_record
 
 DEFAULT_LEAVES = ROOT / "artifacts" / "phase2" / "leaves.jsonl"
 DEFAULT_MANIFEST = ROOT / "artifacts" / "phase2" / "leaf_manifest.json"
@@ -33,12 +34,18 @@ QUESTION_JSONL_REQUIRED = (
 EVAL_EXCEL_COLUMNS = (
     "question_id",
     "question",
+    "correct_leaf_ids",
     "correct_locators",
     "doc_name",
     "question_type",
     "notes",
 )
 
+EVAL_ANSWER_SEPARATORS = (";", ",")
+
+EXAMPLE_DEFAULT_PATHS = (DEFAULT_LEAVES, DEFAULT_MANIFEST, DEFAULT_QUESTIONS)
+
+# 占位问题 JSONL → 演练用 Excel 行；正式交付以团队 Excel 为准（可同时含 correct_leaf_ids）
 JSONL_TO_EVAL = {
     "case_id": "question_id",
     "question": "question",
@@ -47,6 +54,25 @@ JSONL_TO_EVAL = {
     "question_type": "question_type",
     "note": "notes",
 }
+
+EXCEL_ONLY_COLUMNS = ("correct_leaf_ids",)
+
+
+def _is_example_placeholder(
+    leaves_path: Path,
+    manifest_path: Path,
+    questions_path: Path,
+) -> bool:
+    try:
+        return (
+            leaves_path.resolve() == DEFAULT_LEAVES.resolve()
+            and manifest_path.resolve() == DEFAULT_MANIFEST.resolve()
+            and questions_path.resolve() == DEFAULT_QUESTIONS.resolve()
+        )
+    except OSError:
+        return False
+
+LEAF_ID_PATTERN = re.compile(r"^kb-safety-2026-[0-9a-f]{12}$")
 
 
 def _read_leaves(path: Path) -> list[dict[str, object]]:
@@ -90,6 +116,78 @@ def _manifest_doc_id(manifest: dict[str, object]) -> str:
     return str(source["doc_id"])
 
 
+def _citation_tokens(record: dict[str, object]) -> list[str]:
+    raw = record.get("expected_citations", [])
+    tokens: list[str] = []
+    if isinstance(raw, list):
+        for item in raw:
+            text = str(item).strip()
+            if text:
+                tokens.append(text)
+    else:
+        text = str(raw).strip()
+        if text:
+            tokens.append(text)
+    return tokens
+
+
+def _build_leaf_indexes(
+    leaves: list[dict[str, object]],
+) -> tuple[dict[str, dict[str, object]], dict[str, list[str]]]:
+    by_id: dict[str, dict[str, object]] = {}
+    locator_to_ids: dict[str, list[str]] = {}
+    for leaf in leaves:
+        leaf_id = str(leaf["leaf_id"])
+        by_id[leaf_id] = leaf
+        locator = str(leaf["locator"])
+        locator_to_ids.setdefault(locator, []).append(leaf_id)
+    ambiguous = {loc: ids for loc, ids in locator_to_ids.items() if len(ids) > 1}
+    if ambiguous:
+        sample = next(iter(ambiguous.items()))
+        raise SystemExit(f"ambiguous locator in baseline leaves: {sample[0]!r} -> {sample[1]}")
+    return by_id, locator_to_ids
+
+
+def _classify_question_mapping(
+    record: dict[str, object],
+    *,
+    leaf_by_id: dict[str, dict[str, object]],
+    locator_to_id: dict[str, str],
+) -> tuple[str, list[str], list[str]]:
+    """Gate §3.4 整题裁决：全部 token 成功才 ok，否则整题 unmapped。"""
+    tokens = _citation_tokens(record)
+    if not tokens:
+        return "unmapped_empty", [], []
+
+    failures: list[str] = []
+    for token in tokens:
+        if LEAF_ID_PATTERN.fullmatch(token):
+            if token not in leaf_by_id:
+                failures.append(token)
+            continue
+        leaf_id = locator_to_id.get(token)
+        if leaf_id is None:
+            failures.append(token)
+
+    if failures:
+        return "unmapped_locator", [], failures
+
+    mapped_ids: list[str] = []
+    for token in tokens:
+        if LEAF_ID_PATTERN.fullmatch(token):
+            mapped_ids.append(token)
+        else:
+            mapped_ids.append(locator_to_id[token])
+
+    excel_doc = str(record.get("doc_name", "")).strip()
+    if excel_doc:
+        for leaf_id in mapped_ids:
+            if str(leaf_by_id[leaf_id].get("doc_name", "")).strip() != excel_doc:
+                return "unmapped_locator", [], [f"doc_name mismatch @ {leaf_id}"]
+
+    return "ok", mapped_ids, []
+
+
 def _map_question_row(record: dict[str, object]) -> dict[str, object]:
     citations = record.get("expected_citations", [])
     if isinstance(citations, list):
@@ -99,6 +197,7 @@ def _map_question_row(record: dict[str, object]) -> dict[str, object]:
     return {
         "question_id": record["case_id"],
         "question": record["question"],
+        "correct_leaf_ids": "",
         "correct_locators": correct_locators,
         "doc_name": record["doc_name"],
         "question_type": record["question_type"],
@@ -111,7 +210,7 @@ def validate_contract(
     leaves_path: Path,
     manifest_path: Path,
     questions_path: Path,
-) -> dict[str, object]:
+) -> tuple[dict[str, object], int]:
     leaves = _read_leaves(leaves_path)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest_doc_id = _manifest_doc_id(manifest)
@@ -133,6 +232,9 @@ def validate_contract(
     if mismatched:
         raise SystemExit(f"{len(mismatched)} leaves have doc_id != manifest doc_id")
 
+    leaf_by_id, locator_to_ids = _build_leaf_indexes(leaves)
+    locator_to_id = {loc: ids[0] for loc, ids in locator_to_ids.items()}
+
     questions = _read_questions(questions_path)
     eval_rows = [_map_question_row(record) for record in questions]
     question_ids = [str(row["question_id"]) for row in eval_rows]
@@ -140,73 +242,211 @@ def validate_contract(
         dupes = [item for item, count in Counter(question_ids).items() if count > 1]
         raise SystemExit(f"duplicate question_id in questions JSONL: {dupes}")
 
-    questions_without_locators = [
-        str(row["question_id"])
-        for row in eval_rows
-        if not str(row["correct_locators"]).strip()
-    ]
+    mapped_ok: list[str] = []
+    unmapped_empty: list[str] = []
+    unmapped_locator: list[dict[str, object]] = []
 
-    return {
+    for record in questions:
+        qid = str(record["case_id"])
+        status, _leaf_ids, failures = _classify_question_mapping(
+            record,
+            leaf_by_id=leaf_by_id,
+            locator_to_id=locator_to_id,
+        )
+        if status == "ok":
+            mapped_ok.append(qid)
+        elif status == "unmapped_empty":
+            unmapped_empty.append(qid)
+        else:
+            unmapped_locator.append(
+                {
+                    "question_id": qid,
+                    "expected_citations": _citation_tokens(record),
+                    "failed_tokens": failures,
+                }
+            )
+
+    exit_code = 0
+    if unmapped_empty or unmapped_locator:
+        exit_code = 1
+
+    example = _is_example_placeholder(leaves_path, manifest_path, questions_path)
+
+    report = {
+        "leaves_role": "baseline_reference",
+        "inputs_are_example_placeholder": example,
+        "counts_for_official_accuracy": False if example else None,
         "leaves_path": str(leaves_path.relative_to(ROOT)),
         "manifest_path": str(manifest_path.relative_to(ROOT)),
         "questions_path": str(questions_path.relative_to(ROOT)),
+        "questions_role": "eval_placeholder_until_team_deliverable",
         "doc_id": manifest_doc_id,
         "leaf_count": len(leaves),
         "question_count": len(questions),
-        "questions_without_locators": questions_without_locators,
+        "ground_truth_mapping_ok": len(mapped_ok),
+        "ground_truth_unmapped_empty": len(unmapped_empty),
+        "ground_truth_unmapped_locator": len(unmapped_locator),
+        "questions_mapped_ok": mapped_ok,
+        "questions_unmapped_empty": unmapped_empty,
+        "questions_unmapped_locator": unmapped_locator,
+        "leaf_fields": list(LEAF_FIELDS),
+        "manifest_source_pdf_keys": list(MANIFEST_SOURCE_KEYS),
+        "question_jsonl_required": list(QUESTION_JSONL_REQUIRED),
         "eval_columns": list(EVAL_EXCEL_COLUMNS),
+        "eval_answer_separators": list(EVAL_ANSWER_SEPARATORS),
+        "eval_rule_at_least_one_answer_column": "correct_leaf_ids | correct_locators",
         "jsonl_to_eval_mapping": JSONL_TO_EVAL,
         "sample_eval_row": eval_rows[0] if eval_rows else {},
+        "contract_exit_code": exit_code,
     }
+    return report, exit_code
 
 
 def render_doc(report: dict[str, object]) -> str:
     mapping_lines = "\n".join(
-        f"| `{src}` | `{dst}` |"
-        for src, dst in JSONL_TO_EVAL.items()
+        f"| `{src}` | `{dst}` |" for src, dst in JSONL_TO_EVAL.items()
     )
     sample = json.dumps(report.get("sample_eval_row", {}), ensure_ascii=False, indent=2)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
+    example = bool(report.get("inputs_are_example_placeholder"))
+
+    mismatch_lines = ""
+    for row in report.get("questions_unmapped_locator", []):
+        if not isinstance(row, dict):
+            continue
+        qid = row.get("question_id", "")
+        cites = row.get("expected_citations", [])
+        failed = row.get("failed_tokens", [])
+        mismatch_lines += f"- `{qid}`：引用 {cites!r}，无法映射 token {failed!r}\n"
+    if not mismatch_lines:
+        mismatch_lines = "- （无 locator 级 unmapped）\n"
+
+    empty_ids = report.get("questions_unmapped_empty", [])
+    empty_note = (
+        "整题记 `unmapped_ground_truth`，不进入正式评测有效题分母；"
+        "**不**按「系统正确 not_found」计分。交付时可用 `correct_leaf_ids` 或留空两列，由脚本按 §3.4 整题裁决。"
+    )
+
+    example_banner = ""
+    if example:
+        example_banner = """
+## G1.0 占位阶段声明
+
+当前默认路径三份文件均为**示例数据**：
+
+- **不计入正式检索准确率**；
+- 不写入 Kingbase / Milvus；
+- 同事交付正式切片与问题 Excel 后，仅替换 `--jsonl` / `--manifest` / `--questions`（或正式 Excel）路径，**不重写**评测脚本。
+
+G1.0 本阶段完成标准：**三种输入格式已定**、与后续评测 Excel 契约一致、示例已标记。下表 locator 对账为**示例演练**，退出码 1 仅表示示例引用未与 baseline `locator` 对齐，**不表示正式 Gate 开评已通过**。
+
+"""
+
+    official_note = (
+        "正式团队批次：需 `ground_truth_mapping_ok == question_count` 且无 unmapped 后，方可进入 G1.4 准确率评测。"
+        if not example
+        else "正式开评前须替换示例文件并在团队数据上再次运行本脚本直至退出码 0。"
+    )
+
+    leaf_fields = report.get("leaf_fields", list(LEAF_FIELDS))
+    leaf_fields_line = ", ".join(f"`{name}`" for name in leaf_fields)
+
     return f"""# Gate 1 G1.0 数据契约确认
 
 生成时间（UTC）：{now}
+{example_banner}
+## 三种输入文件格式（与评测脚本契约）
 
-## 切片与 Manifest
+### 1. 叶子 JSONL（团队切片 / 当前示例 baseline）
 
-| 项 | 路径 / 值 |
+每行一个 JSON 对象，字段集合与 `app.leaf_schema.LEAF_FIELDS` **完全一致**（不能多、不能少），并通过 `validate_leaf_record()`：
+
+{leaf_fields_line}
+
+额外：同一批次仅允许一个 `doc_id`，且须与 manifest 中 `source_pdf.doc_id` 一致。
+
+### 2. Manifest JSON
+
+`manifest["source_pdf"]` 必须包含以下 6 个键：
+
+| 键 | 说明 |
 | --- | --- |
-| 团队 JSONL | `{report["leaves_path"]}` |
-| Manifest | `{report["manifest_path"]}` |
-| 唯一 `doc_id` | `{report["doc_id"]}` |
-| 叶子条数 | {report["leaf_count"]} |
+| `doc_id` | 文档 ID |
+| `doc_name` | 文档名称 |
+| `level` | 如集团级 |
+| `valid` | 如现行 |
+| `sha256` | 源 PDF 摘要 |
+| `pages` | 页数 |
 
-约束：全部 `record["doc_id"]` 必须等于 `manifest["source_pdf"]["doc_id"]`；`validate_leaf_record()` 已通过。
+### 3. 问题 JSONL（可选中间格式；正式交付可为 Excel）
 
-## 评测问题与 Excel 列映射
+每行至少包含：`case_id`, `question`, `question_type`, `expected_citations`, `doc_name`。
 
-问题集 JSONL：`{report["questions_path"]}`
+## 正式评测 Excel 列契约（`run_retrieval_eval_mvp` 输入）
 
-评测 Excel 建议列：`{", ".join(EVAL_EXCEL_COLUMNS)}`
+列（顺序建议如下）：`{", ".join(EVAL_EXCEL_COLUMNS)}`
+
+| 规则 | 说明 |
+| --- | --- |
+| 标准答案列 | `correct_leaf_ids` 与 `correct_locators` **至少填一列**，可同时填写 |
+| 多值分隔 | 两列均支持 `;` 或 `,` 分隔多个 token |
+| 映射裁决 | 合并 token 后按 Gate §3.4 映射；任一失败则整题 `unmapped_ground_truth`（无单独 `unmapped` 列） |
+| `correct_leaf_ids` | 交付时由团队填写；占位泄漏细则 JSONL 无此字段，演练行留空 |
+
+### 占位问题 JSONL → Excel 列（仅示例）
 
 | 问题 JSONL 字段 | 评测 Excel 列 |
 | --- | --- |
 {mapping_lines}
 
-`expected_citations`（列表）映射为 `correct_locators`，多条以 `;` 连接。
+`expected_citations` 在示例中填入 `correct_locators`；`correct_leaf_ids` 留空。
 
-### 映射样例（首题）
+### 示例 Excel 首行样例
 
 ```json
 {sample}
 ```
 
-## 校验结果
+## 当前文件路径与角色
 
-- 问题条数：{report["question_count"]}
-- `question_id` 无重复
-- 无 `correct_locators` 映射的题目：{len(report.get("questions_without_locators", []))} 道（多为 `not_found`，评测时需用 `correct_leaf_ids` 或单列 `unmapped`）
+| 输入 | 路径 | 角色 |
+| --- | --- | --- |
+| 叶子 JSONL | `{report["leaves_path"]}` | {"**示例：baseline 105 条结构样例**" if example else "团队评测切片"} |
+| Manifest | `{report["manifest_path"]}` | {"与示例 baseline 配套" if example else "团队 manifest"} |
+| 问题 | `{report["questions_path"]}` | {"**示例：泄漏细则 76 题（不计正式准确率）**" if example else "团队问题集"} |
 
-本文件由 `scripts/confirm_g1_data_contract.py --write-doc` 生成，开评前请先运行校验脚本。
+| 项 | 值 |
+| --- | --- |
+| `doc_id` | `{report["doc_id"]}` |
+| 叶子条数 | {report["leaf_count"]} |
+| 问题条数 | {report["question_count"]} |
+
+## 示例 locator 对账（相对 baseline `locator`）
+
+**{'仅示例演练；不计入正式准确率。' if example else '正式批次对账。'}**
+
+| 口径 | 题数 |
+| --- | --- |
+| 整题映射成功 | {report["ground_truth_mapping_ok"]} |
+| 空 `expected_citations` / 无 token → 整题 unmapped | {report["ground_truth_unmapped_empty"]} |
+| 引用与 `locator` 不一致 → 整题 unmapped | {report["ground_truth_unmapped_locator"]} |
+| 合计 | {report["question_count"]} |
+
+### 空引用示例题（{report["ground_truth_unmapped_empty"]} 道）
+
+{empty_note}
+
+`question_id`：{", ".join(f"`{q}`" for q in empty_ids) if empty_ids else "（无）"}
+
+### locator 未对齐示例题（{report["ground_truth_unmapped_locator"]} 道）
+
+典型原因：叶子 `locator` 已切到条、款（如 `第十九条（一）`），示例仍写 `第十九条`、`附件 1` 等。
+
+{mismatch_lines}
+
+`confirm_g1_data_contract.py` 存在 unmapped 时退出码 **1** 并列出上表。{official_note}
+
+本文件由 `scripts/confirm_g1_data_contract.py --write-doc` 生成。
 """
 
 
@@ -228,19 +468,34 @@ def main() -> int:
     manifest_path = args.manifest if args.manifest.is_absolute() else ROOT / args.manifest
     questions_path = args.questions if args.questions.is_absolute() else ROOT / args.questions
 
-    report = validate_contract(
+    report, exit_code = validate_contract(
         leaves_path=leaves_path,
         manifest_path=manifest_path,
         questions_path=questions_path,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
+    if exit_code != 0:
+        print(
+            json.dumps(
+                {
+                    "error": "ground_truth_mapping_incomplete",
+                    "unmapped_empty": report["questions_unmapped_empty"],
+                    "unmapped_locator": report["questions_unmapped_locator"],
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            file=sys.stderr,
+        )
+
     if args.write_doc is not None:
         doc_path = args.write_doc if args.write_doc.is_absolute() else ROOT / args.write_doc
         doc_path.parent.mkdir(parents=True, exist_ok=True)
         doc_path.write_text(render_doc(report), encoding="utf-8")
         print(json.dumps({"wrote_doc": str(doc_path.relative_to(ROOT))}, ensure_ascii=False))
-    return 0
+
+    return exit_code
 
 
 if __name__ == "__main__":
