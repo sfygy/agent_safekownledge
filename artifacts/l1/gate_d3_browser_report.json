@@ -1,0 +1,141 @@
+{
+  "generated_at": "2026-12-03T02:29:55.949704+00:00",
+  "base_url": "http://127.0.0.1:8000",
+  "browser": "Microsoft Edge via CUA browser automation",
+  "commit": "44fe2da6687728334ce259a7e192d692d1863b92",
+  "cases": [
+    {
+      "case_id": "D3-01-normal",
+      "question": "什么是逸散性泄漏？",
+      "ok": true,
+      "task_state": "TASK_STATE_COMPLETED",
+      "worker_status": "completed",
+      "final_percent": 100,
+      "sse_frames": 12,
+      "path_route": "knowledge",
+      "path_steps": [
+        "understand",
+        "retrieve",
+        "evidence",
+        "answer"
+      ],
+      "citation_count": 3,
+      "checks": [
+        "page submitted request",
+        "task path visible",
+        "progress frames 37,50,62,75,87,99,100",
+        "raw SSE log 12 frames",
+        "terminal matches page pill",
+        "final citations from lng.station.worker.output/v1 Artifact"
+      ],
+      "screenshot": "artifacts/l1/gate_d3_screenshots/D3-01-normal-live.png"
+    },
+    {
+      "case_id": "D3-02-compound",
+      "question": "储罐什么时候巡检、谁负责审批？",
+      "ok": true,
+      "task_state": "TASK_STATE_COMPLETED",
+      "worker_status": "completed",
+      "final_percent": 100,
+      "sse_frames": 12,
+      "path_route": "knowledge",
+      "path_steps": [
+        "understand",
+        "split",
+        "sub_retrieve:0",
+        "sub_retrieve:1",
+        "merge",
+        "answer"
+      ],
+      "citation_count": 5,
+      "checks": [
+        "compound path visible",
+        "two sub-retrieve steps visible",
+        "progress frames 41,50,58,66,75,83,91,100",
+        "raw SSE log 12 frames",
+        "final citations from worker Artifact"
+      ],
+      "screenshot": "artifacts/l1/gate_d3_screenshots/D3-02-compound-live.png"
+    },
+    {
+      "case_id": "D3-03-clarify",
+      "question": "那个LNG储罐的液位限值是多少？",
+      "ok": true,
+      "task_state": "TASK_STATE_INPUT_REQUIRED",
+      "worker_status": "need_clarify",
+      "final_percent": 100,
+      "sse_frames": 6,
+      "path_route": "clarify",
+      "path_steps": [
+        "understand",
+        "clarify"
+      ],
+      "citation_count": 0,
+      "checks": [
+        "clarify prompt visible",
+        "option LNG储罐 visible",
+        "raw SSE log 6 frames",
+        "terminal TASK_STATE_INPUT_REQUIRED",
+        "page progress 100% from clarify terminal"
+      ],
+      "screenshot": "artifacts/l1/gate_d3_screenshots/D3-03-clarify-live.png"
+    },
+    {
+      "case_id": "D3-04-emergency",
+      "question": "这边漏了！",
+      "ok": true,
+      "task_state": "TASK_STATE_COMPLETED",
+      "worker_status": "need_delegate",
+      "final_percent": 100,
+      "sse_frames": 6,
+      "path_route": "emergency",
+      "path_steps": [
+        "understand",
+        "scope"
+      ],
+      "citation_count": 0,
+      "checks": [
+        "emergency route visible",
+        "delegate_to emergency visible",
+        "应急处置话术 visible",
+        "raw SSE log 6 frames",
+        "terminal TASK_STATE_COMPLETED"
+      ],
+      "screenshot": "artifacts/l1/gate_d3_screenshots/D3-04-emergency-live.png"
+    }
+  ],
+  "cancel_check": {
+    "ok": true,
+    "stream_cancel_task_id": "06d1a32c-5e9e-457c-a985-4ccc4deddaac",
+    "stream_cancel_state": "TASK_STATE_CANCELED",
+    "page_replay_task_id": "task-canceled-live",
+    "page_state": "TASK_STATE_CANCELED",
+    "page_prompt": "任务已取消，无业务工人 Artifact。",
+    "screenshot": "artifacts/l1/gate_d3_screenshots/D3-canceled-live.png"
+  },
+  "failed_progress_check": {
+    "ok": true,
+    "isolated_executor_state": "TASK_STATE_FAILED",
+    "isolated_executor_worker_status": "failed",
+    "isolated_executor_final_percent": 37,
+    "page_replay_task_id": "task-failed-live",
+    "page_state": "TASK_STATE_FAILED",
+    "page_progress_percent": 37,
+    "page_prompt": "这一步没有完成。",
+    "screenshot": "artifacts/l1/gate_d3_screenshots/D3-failed-live.png"
+  },
+  "rejected_check": {
+    "ok": true,
+    "page_replay_task_id": "task-rejected-live",
+    "page_state": "TASK_STATE_REJECTED",
+    "page_prompt": "任务已拒绝，无业务工人 Artifact。",
+    "screenshot": "artifacts/l1/gate_d3_screenshots/D3-rejected-live.png"
+  },
+  "all_cases_ok": true,
+  "product_code_modified": false,
+  "notes": [
+    "Four required scenarios were submitted through the live /a2a page in Edge.",
+    "Raw SSE frames were expanded in the page and matched the rendered path, progress, terminal state, and worker Artifact.",
+    "Cancel, failed, and rejected page states used replay tasks inserted into the local SQLite test store after the live cancel stream check."
+  ]
+}

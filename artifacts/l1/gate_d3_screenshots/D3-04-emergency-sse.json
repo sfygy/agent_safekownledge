@@ -1,0 +1,163 @@
+[
+  {
+    "task": {
+      "id": "170069eb-ab11-4442-8bbe-d320bad4c8e8",
+      "contextId": "0826ae9e-11c5-4464-b19c-704b3562b8d2",
+      "status": {
+        "state": "TASK_STATE_WORKING",
+        "message": {
+          "messageId": "21b61100-c643-46d1-abb9-de9c48d64020",
+          "role": "ROLE_AGENT",
+          "parts": [
+            {
+              "text": "正在检索安全经验知识。"
+            }
+          ],
+          "taskId": "170069eb-ab11-4442-8bbe-d320bad4c8e8",
+          "contextId": "0826ae9e-11c5-4464-b19c-704b3562b8d2"
+        }
+      },
+      "artifacts": []
+    }
+  },
+  {
+    "artifactUpdate": {
+      "taskId": "170069eb-ab11-4442-8bbe-d320bad4c8e8",
+      "contextId": "0826ae9e-11c5-4464-b19c-704b3562b8d2",
+      "artifact": {
+        "artifactId": "6dd4b47d-3a18-4517-9a49-8a4e2cc5a5ee",
+        "parts": [
+          {
+            "data": {
+              "schema": "lng.local.task_path/v0",
+              "kind": "task_path",
+              "route": "emergency",
+              "compound": false,
+              "steps": [
+                {
+                  "id": "understand",
+                  "name": "任务理解",
+                  "order": 1,
+                  "state": "done",
+                  "parallel_group": null
+                },
+                {
+                  "id": "scope",
+                  "name": "范围判断",
+                  "order": 2,
+                  "state": "pending",
+                  "parallel_group": null
+                }
+              ]
+            },
+            "mediaType": "application/json"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "artifactUpdate": {
+      "taskId": "170069eb-ab11-4442-8bbe-d320bad4c8e8",
+      "contextId": "0826ae9e-11c5-4464-b19c-704b3562b8d2",
+      "artifact": {
+        "artifactId": "f8db73f4-2556-4d19-b1c9-5595458b1ea0",
+        "parts": [
+          {
+            "data": {
+              "schema": "lng.local.task_progress/v0",
+              "kind": "task_progress",
+              "step_id": "scope",
+              "state": "running",
+              "progress": {
+                "link": "scope",
+                "milestone": "范围判断",
+                "percent": 75
+              }
+            },
+            "mediaType": "application/json"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "artifactUpdate": {
+      "taskId": "170069eb-ab11-4442-8bbe-d320bad4c8e8",
+      "contextId": "0826ae9e-11c5-4464-b19c-704b3562b8d2",
+      "artifact": {
+        "artifactId": "e863d1d1-3c65-4993-ac00-aaf3071e4d59",
+        "parts": [
+          {
+            "data": {
+              "schema": "lng.local.task_progress/v0",
+              "kind": "task_progress",
+              "step_id": "scope",
+              "state": "done",
+              "progress": {
+                "link": "scope",
+                "milestone": "范围判断",
+                "percent": 99
+              }
+            },
+            "mediaType": "application/json"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "artifactUpdate": {
+      "taskId": "170069eb-ab11-4442-8bbe-d320bad4c8e8",
+      "contextId": "0826ae9e-11c5-4464-b19c-704b3562b8d2",
+      "artifact": {
+        "artifactId": "f030c484-1b58-4399-9877-33f398ae4dae",
+        "parts": [
+          {
+            "data": {
+              "schema": "lng.station.worker.output/v1",
+              "status": "need_delegate",
+              "output": {
+                "answer_status": "out_of_scope",
+                "question_type": null,
+                "paths_used": [],
+                "citations": [],
+                "conflicts": [],
+                "suggest_intent": "emergency"
+              },
+              "progress": {
+                "link": "scope",
+                "milestone": "范围判断",
+                "percent": 100
+              },
+              "speech": "这个问题交给应急处置。",
+              "options": [],
+              "delegate_to": "emergency"
+            },
+            "mediaType": "application/json"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "statusUpdate": {
+      "taskId": "170069eb-ab11-4442-8bbe-d320bad4c8e8",
+      "contextId": "0826ae9e-11c5-4464-b19c-704b3562b8d2",
+      "status": {
+        "state": "TASK_STATE_COMPLETED",
+        "message": {
+          "messageId": "20d7ccd6-40a4-43f1-9e07-fd741a1bd0de",
+          "role": "ROLE_AGENT",
+          "parts": [
+            {
+              "text": "这个问题交给应急处置。"
+            }
+          ],
+          "taskId": "170069eb-ab11-4442-8bbe-d320bad4c8e8",
+          "contextId": "0826ae9e-11c5-4464-b19c-704b3562b8d2"
+        }
+      }
+    }
+  }
+]
