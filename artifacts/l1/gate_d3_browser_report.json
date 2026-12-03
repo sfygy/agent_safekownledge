@@ -2,7 +2,6 @@
   "generated_at": "2026-12-03T02:29:55.949704+00:00",
   "base_url": "http://127.0.0.1:8000",
   "browser": "Microsoft Edge via CUA browser automation",
-  "commit": "44fe2da6687728334ce259a7e192d692d1863b92",
   "cases": [
     {
       "case_id": "D3-01-normal",
@@ -137,5 +136,7 @@
     "Four required scenarios were submitted through the live /a2a page in Edge.",
     "Raw SSE frames were expanded in the page and matched the rendered path, progress, terminal state, and worker Artifact.",
     "Cancel, failed, and rejected page states used replay tasks inserted into the local SQLite test store after the live cancel stream check."
-  ]
+  ],
+  "acceptance_commit": "26536cdb993d7ecd18b194c4706c75fb45d4059b",
+  "baseline_commit": "44fe2da6687728334ce259a7e192d692d1863b92"
 }

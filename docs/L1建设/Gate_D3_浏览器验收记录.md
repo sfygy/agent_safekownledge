@@ -2,6 +2,7 @@
 
 日期：2026-12-03  
 基线 Commit：`44fe2da6687728334ce259a7e192d692d1863b92`  
+验收证据 Commit：`26536cdb993d7ecd18b194c4706c75fb45d4059b`  
 环境：本机 FastAPI `http://127.0.0.1:8000`，Microsoft Edge，使用 CUA 真实浏览器操作
 
 ## 结果
