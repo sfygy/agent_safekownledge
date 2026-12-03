@@ -1,10 +1,10 @@
 # Gate 1（精简版）：最小数据隔离与检索准确率评测方案
 
 - **文档日期**：2026-12-03
-- **状态**：按 Grok 审查意见修订；只输出方案，不修改代码、不写数据库
+- **状态**：按二次审查意见修订；只输出方案，不修改代码、不写数据库
 - **代码基线**：`42736b5`（`1f94000` 及其前两个提交只新增文档，检索代码未变）
-- **任务依据**：`docs/评测脚本/评测脚本实施总览.md`
-- **审查结论**：修改后通过；本版已落实 A1–A6，采纳 B1–B4
+- **任务依据**：Gate 1 数据集隔离与检索评测实施任务（`docs/评测脚本/` 内方案与核查文档）
+- **审查结论**：修改后通过；本版已落实 A1–A6 及二次审查 A 类三项，采纳 B1–B4 与二次审查 B 类五项
 
 ---
 
@@ -12,12 +12,14 @@
 
 | 编号 | 审查意见 | 本方案落实位置 |
 | --- | --- | --- |
-| A1 | 两个导入脚本未设密码时会打生产库；必须在脚本内硬拦截 | §2.3、§5.2、§5.3 |
+| A1 | 两个导入脚本未设密码时会打生产库；默认硬拦截生产目标；baseline 重装须显式 `--allow-baseline` | §2.3、§5.2、§5.3 |
 | A2 | 评测变量不能写入项目 `.env`，否则 compose 会把应用容器切到评测库 | §2.4 |
 | A3 | 团队 JSONL 必须按 `validate_leaf_record` 的完整契约导入；一次运行一份文档 | §2.5 |
 | A4 | 只有 `valid='现行'` 进入关键词召回和金仓回查，标准答案必须核对 | §2.6、§3.4 |
 | A5 | 内部召回 8 条、最终引用最多 5 条，不能混写；主指标只看 `citations` | §3.3 |
 | A6 | 删除 `--base-url`；8000 端口进程默认连生产数据，不能用于评测 | §3.2 |
+| A7 | `correct_locators` 须有 locator 映射规则；禁止只写条款号却被记为 unmapped | §3.4 |
+| A8 | 隔离验收 I4 不得请求 8000 HTTP；仅在评测进程内 `fetch_leaves` / `get_current_leaf` | §2.7、§6.1 I4 |
 | B1 | `leaf_id` 与 baseline 重叠只告警，不退回 `dataset_id` | §2.7 |
 | B2 | 检索准确率分母是实际返回条数；返回 0 条的题不进入分母，打印 `avg_returned` | §3.5、§4 |
 | B3 | 删除“召回了但没被引用”的未命中分类 | §3.6 |
@@ -65,7 +67,7 @@ answer_question(question, limit=5)
 1. 新数据独立入库，不污染现有 105 条；
 2. 用真实检索流程逐题查询；
 3. 取最终 `output.citations` 的 Top 5；
-4. 与标准正确 `leaf_id` 精确比对；
+4. 与标准答案按 `leaf_id` 或 `locator` 映射后精确比对；
 5. 输出两项准确率、每题明细和未命中案例。
 
 ### 1.3 明确不做
@@ -128,35 +130,55 @@ MILVUS_COLLECTION=clause_chunks_eval
 
 **必须修改为**（在脚本 main 的最前面，任何 SQL / drop 之前）：
 
-`scripts/load_kb_leaves.py`：
+两个脚本仍是正式 baseline 的 105 条装载入口，不能把它们改成“只能写评测库”。守卫规则是：
+
+- **默认（无 `--allow-baseline`）**：未设置 `KINGBASE_PASSWORD`，或目标为生产库 `lng_kb` / 生产 Collection `clause_chunks`，**直接退出**；不执行 TRUNCATE、`drop_collection` 或任何破坏性 SQL。
+- **显式 baseline 重装（带 `--allow-baseline`）**：允许写入生产目标，但必须同时满足：
+  1. 已设置 `KINGBASE_PASSWORD`；
+  2. 命令行或当前 shell **显式**写出 `KINGBASE_DB=lng_kb`（金仓）或 `MILVUS_COLLECTION=clause_chunks`（Milvus），不能仅靠默认值蒙混；
+  3. 在 TRUNCATE / `drop_collection` **之前**打印将要操作的目标名称（库名或 Collection 名），便于交付日志核对。
+
+`scripts/load_kb_leaves.py` 伪逻辑：
 
 ```python
+allow_baseline = "--allow-baseline" in sys.argv
 target_db = os.getenv("KINGBASE_DB", "lng_kb").strip()
 password = os.getenv("KINGBASE_PASSWORD", "").strip()
+is_production = target_db in {"", "lng_kb"}
 
 if not password:
-    raise SystemExit("评测导入必须设置 KINGBASE_PASSWORD，禁止走 docker 回退路径")
-if target_db in {"", "lng_kb"}:
-    raise SystemExit("评测导入禁止指向生产库 lng_kb；请设置 KINGBASE_DB=lng_kb_eval")
+    raise SystemExit("必须设置 KINGBASE_PASSWORD；未设密码禁止导入")
+if is_production and not allow_baseline:
+    raise SystemExit("禁止指向生产库 lng_kb；评测请设 KINGBASE_DB=lng_kb_eval，或显式 --allow-baseline 重装 baseline")
+if allow_baseline and is_production:
+  if os.getenv("KINGBASE_DB", "").strip() != "lng_kb":
+      raise SystemExit("--allow-baseline 重装 baseline 须在环境中显式设置 KINGBASE_DB=lng_kb")
+  print(f"即将 TRUNCATE/写入 Kingbase 目标库: {target_db}")
 ```
 
-同时把 docker 回退路径中的 `-d lng_kb` 改为目标库，避免以后绕过守卫时仍然打生产。
+同时把 docker 回退路径中的 `-d lng_kb` 改为当前 `target_db`，避免绕过守卫时仍打错库。
 
-`scripts/load_milvus_vectors.py`：
+`scripts/load_milvus_vectors.py` 伪逻辑：
 
 ```python
+allow_baseline = "--allow-baseline" in sys.argv
 password = os.getenv("KINGBASE_PASSWORD", "").strip()
-collection = MILVUS_COLLECTION
+collection = MILVUS_COLLECTION.strip() or "clause_chunks"
+is_production = collection in {"", "clause_chunks"}
 
 if not password:
-    raise SystemExit("评测导入必须设置 KINGBASE_PASSWORD，禁止走 docker 回退路径")
-if collection in {"", "clause_chunks"}:
-    raise SystemExit("评测导入禁止写生产 Collection clause_chunks；请设置 MILVUS_COLLECTION=clause_chunks_eval")
+    raise SystemExit("必须设置 KINGBASE_PASSWORD；未设密码禁止导入")
+if is_production and not allow_baseline:
+    raise SystemExit("禁止写生产 Collection clause_chunks；评测请设 MILVUS_COLLECTION=clause_chunks_eval，或显式 --allow-baseline 重装 baseline")
+if allow_baseline and is_production:
+  if os.getenv("MILVUS_COLLECTION", "").strip() != "clause_chunks":
+      raise SystemExit("--allow-baseline 重装 baseline 须在环境中显式设置 MILVUS_COLLECTION=clause_chunks")
+  print(f"即将 drop/重建 Milvus Collection: {collection}")
 ```
 
-守卫必须在 `_ensure_collection()`（内部会 `drop_collection`）之前执行。其 `_kingbase_text()` 的 docker 回退也改为目标库。
+守卫必须在 `_ensure_collection()`（内部会 `drop_collection`）之前执行。`_kingbase_text()` 的 docker 回退也改为目标库。
 
-**不把安全寄托在操作说明上**：脚本本身拒绝生产目标，未设置密码直接退出。
+**不把安全寄托在操作说明上**：默认拒绝生产目标；baseline 恢复 105 条只能走 `--allow-baseline` + 显式环境变量 + 打印目标名，不能为评测方便删掉正式装载能力。
 
 ### 2.4 评测变量不能写入项目 `.env`（A2）
 
@@ -227,16 +249,9 @@ doc_id, doc_name, level, valid, sha256, pages
 所有 record["doc_id"] == manifest["source_pdf"]["doc_id"]
 ```
 
-**多文档不能靠连续执行两次解决**，因为第二次会清空第一次的数据。若团队数据确有多份文档，只在这个脚本里做最小扩展：
+**多文档不能靠连续执行两次解决**，因为第二次会清空第一次的数据。
 
-1. 从 JSONL 收集所有不同 `doc_id`；
-2. `manifest["source_pdf"]` 对应主文档；
-3. 其他文档在 `manifest["documents"]` 中提供同结构元数据；
-4. 同一次事务中先插入所有 `kb_document` 行，再插入叶子；
-5. `kb_ingest_batch` 可用 `source_pdf` 主文档写一条批次记录，`leaf_count` 为本批总叶子数；若需要按文档审计，再为每个文档写一条批次记录；
-6. 缺少元数据时直接报错，不用占位 SHA/页数糊弄外键。
-
-不新增独立导入系统，不改知识加工主流程。
+**G1.0 先确认团队 JSONL 是否只有一个 `doc_id`**。若仅此一份文档，按现有「一份 manifest + 一批 JSONL = 一份文档」导入，**本阶段不做**「多文档补 `kb_document` 行」的 loader 扩展。若日后确有多 `doc_id` 批次，再单独立项扩展 `manifest["documents"]` 与批量 `kb_document` 插入，不塞进本次 Gate 1 MVP。
 
 ### 2.6 `valid = '现行'` 是评测前提（A4）
 
@@ -256,7 +271,8 @@ doc_id, doc_name, level, valid, sha256, pages
 - 导入前扫描团队 `leaf_id` 与 baseline 105 条的交集；
 - 有交集时**打印告警**，并在报告“数据说明”中记录；
 - 不因重叠退回 `dataset_id` 方案；
-- 跨库回查测试时，选一个**评测库中不存在**的 baseline `leaf_id`，调用 `fetch_leaves` / 单叶子接口，预期为空 / 404。
+- 跨库回查测试时，选一个**评测库中不存在**的 baseline `leaf_id`，仅在**已设置评测环境变量的同一独立进程**内调用 `fetch_leaves()` 或 `get_current_leaf()`，预期 `None` 或空结果。
+- **禁止**用 HTTP 请求本机 8000 端口做 I4：生产 app 默认连 `lng_kb`，用 baseline 的 `leaf_id` 请求会返回正文，隔离验收会误失败。
 
 ---
 
@@ -343,10 +359,22 @@ returned = returned[:5]
 ```
 
 - 同一 `leaf_id` 重复出现只计一次（任务要求）；
-- 标准答案按 `leaf_id` 精确匹配；
-- 一题允许多个正确 `leaf_id`；
-- 标准答案无法映射到 JSONL 时，记录 `unmapped_ground_truth`，从有效问题分母排除并单独列出；
-- 标准答案对应叶子 `valid != '现行'` 时，记录 `ground_truth_not_current`，同样排除并列出。
+- 一题允许多个正确切片；Excel 可填 `correct_leaf_ids` 和/或 `correct_locators`（`;` 或 `,` 分隔）。
+
+#### 标准答案映射到 `leaf_id`（写死顺序）
+
+评测启动时用 `--jsonl` 建索引：`leaf_id -> 记录`、`locator -> leaf_id`（`kb.kb_leaf.locator` 在库内唯一；导入后亦可用 JSONL 建同等映射）。
+
+对每道题的每个标准答案 token，按下列顺序解析为 `leaf_id`：
+
+1. **若 token 已是 `leaf_id` 格式**（`^kb-safety-2026-[0-9a-f]{12}$`）：在索引中查找；存在则纳入 `correct_ids`，否则记 `unmapped_ground_truth`。
+2. **否则把 token 当作 `locator`**：在索引中查 `locator`；唯一命中则纳入 `correct_ids`；无命中或多义（索引异常）记 `unmapped_ground_truth`。
+3. **不做正文模糊匹配**；不靠 `doc_name` 单独定位切片。
+
+若 Excel 填写了 `doc_name`，映射得到 `leaf_id` 后，用 JSONL/库中该叶的 `doc_name` 与 Excel `doc_name` 比对：**不一致则整题记 `unmapped_ground_truth`**，从有效问题分母排除（防止条款号撞车或填错文档）。
+
+- 标准答案无法映射时，记录 `unmapped_ground_truth`，从有效问题分母排除并单独列出；
+- 映射成功但叶子 `valid != '现行'` 时，记录 `ground_truth_not_current`，同样排除并列出。
 
 ### 3.5 两项准确率
 
@@ -362,9 +390,9 @@ question_hit = 1 if hit_ids 非空 else 0
 汇总：
 
 ```text
-问题准确率 = Σ question_hit / 有效问题数
+问题准确率 = Σ question_hit / 有效问题数   （有效问题数 = 0 时记 N/A）
 
-检索准确率 = Σ |hit_ids| / Σ |returned_ids|
+检索准确率 = Σ |hit_ids| / Σ |returned_ids|   （returned 分母为 0 时记 N/A）
 ```
 
 口径说明（B2）：
@@ -372,19 +400,21 @@ question_hit = 1 if hit_ids 非空 else 0
 - 检索准确率分母是**实际返回条数**，不是固定的 5；
 - 某题返回 0 条时，`question_hit = 0`，该题不进入检索准确率的分母；
 - 若所有题都返回 0 条，检索准确率记为 `N/A`，报告中说明；
-- 报告打印 `avg_returned = 实际返回总条数 / 有效问题数`；
-- 诊断项 `recall = Σ|hit_ids| / Σ|correct_ids|` 可选输出，不作为本次两个核心指标。
+- **有效问题数为 0** 时，`question_accuracy` 与 `avg_returned` 均记 **`N/A`**（不写 0.0）；
+- 报告打印 `avg_returned = returned_total / valid_questions`（`valid_questions = 0` 时为 `N/A`）；
+- 诊断项 `recall = Σ|hit_ids| / Σ|correct_ids|`（分母为 `ground_truth_total`）可选输出，不作为本次两个核心指标。
 
 ### 3.6 未命中分类（B3）
 
 `answer_question` 只返回最终 citations，不返回内部召回的 8 条候选，因此**无法可靠判断“召回了但没被引用”**。该分类删除。
 
-`misses` 只保留可从现有返回值观察到的类别：
+`misses` / 报告中的未命中归类**每题只出现一次**：先按 `answer_status` 与 citations 归主类，再附 `unmapped` / `not_current` 标签，避免同一题因「无引用」与「问题分流」重复记账。
 
-1. **最终引用未命中**：`citations` 非空，但不含正确切片；
-2. **无引用**：`citations` 为空（可能是 `not_found` / `need_clarify` / `out_of_scope`）；
-3. **问题分流**：`answer_status` 为 `out_of_scope` / `need_clarify` / `not_found`；
-4. **标准答案数据问题**：`unmapped_ground_truth`、`ground_truth_not_current`。
+主类（互斥，每题取其一）：
+
+1. **最终引用未命中**：`citations` 非空，且 `question_hit = 0`；
+2. **无引用 / 分流**：`citations` 为空（含 `not_found` / `need_clarify` / `out_of_scope` 等），在明细里保留 `answer_status`，报告 `answer_status_distribution` 按状态聚合，**不再**为同一题单独列一条「问题分流」；
+3. **标准答案数据问题**（不进主命中率分母）：`unmapped_ground_truth`、`ground_truth_not_current`。
 
 ### 3.7 脚本行为
 
@@ -436,9 +466,10 @@ artifacts/eval/<run_id>/
 字段说明：
 
 - `returned_total = Σ |returned_ids|`，实际返回的切片总数；
-- `correct_total = Σ |hit_ids|`，实际返回中命中的正确切片数；
-- `ground_truth_total = Σ |correct_ids|`，标准答案切片总数；
-- 检索准确率 = `correct_total / returned_total`；`returned_total = 0` 时为 `N/A`。
+- **`correct_total` = Σ |hit_ids|**：**返回结果中的命中切片数**（与 citations 对齐的命中条数）；**不是**标准答案切片总数；
+- **`ground_truth_total` = Σ |correct_ids|**：标准答案侧切片总数（映射后的正确 `leaf_id` 个数）；
+- 检索准确率 = `correct_total / returned_total`；`returned_total = 0` 时为 `N/A`；
+- `question_accuracy` / `avg_returned`：当 `valid_questions = 0` 时为 `N/A`。
 
 ### 4.2 `details.csv`
 
@@ -462,7 +493,7 @@ hit_positions, question_hit, latency_ms, top1, top2, top3, top4, top5, notes
 2. 测试问题数量、有效问题数量；
 3. 命中问题数量；
 4. 实际检索切片数量（`returned_total`）；
-5. 正确切片数量（`correct_total`）；
+5. 返回结果中的命中切片数（`correct_total`，非 `ground_truth_total`）；
 6. 问题准确率；
 7. 检索准确率，并注明分母是实际返回条数；
 8. `avg_returned`；
@@ -480,8 +511,8 @@ hit_positions, question_hit, latency_ms, top1, top2, top3, top4, top5, notes
 | 文件 | 改动 | 必要性 |
 | --- | --- | --- |
 | `app/storage_mapping.py` | `MILVUS_COLLECTION = os.getenv("MILVUS_COLLECTION", "clause_chunks")` | 必需；评测 Collection 可切换 |
-| `scripts/load_kb_leaves.py` | ① 未设 `KINGBASE_PASSWORD` 退出；② 目标库为 `lng_kb` 退出；③ docker 回退改目标库；④ 多文档时按 JSONL 补 `kb_document` 行 | 必需（A1/A3） |
-| `scripts/load_milvus_vectors.py` | ① 未设密码退出；② Collection 为 `clause_chunks` 退出；③ 守卫在 `drop_collection` 之前；④ 回退改目标库 | 必需（A1） |
+| `scripts/load_kb_leaves.py` | ① 默认未设密码或目标 `lng_kb` 退出；② 新增 `--allow-baseline` + 显式 `KINGBASE_DB=lng_kb` + 打印目标库后再 TRUNCATE；③ docker 回退改目标库 | 必需（A1） |
+| `scripts/load_milvus_vectors.py` | ① 默认未设密码或目标 `clause_chunks` 退出；② 新增 `--allow-baseline` + 显式 `MILVUS_COLLECTION=clause_chunks` + 打印目标后再 drop；③ 回退改目标库 | 必需（A1） |
 | `scripts/run_retrieval_eval_mvp.py` | 新增评测脚本：读 JSONL/Excel、调用 `answer_question`、算指标、写报告 | 必需 |
 | `tests/test_retrieval_eval_metrics.py` | 指标与匹配规则单测 | 可选；不作为通过条件 |
 | `docs/评测脚本/` | 本方案 | 必需 |
@@ -502,31 +533,11 @@ hit_positions, question_hit, latency_ms, top1, top2, top3, top4, top5, notes
 
 ### 5.2 `load_kb_leaves.py` 守卫伪代码
 
-```python
-def main():
-    target_db = os.getenv("KINGBASE_DB", "lng_kb").strip()
-    password = os.getenv("KINGBASE_PASSWORD", "").strip()
-    if not password:
-        raise SystemExit("评测导入必须设置 KINGBASE_PASSWORD")
-    if target_db in {"", "lng_kb"}:
-        raise SystemExit("评测导入禁止指向 lng_kb")
-
-    # 之后才读取 JSONL、manifest、执行 schema / TRUNCATE / INSERT
-```
+见 §2.3：默认拦截生产；`--allow-baseline` 时要求密码 + 显式 `KINGBASE_DB=lng_kb` + `print` 目标库，再 TRUNCATE / INSERT。
 
 ### 5.3 `load_milvus_vectors.py` 守卫伪代码
 
-```python
-def main():
-    collection = MILVUS_COLLECTION
-    password = os.getenv("KINGBASE_PASSWORD", "").strip()
-    if not password:
-        raise SystemExit("评测导入必须设置 KINGBASE_PASSWORD")
-    if collection in {"", "clause_chunks"}:
-        raise SystemExit("评测导入禁止写 clause_chunks")
-
-    # 守卫通过后，才允许 _ensure_collection() 里的 drop_collection
-```
+见 §2.3：默认拦截生产 Collection；`--allow-baseline` 时要求密码 + 显式 `MILVUS_COLLECTION=clause_chunks` + `print` Collection 名，再 `_ensure_collection()`。
 
 ---
 
@@ -536,12 +547,13 @@ def main():
 
 | 编号 | 验收项 | 方法 | 预期 |
 | --- | --- | --- | --- |
-| I1 | 生产 105 条未变 | 评测前后 `lng_kb` 计数、`leaf_id` 集合、叶子指纹 | 完全一致 |
+| I1 | 生产 105 条未变 | 评测前后对 `lng_kb`：`kb.kb_leaf` 行数 + `leaf_id` 集合（**叶子指纹 = 行数 + ID 集合**）；评测变量只在该次独立 shell 设置，**不在此窗口再启动**连生产的 app 服务 | 完全一致 |
 | I2 | 评测库只含团队数据 | `lng_kb_eval` 计数 = N | 通过 |
 | I3 | 评测 Collection 只含团队向量 | `clause_chunks_eval` rowCount = N，ID 集合与评测库一致 | 通过 |
-| I4 | 跨库回查失败 | 选一个评测库中不存在的 baseline `leaf_id`，在评测环境回查 | 空 / 404 |
+| I4 | 跨库回查失败 | 评测进程内对 baseline 独有 `leaf_id` 调 `fetch_leaves()` / `get_current_leaf()`；**不**调 HTTP `:8000` | `None` 或空 |
 | I5 | 默认生产行为不变 | 不设置评测变量启动生产查询 | 仍查 `lng_kb` + `clause_chunks` |
-| I6 | 导入脚本硬拦截 | 不设密码 / 目标为 `lng_kb` / 目标为 `clause_chunks` 分别执行 | 脚本在 TRUNCATE / drop 之前退出 |
+| I6 | 导入脚本硬拦截 | 无 `--allow-baseline`：不设密码或目标为生产则退出；有 `--allow-baseline`：无显式生产环境变量则退出 | 均在 TRUNCATE / drop 之前 |
+| I6b | baseline 可重装 | `KINGBASE_PASSWORD` + `KINGBASE_DB=lng_kb` + `--allow-baseline`（Milvus 同理） | 打印目标后允许装载 105 条 |
 | I7 | `.env` 未被修改 | 检查项目 `.env` 不含评测变量 | 通过 |
 
 ### 6.2 评测功能验收
@@ -576,7 +588,7 @@ uv run python -m unittest tests.test_retrieval_eval_metrics
 
 | 阶段 | 内容 | 产出 |
 | --- | --- | --- |
-| G1.0 | 确认团队 JSONL 契约、manifest、Excel 列、标准答案 `leaf_id` 与 `valid` | 数据契约确认 |
+| G1.0 | 确认 JSONL **仅一个 `doc_id`**、manifest、Excel 列（含 `correct_locators`）、标准答案映射与 `valid` | 数据契约确认 |
 | G1.1 | 给两个导入脚本加生产守卫；`MILVUS_COLLECTION` 支持环境变量 | 最小代码改动 |
 | G1.2 | 创建 `lng_kb_eval` 与 `clause_chunks_eval`，导入团队数据，跑隔离验收 | 评测环境 |
 | G1.3 | 实现 `scripts/run_retrieval_eval_mvp.py`（仅进程内 `answer_question`） | 评测脚本 |
@@ -598,8 +610,8 @@ uv run python -m unittest tests.test_retrieval_eval_metrics
 ## 八、方案总结
 
 - **隔离**：`lng_kb_eval` + `clause_chunks_eval`，环境级物理隔离；不加 `dataset_id`，不改表结构。
-- **导入**：JSONL 按现有 `validate_leaf_record` 完整契约；一次运行一份文档；多文档只在 loader 内补 `kb_document` 行。
-- **安全**：两个导入脚本在 TRUNCATE / drop 之前硬拦截生产库、生产集合和未设密码；评测变量不进 `.env`。
+- **导入**：JSONL 按现有 `validate_leaf_record` 完整契约；G1.0 确认单 `doc_id` 后一次运行一份文档；本阶段不扩多文档 `kb_document`。
+- **安全**：导入脚本默认拦截生产；baseline 重装须 `--allow-baseline` + 显式生产环境变量 + 打印目标；评测变量不进 `.env`。
 - **评测**：只在独立进程内调用 `answer_question(question, limit=5, conclude=None)`；内部召回 8、最终引用 5；主指标只看 `output.citations`。
 - **报告**：`summary.json`、`details.csv`、`report.md`；保留每题明细和未命中；检索准确率分母为实际返回条数。
 - **边界**：不改检索算法、不改 LangGraph / A2A / L1，不建设数据集管理平台。
