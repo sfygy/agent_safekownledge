@@ -151,11 +151,17 @@ def _split_answer_tokens(raw: object) -> list[str]:
     return [part.strip() for part in parts if part.strip()]
 
 
+
+
+def _uses_legacy_expected_citations(record: dict[str, object]) -> bool:
+    """Only read expected_citations when modern answer columns are absent."""
+    return "correct_leaf_ids" not in record and "correct_locators" not in record
+
 def _ground_truth_tokens(record: dict[str, object]) -> list[str]:
     merged: list[str] = []
     merged.extend(_split_answer_tokens(record.get("correct_leaf_ids")))
     merged.extend(_split_answer_tokens(record.get("correct_locators")))
-    if record.get("expected_citations") is not None:
+    if not merged and _uses_legacy_expected_citations(record):
         merged.extend(_split_answer_tokens(record.get("expected_citations")))
     seen: set[str] = set()
     ordered: list[str] = []
@@ -210,10 +216,13 @@ def _classify_question_mapping(
 
 
 def _map_question_row(record: dict[str, object]) -> dict[str, object]:
-    leaf_raw = record.get("correct_leaf_ids", "")
-    loc_raw = record.get("correct_locators")
-    if loc_raw is None and record.get("expected_citations") is not None:
+    leaf_raw = record.get("correct_leaf_ids", "") if "correct_leaf_ids" in record else ""
+    if "correct_locators" in record:
+        loc_raw = record.get("correct_locators")
+    elif _uses_legacy_expected_citations(record):
         loc_raw = record.get("expected_citations")
+    else:
+        loc_raw = None
     correct_leaf_ids = ";".join(_split_answer_tokens(leaf_raw))
     correct_locators = ";".join(_split_answer_tokens(loc_raw))
     return {
@@ -415,7 +424,16 @@ G1.0 本阶段完成标准：**三种输入格式已定**、与后续评测 Exce
 
 ### 3. 问题 JSONL（可选中间格式；正式交付可为 Excel）
 
-每行至少包含：`case_id`, `question`, `question_type`, `expected_citations`, `doc_name`。
+每行**必填**字段：`{", ".join(f"`{name}`" for name in QUESTION_JSONL_BASE_REQUIRED)}`
+
+标准答案字段（与评测 Excel 对齐，**至少一种**）：
+
+| 字段 | 何时使用 |
+| --- | --- |
+| `correct_leaf_ids` / `correct_locators` | **正式交付**；至少填一列，可多值 `;` 或 `,` |
+| `expected_citations` | **仅占位旧 JSONL**；仅当该行**不含** `correct_leaf_ids`、`correct_locators` 键时才读取，并映射到 `correct_locators` |
+
+正式数据若已含 `correct_leaf_ids` 或 `correct_locators`，**不再**合并 `expected_citations`，避免新旧字段冲突导致误 unmapped。
 
 ## 正式评测 Excel 列契约（`run_retrieval_eval_mvp` 输入）
 
@@ -463,7 +481,7 @@ G1.0 本阶段完成标准：**三种输入格式已定**、与后续评测 Exce
 | 口径 | 题数 |
 | --- | --- |
 | 整题映射成功 | {report["ground_truth_mapping_ok"]} |
-| 空 `expected_citations` / 无 token → 整题 unmapped | {report["ground_truth_unmapped_empty"]} |
+| 无标准答案 token → 整题 unmapped | {report["ground_truth_unmapped_empty"]} |
 | 引用与 `locator` 不一致 → 整题 unmapped | {report["ground_truth_unmapped_locator"]} |
 | 合计 | {report["question_count"]} |
 

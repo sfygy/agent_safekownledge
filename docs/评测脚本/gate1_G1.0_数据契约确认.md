@@ -1,6 +1,6 @@
 # Gate 1 G1.0 数据契约确认
 
-生成时间（UTC）：2026-12-03 08:48:33Z
+生成时间（UTC）：2026-12-03 08:55:46Z
 
 ## G1.0 占位阶段声明
 
@@ -38,7 +38,16 @@ G1.0 本阶段完成标准：**三种输入格式已定**、与后续评测 Exce
 
 ### 3. 问题 JSONL（可选中间格式；正式交付可为 Excel）
 
-每行至少包含：`case_id`, `question`, `question_type`, `expected_citations`, `doc_name`。
+每行**必填**字段：``case_id`, `question`, `question_type`, `doc_name``
+
+标准答案字段（与评测 Excel 对齐，**至少一种**）：
+
+| 字段 | 何时使用 |
+| --- | --- |
+| `correct_leaf_ids` / `correct_locators` | **正式交付**；至少填一列，可多值 `;` 或 `,` |
+| `expected_citations` | **仅占位旧 JSONL**；仅当该行**不含** `correct_leaf_ids`、`correct_locators` 键时才读取，并映射到 `correct_locators` |
+
+正式数据若已含 `correct_leaf_ids` 或 `correct_locators`，**不再**合并 `expected_citations`，避免新旧字段冲突导致误 unmapped。
 
 ## 正式评测 Excel 列契约（`run_retrieval_eval_mvp` 输入）
 
@@ -99,7 +108,7 @@ G1.0 本阶段完成标准：**三种输入格式已定**、与后续评测 Exce
 | 口径 | 题数 |
 | --- | --- |
 | 整题映射成功 | 38 |
-| 空 `expected_citations` / 无 token → 整题 unmapped | 15 |
+| 无标准答案 token → 整题 unmapped | 15 |
 | 引用与 `locator` 不一致 → 整题 unmapped | 23 |
 | 合计 | 76 |
 
