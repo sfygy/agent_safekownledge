@@ -1,20 +1,17 @@
-# Gate D 验收记录
+# Gate D 验收记录（收口）
 
-**日期**：2026-12-02  
-**交付基线**：`378e9d7e6d68190a904f3cb2500e094d0b421523`（远端 `智能大脑与子智能体交互`）  
-**范围**：Gate B 后端 L1、Gate C A2A 页面、任务书 §十 核心验收项、约定回归套件  
+**收口日期**：2026-12-03  
+**验收证据 HEAD**：`59ab125f76d85a721aaaed1a21ac260638592dc2`（`feat/l1-task-observability-5` → 远端 `智能大脑与子智能体交互`）  
 
-## 阶段交付物
+## 基线分层（勿混淆）
 
-| # | 成果 | 路径 / 说明 |
+| 层级 | Commit | 含义 |
 | --- | --- | --- |
-| 1 | 实施方案 | `docs/L1建设/Gate_A_Composer实施方案.md`、`Gate_A_Grok实施方案.md` |
-| 2 | L1 源码与测试 | `app/l1/*`、`app/query.py` / `agent_graph.py` / `app/a2a/*` 钩点；`tests/test_l1_*.py` |
-| 3 | A2A 可视化 | `web/a2a.html`（`POST /message:stream` 主通道） |
-| 4 | 真实环境抽检 | `docs/L1建设/B5_真实环境验收记录.md`、`scripts/run_b5_l1_live_verify.py` |
-| 5 | 本记录 | `docs/L1建设/Gate_D_验收记录.md` |
+| **B5 业务代码基线** | `258caf5712bb13d8242b6271d62709692b5871f0` | L1 后端 + B5 live 脚本；不含后续仅文档修订 |
+| **Gate C 页面基线** | `378e9d7e6d68190a904f3cb2500e094d0b421523` | `web/a2a.html` 流式展示与终态展示收口（含 `88efa2d` 进度、`378e9d7` CANCELED/REJECTED） |
+| **Gate D 证据 HEAD** | `59ab125f76d85a721aaaed1a21ac260638592dc2` | 含 D1–D4 自动化/报告/截图证据；**非**大脑正式联调完成 |
 
-## 自动化回归（Gate D 当日）
+## 自动化回归（证据 HEAD 当日复跑）
 
 **前置**：`uv sync --extra dev --extra runtime`
 
@@ -25,60 +22,127 @@ uv run pytest tests/test_load_kb_sql.py -q
 
 | 套件 | 结果 | 备注 |
 | --- | --- | --- |
-| 全量 `unittest discover` | **209 passed**，2.428s | 含本期新增 `test_l1_*`、`test_a2a_page` 行为用例 |
-| `tests/test_load_kb_sql.py` | **3 passed** | pytest 风格，不计入 discover |
-| **合计** | **212 passed** | 相较 B5 记录之 203，增量来自 Gate C 页面契约/进度/终态测试 |
-| **定向（任务书 Gate D）** | `test_query` + 8×`test_a2a_*` + 4×`test_l1_*` → **130 passed**，2.257s | 与方案 Gate D 第 8 步一致 |
+| 全量 `unittest discover` | **214 passed**，7.982s（**1 skipped**） | 含 `test_l1_gate_d1` / `d2` / `d4`、`test_a2a_page` 等 |
+| `tests/test_load_kb_sql.py` | **3 passed**，0.04s | pytest 函数用例，不计入 discover |
+| **合计** | **217 passed**，1 skipped | 相对 B5 记录 203，增量为 L1 Gate C/D 测试 |
+| **Gate D 定向套件** | **135 passed**，11.200s（1 skipped） | `test_query` + 8×`test_a2a_*` + `test_l1_*`（含 gate d1/d2/d4） |
 
-## 真实库抽检（复跑）
+定向复跑命令：
 
-`uv run python scripts/run_b5_l1_live_verify.py`：**5/5 OK**（Kingbase + Milvus；报告 `artifacts/l1/B5_live_report.json` 已更新）。
+```powershell
+uv run python -m unittest tests.test_query tests.test_a2a_adapter tests.test_a2a_client tests.test_a2a_machine tests.test_a2a_models tests.test_a2a_routes tests.test_a2a_service tests.test_a2a_store tests.test_a2a_page tests.test_l1_path tests.test_l1_regressions tests.test_l1_a2a_stream tests.test_l1_compound_order tests.test_l1_gate_d1 tests.test_l1_gate_d2_sse_http tests.test_l1_gate_d4_stream_cancel
+```
 
-## 任务书 §十 勾选
+## B5 真实库抽检（引用，未在收口日强复跑）
 
-| 编号 | 场景 | 验收要求 | 结果 | 主要证据 |
-| --- | --- | --- | --- | --- |
-| L1-01 | 正常问答 | 检索前返回任务路径 | **通过** | `test_l1_a2a_stream::test_service_persists_path_progress_and_final_artifacts`（路径 schema 先于工人出参） |
-| L1-02 | 双路检索 | 并行分支与步骤状态 | **通过** | `test_l1_regressions` / `test_l1_path`；B5-01 双路 `paths_used` |
-| L1-03 | 实时进度 | 终态前多条 progress，`percent` 单调 | **通过** | 同上集成测 `progress>=2` 且 `<100`；B5 各场景 `percents` 单调 |
-| L1-04 | 复合问答 | 子问路径与执行一致 | **通过** | `test_l1_compound_order`；B5-05 `sub_retrieve:*` |
-| L1-05 | 澄清 / 超范围 | 原业务机制保持 | **通过** | `test_question_pipeline` / `test_query`；`test_l1_a2a_stream` 应急 delegate |
-| L1-06 | 本体相关意图 | 澄清、不强行 answered | **通过** | B5-03/04；`test_question_pipeline` 指代与标准编号 |
-| L1-07 | A2A 兼容 | 幂等、取消、查询、恢复 | **通过** | `test_a2a_routes` / `test_a2a_store` / `test_a2a_machine` / `test_a2a_service` |
-| L1-08 | 最终成果 | 工人出参兼容 | **通过** | `test_agent_invoke` / `test_a2a_adapter`；终态 `lng.station.worker.output/v1` 未改契约 |
-| L1-09 | 可视化 | SSE 驱动路径与进度 | **通过** | `web/a2a.html` + `tests/test_a2a_page`（stream 端点、路径/进度 DOM、`shouldCapProgressAt100`、`isTerminalTaskState`） |
-| L1-10 | 回归 | 无业务退化 | **通过** | 全量 212；定向 130；B5 live 5/5 |
+见 [`B5_真实环境验收记录.md`](B5_真实环境验收记录.md)、`artifacts/l1/B5_live_report.json`（业务基线 `258caf5` 下 **5/5 OK**）。
 
-## Gate C 收口项（记入 Gate D）
+---
 
-| 项 | 处理 |
+## Gate D-1：检索阻塞时路径提前落库
+
+| 项 | 内容 |
 | --- | --- |
-| 失败任务进度误显示 100% | `shouldCapProgressAt100`（`88efa2d`） |
-| `CANCELED` / `REJECTED` 终态 | `isTerminalTaskState`（`378e9d7`） |
+| **证据 Commit** | `2448412aaebecdcdeba92610e89dd39df9f3fe74` |
+| **测试** | `tests/test_l1_gate_d1.py`（2 cases） |
+| **方法** | `TaskService.spawn` + 阻塞 `keyword_search` / `vector_search`；`SqliteTaskStore.get` 断言 |
+| **结论** | 检索阻塞期间已有 `lng.local.task_path/v0`，无工人 Artifact；释放后 `COMPLETED` |
+| **结果** | **通过** |
 
-## 未纳入本期
+## Gate D-2：真实 HTTP `POST /message:stream`（SSE）
 
-- 大脑正式联调载荷 `lng.local.*` 消费规则（待大脑组确认）。
-- REST `/invoke` 同步进度展示（方案暂定不改）。
-- 本体真实服务接入（任务书明确非本期条件）。
-- `message:stream` 长时间浏览器驻留手工演示（自动化与 B5 脚本覆盖主路径）。
+| 项 | 内容 |
+| --- | --- |
+| **证据 Commit** | `44fe2da6687728334ce259a7e192d692d1863b92` |
+| **测试** | `tests/test_l1_gate_d2_sse_http.py` |
+| **脚本** | `scripts/run_gate_d2_sse_verify.py` |
+| **执行器** | `knowledge_executor`（真实 `answer_question` + 真实检索，无假执行器） |
+| **SSE 原始记录** | `artifacts/l1/gate_d2_sse_capture.json`（TestClient HTTP）；`artifacts/l1/gate_d2_sse_capture_live.json`（`http://127.0.0.1:8000`） |
+| **帧序（典型）** | `task(WORKING)` → `task_path` → `task_progress`×N → `lng.station.worker.output/v1` → `statusUpdate(COMPLETED)`；**同一 taskId** |
+| **Grok 复审** | 纳入 Gate D 后端/页面审查链（D2 单测与脚本 exit 0） |
+| **结果** | **通过** |
+
+## Gate D-3：浏览器 `/a2a` 真实操作
+
+| 项 | 内容 |
+| --- | --- |
+| **记录** | [`Gate_D3_浏览器验收记录.md`](Gate_D3_浏览器验收记录.md) |
+| **证据 Commit** | `26536cdb993d7ecd18b194c4706c75fb45d4059b`（截图/报告）；文档对齐 `5fd4c30ab0351d64aa4a6231ca3c9533ed1c3f68` |
+| **页面基线** | `44fe2da`（含 D2 后端证据链） |
+| **机器报告** | `artifacts/l1/gate_d3_browser_report.json`（`all_cases_ok: true`） |
+| **截图目录** | `artifacts/l1/gate_d3_screenshots/`（D3-01～04 主场景 + canceled / failed / rejected 回放） |
+| **实时流式范围** | 四主场景经 **真实** `/a2a` → `POST /message:stream` 提交；页面路径/进度/SSE 展开与终态一致 |
+| **回放范围（非全流程重跑）** | **失败 37%**、**REJECTED**、部分 **CANCELED 页面终态**：在本地 SQLite **注入回放 Task** 后于页面重放终态展示（见 `gate_d3_browser_report.json` → `notes`）；**流式中途取消**为真实 stream cancel + 页面表现 |
+| **Grok 复审** | **已通过**（独立审查，2026-12-03） |
+| **结果** | **通过** |
+
+## Gate D-4：SSE 断流 × 任务取消 × L1 路径
+
+| 项 | 内容 |
+| --- | --- |
+| **证据 Commit** | `59ab125f76d85a721aaaed1a21ac260638592dc2` |
+| **测试** | `tests/test_l1_gate_d4_stream_cancel.py` |
+| **方法** | 真实 `message:stream` + 阻塞检索 → 路径落库后 **关闭 SSE** → `GET /tasks` → `:cancel` → 释放阻塞等待后台退出 |
+| **断言** | 终态 **`CANCELED`**；保留 `task_path`；**无**工人 Artifact；进度 **&lt; 100**；finish **不覆盖**为 `COMPLETED` |
+| **Grok 复审** | **待独立复审**（本提交完成后） |
+| **结果** | **自动化通过** |
+
+---
+
+## 任务书 §十 勾选（证据 HEAD）
+
+| 编号 | 结果 | 主要证据 |
+| --- | --- | --- |
+| L1-01 | **通过** | D1；D2 SSE；D3-01 |
+| L1-02 | **通过** | B5 / `test_l1_regressions`；D2 parallel 分支 |
+| L1-03 | **通过** | D2 进度帧；D3 进度条 |
+| L1-04 | **通过** | D3-02 复合路径 |
+| L1-05 | **通过** | D3-03 澄清；D3-04 应急 |
+| L1-06 | **通过** | B5-03/04 |
+| L1-07 | **通过** | `test_a2a_*`；**D4** 断流不取消 + cancel 不产工人 |
+| L1-08 | **通过** | D2/D3 工人 Artifact 契约未改 |
+| L1-09 | **通过** | Gate C `378e9d7` + D3 浏览器 |
+| L1-10 | **通过** | 全量 **217**；定向 **135** |
+
+## Gate C 收口项（页面，基线 `378e9d7`）
+
+| 项 | Commit |
+| --- | --- |
+| 失败任务进度不强制 100% | `88efa2d` |
+| `CANCELED` / `REJECTED` 终态文案 | `378e9d7` |
+
+---
+
+## 最终验收材料清单
+
+| 类型 | 路径 |
+| --- | --- |
+| Gate D 总记录（本文） | `docs/L1建设/Gate_D_验收记录.md` |
+| B5 真实库 | `docs/L1建设/B5_真实环境验收记录.md`、`artifacts/l1/B5_live_report.json`、`scripts/run_b5_l1_live_verify.py` |
+| D1 测试 | `tests/test_l1_gate_d1.py` |
+| D2 测试与 SSE | `tests/test_l1_gate_d2_sse_http.py`、`scripts/run_gate_d2_sse_verify.py`、`artifacts/l1/gate_d2_sse_capture.json`、`artifacts/l1/gate_d2_sse_capture_live.json` |
+| D3 浏览器 | `docs/L1建设/Gate_D3_浏览器验收记录.md`、`artifacts/l1/gate_d3_browser_report.json`、`artifacts/l1/gate_d3_screenshots/*` |
+| D4 测试 | `tests/test_l1_gate_d4_stream_cancel.py` |
+| 实施方案 | `docs/L1建设/Gate_A_Composer实施方案.md`、`Gate_A_Grok实施方案.md` |
+
+## 与智能大脑联调边界
+
+- 本期 **`lng.local.task_path/v0` / `lng.local.task_progress/v0`** 为**本智能体内部暂定载荷**，已在 Gate D 全链路验证采集、持久化、SSE 与页面展示。
+- **正式大脑消费契约**（字段注册、终态判别、是否将中间 Artifact 与工人 Artifact 区分等）**尚未确认**。
+- **内部 Gate D 通过 ≠ 大脑正式联调完成**；合并主分支与对外发布须待项目负责人 + 大脑组确认后执行（**本条收口不执行 merge**）。
 
 ## 结论
 
-- **Gate D 自动化与 B5 复跑满足任务书 §十 全部条目**，L1 MVP 可演示、可交付。
-- **建议人工**：浏览器打开 `/a2a` 走一条真实问句目视确认（L1-09 补充）；确认后由项目负责人决定是否合并入主分支。
+- 在证据 HEAD `59ab125` 上，**B5 + Gate C + Gate D-1～D-4** 自动化与归档材料齐备；D3 已通过 Grok 独立复审；D4 待 Grok 复审。
+- **建议**：D4 Grok 收口后，由人工确认是否合并入 `问句四项处理` / 发布联调环境。
 
 ## 复跑命令摘要
 
 ```powershell
-# 全量
 uv sync --extra dev --extra runtime
 uv run python -m unittest discover -s tests -p "test_*.py"
 uv run pytest tests/test_load_kb_sql.py -q
-
-# Gate D 定向
-uv run python -m unittest tests.test_query tests.test_a2a_adapter tests.test_a2a_client tests.test_a2a_machine tests.test_a2a_models tests.test_a2a_routes tests.test_a2a_service tests.test_a2a_store tests.test_a2a_page tests.test_l1_path tests.test_l1_regressions tests.test_l1_a2a_stream tests.test_l1_compound_order
-
-# 真实库 L1 抽检
 uv run python scripts/run_b5_l1_live_verify.py
+uv run python scripts/run_gate_d2_sse_verify.py   # 需 uvicorn :8000
+uv run python -m unittest tests.test_l1_gate_d1 tests.test_l1_gate_d4_stream_cancel
 ```
