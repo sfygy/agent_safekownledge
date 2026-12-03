@@ -137,6 +137,6 @@
     "Raw SSE frames were expanded in the page and matched the rendered path, progress, terminal state, and worker Artifact.",
     "Cancel, failed, and rejected page states used replay tasks inserted into the local SQLite test store after the live cancel stream check."
   ],
-  "acceptance_commit": "26536cdb993d7ecd18b194c4706c75fb45d4059b",
+  "acceptance_commit": "7df30213506625777fd0f5b00974c8614f2587c0",
   "baseline_commit": "44fe2da6687728334ce259a7e192d692d1863b92"
 }
