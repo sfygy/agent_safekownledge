@@ -543,7 +543,7 @@ hit_positions, question_hit, latency_ms, top1, top2, top3, top4, top5, notes
 | I1 | 生产 105 条未变 | 评测前后对 `lng_kb`：`kb.kb_leaf` 行数 + `leaf_id` 集合（**叶子指纹 = 行数 + ID 集合**）；评测变量只在该次独立 shell 设置，**不在此窗口再启动**连生产的 app 服务 | 完全一致 |
 | I2 | 评测库只含团队数据 | `lng_kb_eval` 计数 = N | 通过 |
 | I3 | 评测 Collection 只含团队向量 | `clause_chunks_eval` rowCount = N，ID 集合与评测库一致 | 通过 |
-| I4 | 跨库回查失败 | 评测进程内对 baseline 独有 `leaf_id` 调 `fetch_leaves()` / `get_current_leaf()`；**不**调 HTTP `:8000` | `None` 或空 |
+| I4 | 跨库回查失败 | 评测进程内调 `fetch_leaves()` / `get_current_leaf()`；优先 baseline 独有 ID，全重叠则用假 `leaf_id`；**不**调 HTTP `:8000` | `None` 或空 |
 | I5 | 默认生产行为不变 | 不设置评测变量启动生产查询 | 仍查 `lng_kb` + `clause_chunks` |
 | I6 | 导入脚本硬拦截（必跑） | 真跑脚本：无 `--allow-baseline` 且目标为生产 / 未设密码 / 有 flag 但未显式生产环境变量 | 均在 TRUNCATE / drop 之前退出 |
 | I6b | 放行路径（不对现网） | 守卫单测或**临时库/临时 Collection**：传 `--allow-baseline` + 显式非交付环境变量，断言先 `print` 目标再进入装载逻辑 | **不**对 `lng_kb`/`clause_chunks` 做 Gate 实跑；baseline 105 条恢复仅人工 |
@@ -554,7 +554,7 @@ hit_positions, question_hit, latency_ms, top1, top2, top3, top4, top5, notes
 | 编号 | 验收项 | 预期 |
 | --- | --- | --- |
 | E1 | JSONL 契约 | 字段、`leaf_id` 格式、`valid`、manifest 均通过现有校验 |
-| E2 | 标准答案 `valid` | 非现行答案被列入 `ground_truth_not_current`，不静默算错 |
+| E2 | 标准答案 `valid` | 映射后任一叶非现行则整题 `ground_truth_not_current` |
 | E3 | 固定 `limit=5` | 最终 citations ≤5；内部召回仍为 8 |
 | E4 | 问题准确率 | 与手工抽查一致 |
 | E5 | 检索准确率 | 分母为实际返回条数；0 返回题不进入分母 |
@@ -582,7 +582,7 @@ uv run python -m unittest tests.test_retrieval_eval_metrics
 | 阶段 | 内容 | 产出 |
 | --- | --- | --- |
 | G1.0 | 确认 JSONL **仅一个 `doc_id`**、manifest、Excel 列（含 `correct_locators`）、标准答案映射与 `valid` | 数据契约确认 |
-| G1.1 | 给两个导入脚本加生产守卫；`MILVUS_COLLECTION` 支持环境变量 | 最小代码改动 |
+| G1.1 | `--allow-baseline` + `parse_args()` 后守卫；`MILVUS_COLLECTION` 环境变量；可选守卫单测 | 最小代码改动 |
 | G1.2 | 创建 `lng_kb_eval` 与 `clause_chunks_eval`，导入团队数据，跑隔离验收 | 评测环境 |
 | G1.3 | 实现 `scripts/run_retrieval_eval_mvp.py`（仅进程内 `answer_question`） | 评测脚本 |
 | G1.4 | 跑全量问题，生成 `summary.json` / `details.csv` / `report.md` | 评测报告 |
