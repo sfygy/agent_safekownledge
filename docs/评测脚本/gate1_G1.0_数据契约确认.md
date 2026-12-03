@@ -1,6 +1,6 @@
 # Gate 1 G1.0 数据契约确认
 
-生成时间（UTC）：2026-12-03 08:55:46Z
+生成时间（UTC）：2026-12-03 09:34:22Z
 
 ## G1.0 占位阶段声明
 
@@ -152,5 +152,11 @@ G1.0 本阶段完成标准：**三种输入格式已定**、与后续评测 Exce
 
 
 **退出码**：示例默认路径且存在 unmapped/not_current → **1**；正式批次格式合法 → **0**（unmapped 写入报告）。正式开评前须替换示例文件；正式批次对账报告中的 unmapped 与 not_current 仅作分母排除清单。
+
+### 与 G1.4 开评关系
+
+- **不要求** `ground_truth_mapping_ok == question_count` 才能跑检索评测或生成 G1.4 报告。
+- 对账阶段的 unmapped / not_current 题在 `run_retrieval_eval_mvp.py` 中同样逐题移出有效分母；**其余题照常计准确率**。
+- 仅当叶子 JSONL、manifest、问题文件**结构不合法**（缺字段、多 `doc_id` 等）时，契约脚本才应以非 0 退出。
 
 本文件由 `scripts/confirm_g1_data_contract.py --write-doc` 生成。

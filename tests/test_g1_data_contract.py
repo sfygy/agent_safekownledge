@@ -49,7 +49,7 @@ class G1FormalExitTests(unittest.TestCase):
 
 class GroundTruthTokenTests(unittest.TestCase):
     def test_legacy_citations_ignored_when_modern_columns_present(self) -> None:
-        from scripts.confirm_g1_data_contract import _ground_truth_tokens
+        from scripts.g1_eval_ground_truth import ground_truth_tokens as _ground_truth_tokens
 
         record = {
             "correct_locators": "第十五条",
@@ -58,7 +58,7 @@ class GroundTruthTokenTests(unittest.TestCase):
         self.assertEqual(_ground_truth_tokens(record), ["第十五条"])
 
     def test_legacy_citations_used_when_only_old_format(self) -> None:
-        from scripts.confirm_g1_data_contract import _ground_truth_tokens
+        from scripts.g1_eval_ground_truth import ground_truth_tokens as _ground_truth_tokens
 
         record = {"expected_citations": ["第十五条", "第十六条"]}
         self.assertEqual(_ground_truth_tokens(record), ["第十五条", "第十六条"])

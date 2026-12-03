@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -15,6 +14,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.leaf_schema import LEAF_FIELDS, validate_leaf_record
+from scripts.g1_eval_ground_truth import (
+    build_leaf_indexes as _build_leaf_indexes,
+    classify_question_mapping as _classify_question_mapping,
+    contract_exit_code,
+    ground_truth_tokens as _ground_truth_tokens,
+    split_answer_tokens as _split_answer_tokens,
+    uses_legacy_expected_citations as _uses_legacy_expected_citations,
+)
 
 DEFAULT_LEAVES = ROOT / "artifacts" / "phase2" / "leaves.jsonl"
 DEFAULT_MANIFEST = ROOT / "artifacts" / "phase2" / "leaf_manifest.json"
@@ -73,9 +80,6 @@ def _is_example_placeholder(
     except OSError:
         return False
 
-LEAF_ID_PATTERN = re.compile(r"^kb-safety-2026-[0-9a-f]{12}$")
-
-
 def _read_leaves(path: Path) -> list[dict[str, object]]:
     records: list[dict[str, object]] = []
     errors: list[str] = []
@@ -116,103 +120,6 @@ def _manifest_doc_id(manifest: dict[str, object]) -> str:
         if key not in source:
             raise SystemExit(f"manifest.source_pdf missing {key}")
     return str(source["doc_id"])
-
-
-def _build_leaf_indexes(
-    leaves: list[dict[str, object]],
-) -> tuple[dict[str, dict[str, object]], dict[str, list[str]]]:
-    by_id: dict[str, dict[str, object]] = {}
-    locator_to_ids: dict[str, list[str]] = {}
-    for leaf in leaves:
-        leaf_id = str(leaf["leaf_id"])
-        by_id[leaf_id] = leaf
-        locator = str(leaf["locator"])
-        locator_to_ids.setdefault(locator, []).append(leaf_id)
-    ambiguous = {loc: ids for loc, ids in locator_to_ids.items() if len(ids) > 1}
-    if ambiguous:
-        sample = next(iter(ambiguous.items()))
-        raise SystemExit(f"ambiguous locator in baseline leaves: {sample[0]!r} -> {sample[1]}")
-    return by_id, locator_to_ids
-
-
-
-def _split_answer_tokens(raw: object) -> list[str]:
-    if raw is None:
-        return []
-    if isinstance(raw, list):
-        tokens: list[str] = []
-        for item in raw:
-            tokens.extend(_split_answer_tokens(item))
-        return tokens
-    text = str(raw).strip()
-    if not text:
-        return []
-    parts = re.split(r"[;,]", text)
-    return [part.strip() for part in parts if part.strip()]
-
-
-
-
-def _uses_legacy_expected_citations(record: dict[str, object]) -> bool:
-    """Only read expected_citations when modern answer columns are absent."""
-    return "correct_leaf_ids" not in record and "correct_locators" not in record
-
-def _ground_truth_tokens(record: dict[str, object]) -> list[str]:
-    merged: list[str] = []
-    merged.extend(_split_answer_tokens(record.get("correct_leaf_ids")))
-    merged.extend(_split_answer_tokens(record.get("correct_locators")))
-    if not merged and _uses_legacy_expected_citations(record):
-        merged.extend(_split_answer_tokens(record.get("expected_citations")))
-    seen: set[str] = set()
-    ordered: list[str] = []
-    for token in merged:
-        if token not in seen:
-            seen.add(token)
-            ordered.append(token)
-    return ordered
-
-
-def _classify_question_mapping(
-    record: dict[str, object],
-    *,
-    leaf_by_id: dict[str, dict[str, object]],
-    locator_to_id: dict[str, str],
-) -> tuple[str, list[str], list[str]]:
-    """Gate §3.4：合并 correct_leaf_ids/correct_locators；映射后校验 valid。"""
-    tokens = _ground_truth_tokens(record)
-    if not tokens:
-        return "unmapped_empty", [], []
-
-    mapped_ids: list[str] = []
-    failures: list[str] = []
-    for token in tokens:
-        if LEAF_ID_PATTERN.fullmatch(token):
-            if token not in leaf_by_id:
-                failures.append(token)
-            else:
-                mapped_ids.append(token)
-            continue
-        leaf_id = locator_to_id.get(token)
-        if leaf_id is None:
-            failures.append(token)
-        else:
-            mapped_ids.append(leaf_id)
-
-    if failures:
-        return "unmapped_locator", [], failures
-
-    excel_doc = str(record.get("doc_name", "")).strip()
-    if excel_doc:
-        for leaf_id in mapped_ids:
-            if str(leaf_by_id[leaf_id].get("doc_name", "")).strip() != excel_doc:
-                return "unmapped_locator", [], [f"doc_name mismatch @ {leaf_id}"]
-
-    for leaf_id in mapped_ids:
-        if str(leaf_by_id[leaf_id].get("valid", "")).strip() != "现行":
-            return "not_current", [], [leaf_id]
-
-    return "ok", mapped_ids, []
-
 
 
 def _map_question_row(record: dict[str, object]) -> dict[str, object]:
@@ -307,10 +214,12 @@ def validate_contract(
             )
 
     example = _is_example_placeholder(leaves_path, manifest_path, questions_path)
-    # 示例默认路径：有逐题 unmapped 时退出 1（演练）。正式批次：格式合法即 0，unmapped 只写入报告。
-    exit_code = 0
-    if example and (unmapped_empty or unmapped_locator or not_current):
-        exit_code = 1
+    exit_code = contract_exit_code(
+        is_example_placeholder=example,
+        unmapped_empty=unmapped_empty,
+        unmapped_locator=unmapped_locator,
+        not_current=not_current,
+    )
 
     report = {
         "leaves_role": "baseline_reference",
@@ -502,6 +411,12 @@ G1.0 本阶段完成标准：**三种输入格式已定**、与后续评测 Exce
 {mismatch_lines}
 
 **退出码**：示例默认路径且存在 unmapped/not_current → **1**；正式批次格式合法 → **0**（unmapped 写入报告）。{official_note}
+
+### 与 G1.4 开评关系
+
+- **不要求** `ground_truth_mapping_ok == question_count` 才能跑检索评测或生成 G1.4 报告。
+- 对账阶段的 unmapped / not_current 题在 `run_retrieval_eval_mvp.py` 中同样逐题移出有效分母；**其余题照常计准确率**。
+- 仅当叶子 JSONL、manifest、问题文件**结构不合法**（缺字段、多 `doc_id` 等）时，契约脚本才应以非 0 退出。
 
 本文件由 `scripts/confirm_g1_data_contract.py --write-doc` 生成。
 """

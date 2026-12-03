@@ -19,12 +19,14 @@ if str(ROOT) not in sys.path:
 from app.query import answer_question
 from scripts.confirm_g1_data_contract import (
     EVAL_EXCEL_COLUMNS,
-    _build_leaf_indexes,
-    _classify_question_mapping,
-    _ground_truth_tokens,
     _manifest_doc_id,
     _read_leaves,
     _read_questions,
+)
+from scripts.g1_eval_ground_truth import (
+    build_leaf_indexes,
+    classify_question_mapping,
+    ground_truth_tokens,
 )
 from scripts.g1_eval_env import assert_dataset_label, require_isolated_eval_process
 
@@ -135,7 +137,7 @@ def run_eval(
     overlap_warning: str | None,
     dry_run: bool,
 ) -> tuple[dict[str, Any], list[dict[str, object]]]:
-    leaf_by_id, locator_to_ids = _build_leaf_indexes(leaves)
+    leaf_by_id, locator_to_ids = build_leaf_indexes(leaves)
     locator_to_id = {loc: ids[0] for loc, ids in locator_to_ids.items()}
 
     started = datetime.now(timezone.utc)
@@ -148,12 +150,12 @@ def run_eval(
     for row in questions:
         qid = str(row.get("question_id", ""))
         mapping_row = _mapping_record(row)
-        status, correct_ids, failures = _classify_question_mapping(
+        status, correct_ids, failures = classify_question_mapping(
             mapping_row,
             leaf_by_id=leaf_by_id,
             locator_to_id=locator_to_id,
         )
-        tokens = _ground_truth_tokens(mapping_row)
+        tokens = ground_truth_tokens(mapping_row)
         base = {
             "question_id": qid,
             "question": row.get("question", ""),
