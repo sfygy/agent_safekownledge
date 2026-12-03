@@ -1,10 +1,10 @@
 # Gate 1（精简版）：最小数据隔离与检索准确率评测方案
 
 - **文档日期**：2026-12-03
-- **状态**：按三次审查意见修订；只输出方案，不修改代码、不写数据库
+- **状态**：按四次审查意见修订；只输出方案，不修改代码、不写数据库
 - **代码基线**：`42736b5`（`1f94000` 及其前两个提交只新增文档，检索代码未变）
 - **任务依据**：Gate 1 数据集隔离与检索评测实施任务（`docs/评测脚本/` 内方案与核查文档）
-- **审查结论**：修改后通过；已落实 A1–A10，含 I6b 不对现网、映射整题作废、argparse 守卫
+- **审查结论**：修改后通过；已落实 A1–A11（Milvus 独立守卫、空 token、I6/I6b 分工）
 
 ---
 
@@ -22,6 +22,7 @@
 | A8 | 隔离验收 I4 不得请求 8000 HTTP；仅在评测进程内 `fetch_leaves` / `get_current_leaf` | §2.7、§6.1 I4 |
 | A9 | 标准答案映射任一 token 失败须整题作废，不得保留部分 `correct_ids` | §3.4 |
 | A10 | Gate 不得对现网执行 I6b 生产重装；`--allow-baseline` 仅交付/人工路径，验收用守卫单测或临时库 | §2.3、§6.1 I6/I6b |
+| A11 | Milvus 守卫只认 Collection；未设 `MILVUS_COLLECTION` 默认 `clause_chunks` 仍拦截；与 `KINGBASE_DB` 独立 | §2.3 |
 | B1 | `leaf_id` 与 baseline 重叠只告警，不退回 `dataset_id` | §2.7 |
 | B2 | 检索准确率分母是实际返回条数；返回 0 条的题不进入分母，打印 `avg_returned` | §3.5、§4 |
 | B3 | 删除“召回了但没被引用”的未命中分类 | §3.6 |
@@ -136,39 +137,67 @@ MILVUS_COLLECTION=clause_chunks_eval
 **必须修改为**：两个脚本仍是正式 baseline 的 105 条装载入口，不能改成“只能写评测库”。守卫放在 **`argparse` 的 `parse_args()` 之后**、任何 TRUNCATE / `drop_collection` 之前（不能只用 `"--allow-baseline" in sys.argv`：现有 `ArgumentParser` 会把未知参数当错误，重装参数进不了守卫）。
 
 - 两个脚本均增加：`parser.add_argument("--allow-baseline", action="store_true", help="显式允许写入生产 Kingbase/Milvus 目标")`。
-- **默认（未传 `--allow-baseline`）**：未设置 `KINGBASE_PASSWORD`，或目标为生产库 `lng_kb` / 生产 Collection `clause_chunks`，**直接退出**；不执行破坏性 SQL。
-- **显式 baseline 重装（`--allow-baseline`）**：供交付/运维**人工**恢复 105 条；**不是 Gate 1 必跑验收步骤**，Gate 不得对现网 `lng_kb` / `clause_chunks` 实装 I6b（会 TRUNCATE / drop 生产数据）。须同时满足：已设 `KINGBASE_PASSWORD`；环境变量**显式**写出 `KINGBASE_DB=lng_kb` 或 `MILVUS_COLLECTION=clause_chunks`；在破坏性操作**之前** `print` 目标名称。
+- **各脚本只判断自己的目标**，禁止「Kingbase 写了评测库就放过 Milvus」或反向放行：评测 shell 里常见 `KINGBASE_DB=lng_kb_eval` 但**未设** `MILVUS_COLLECTION` 时，Milvus 仍落在默认 `clause_chunks`，必须**单独拦截**，不得 `drop_collection` 生产集合。
+- **默认（未传 `--allow-baseline`）**：未设置 `KINGBASE_PASSWORD` → 两脚本均退出；Kingbase 生产目标（`lng_kb`）或 Milvus 生产目标（`clause_chunks`，含未设置环境变量时的代码默认）→ 各自退出，不执行 TRUNCATE / drop。
+- **显式 baseline 重装（`--allow-baseline`）**：供交付/运维**人工**恢复 105 条；**不是 Gate 1 必跑步骤**。生产路径上须已设密码、**显式**写出对应生产环境变量，并在破坏性操作**之前** `print` 目标名称（仅 Kingbase/Milvus 各自的生产分支）。
 
-`scripts/load_kb_leaves.py` 伪逻辑：
+#### `scripts/load_kb_leaves.py`（只判库名）
+
+守卫在 `parse_args()` 之后、任何 schema / TRUNCATE / INSERT 之前：
 
 ```python
 parser.add_argument("--allow-baseline", action="store_true")
 args = parser.parse_args()
-target_db = _database_name()  # 含库名字符合法性校验
+target_db = _database_name()  # 含库名字符合法性校验；与 Milvus 无关
 password = os.getenv("KINGBASE_PASSWORD", "").strip()
-is_production = target_db == "lng_kb"
+is_production_db = target_db == "lng_kb"
 
 if not password:
     raise SystemExit("必须设置 KINGBASE_PASSWORD；未设密码禁止导入")
-if is_production and not args.allow_baseline:
+if is_production_db and not args.allow_baseline:
     raise SystemExit("禁止指向生产库 lng_kb；评测请设 KINGBASE_DB=lng_kb_eval，或人工 --allow-baseline 重装")
-if args.allow_baseline and is_production:
+if args.allow_baseline and is_production_db:
     if os.getenv("KINGBASE_DB", "").strip() != "lng_kb":
         raise SystemExit("--allow-baseline 须在环境中显式设置 KINGBASE_DB=lng_kb")
     print(f"即将 TRUNCATE/写入 Kingbase 目标库: {target_db}")
-# 之后才 schema / TRUNCATE / INSERT
+# 之后才连接、schema、TRUNCATE、INSERT
 ```
 
-`scripts/load_milvus_vectors.py` 同理：`parse_args()` → 守卫 → 再 `_ensure_collection()`。
+#### `scripts/load_milvus_vectors.py`（只判 Collection 名）
 
-**docker 回退路径**（若仍保留）：`-d` 后的库名必须先经现有 `_database_name()`（或同等 `re.fullmatch` 校验），再拼进 `docker exec` 命令，禁止未校验的环境变量直插 shell。
+守卫在 `parse_args()` 之后、**`_ensure_collection()` 之前**（`drop_collection` 在该函数内）。集合名与导入时一致：读取 `app.storage_mapping.MILVUS_COLLECTION`（实现为 `os.getenv("MILVUS_COLLECTION", "clause_chunks")`）；**未设置环境变量时即为 `clause_chunks`，视为生产目标**。
+
+```python
+parser.add_argument("--allow-baseline", action="store_true")
+args = parser.parse_args()
+password = os.getenv("KINGBASE_PASSWORD", "").strip()
+collection = os.getenv("MILVUS_COLLECTION", "clause_chunks").strip() or "clause_chunks"
+is_production_collection = collection == "clause_chunks"
+
+if not password:
+    raise SystemExit("必须设置 KINGBASE_PASSWORD；未设密码禁止导入")
+if is_production_collection and not args.allow_baseline:
+    raise SystemExit(
+        "禁止写生产 Collection clause_chunks；请设 MILVUS_COLLECTION=clause_chunks_eval，或人工 --allow-baseline"
+    )
+if args.allow_baseline and is_production_collection:
+    if os.getenv("MILVUS_COLLECTION", "").strip() != "clause_chunks":
+        raise SystemExit("--allow-baseline 须在环境中显式设置 MILVUS_COLLECTION=clause_chunks")
+    print(f"即将 drop/重建 Milvus Collection: {collection}")
+# 之后才 MilvusClient、_ensure_collection()、insert
+```
+
+**docker 回退路径**（若仍保留）：Kingbase 脚本里 `-d` 后的库名必须先经 `_database_name()`（或同等 `re.fullmatch` 校验），再拼进 `docker exec`；Milvus 脚本内金仓核对回退亦用同一 `_database_name()`，不得写死 `lng_kb` 绕过守卫。
 
 **Gate 验收与生产重装分离**：
 
-- **I6（必跑）**：在评测/CI 环境真跑拒绝路径——无密码、无 `--allow-baseline` 且目标为生产、有 `--allow-baseline` 但未显式生产环境变量——均在 TRUNCATE / drop 之前退出。
-- **I6b（不对现网）**：只做守卫**单测**（mock 环境变量，断言未进入 TRUNCATE/drop），或对**临时库/临时 Collection** 断言「打印目标名称后才继续」；**恢复 baseline 105 条只留给人工处理**，不写入 Gate 通过条件。
+- **I6（必跑）**：守卫**合入主干前禁止**拿未写完的脚本对现网 `lng_kb` / `clause_chunks` 试跑。在 CI 或本地用**非生产目标**（如 `lng_kb_eval` + `clause_chunks_eval`）或 **mock**（不建立真实连接）验证拒绝路径：无密码、无 `--allow-baseline` 且脚本认定的生产目标、有 `--allow-baseline` 但未显式生产环境变量——进程须在**发起连接**或执行 TRUNCATE / `drop_collection` **之前**退出（exit code 非 0）。
+- **I6b（不对现网）**：
+  - **临时库 / 临时 Collection**（名称不为 `lng_kb` / `clause_chunks`）：断言「已设密码且目标非生产 → 守卫放行进入装载逻辑」；**不要求**打印目标名（非生产分支无 `print` 亦正常）。
+  - **打印目标名**：仅在 mock **生产目标**、且**不连接真实** Milvus/Kingbase 的守卫单测中断言——`--allow-baseline` + 显式 `KINGBASE_DB=lng_kb` 或 `MILVUS_COLLECTION=clause_chunks` 时，必须先 `print` 再调用被 mock 的 TRUNCATE / drop。
+  - **恢复 baseline 105 条仅人工**；不写入 Gate 通过条件。
 
-**不把安全寄托在操作说明上**：默认拒绝生产；人工 baseline 重装走 `--allow-baseline` + 显式环境变量 + 打印目标名。
+**不把安全寄托在操作说明上**：默认拒绝各自的生产目标；人工 baseline 重装走 `--allow-baseline` + 显式环境变量 + 打印目标名。
 
 ### 2.4 评测变量不能写入项目 `.env`（A2）
 
@@ -357,6 +386,8 @@ returned = returned[:5]
 
 **先合并 token 列表**：将本题 `correct_leaf_ids` 与 `correct_locators` 按 `;` / `,` 拆开后**合并为一个有序 token 列表**（两列同时填写时一并参与映射，不分开计分母）。
 
+**去空白后若没有任何 token**（两列皆空或仅有分隔符）→ **整题** `unmapped_ground_truth`，不进入有效问题分母，**不**当作有效题内的未命中。
+
 对合并后的**每个** token，按下列顺序尝试解析为 `leaf_id`（仅用于本步校验，见下「整题裁决」）：
 
 1. **若 token 已是 `leaf_id` 格式**（`^kb-safety-2026-[0-9a-f]{12}$`）：在索引中查找；不存在则本 token 失败。
@@ -509,7 +540,7 @@ hit_positions, question_hit, latency_ms, top1, top2, top3, top4, top5, notes
 | `app/storage_mapping.py` | `MILVUS_COLLECTION = os.getenv("MILVUS_COLLECTION", "clause_chunks")` | 必需；评测 Collection 可切换 |
 | `scripts/load_kb_leaves.py` | ① `argparse` 增加 `--allow-baseline`；② `parse_args()` 后守卫；③ docker 回退用 `_database_name()` 校验后的库名 | 必需（A1） |
 | `scripts/load_milvus_vectors.py` | ① 同上 `--allow-baseline` + `parse_args()` 后守卫；② 打印目标后再 drop | 必需（A1） |
-| `tests/test_loader_guards.py`（或同等） | I6 拒绝路径与 I6b「打印后放行」对**临时目标**的断言；不对 `lng_kb`/`clause_chunks` 做破坏性实跑 | 建议（I6b） |
+| `tests/test_loader_guards.py`（或同等） | I6 拒绝路径（mock/非生产）；I6b 临时目标放行 + mock 生产目标 print 断言 | 建议（I6/I6b） |
 | `scripts/run_retrieval_eval_mvp.py` | 新增评测脚本：读 JSONL/Excel、调用 `answer_question`、算指标、写报告 | 必需 |
 | `tests/test_retrieval_eval_metrics.py` | 指标与匹配规则单测 | 可选；不作为通过条件 |
 | `docs/评测脚本/` | 本方案 | 必需 |
@@ -530,7 +561,7 @@ hit_positions, question_hit, latency_ms, top1, top2, top3, top4, top5, notes
 
 ### 5.2 / 5.3 导入脚本守卫
 
-见 §2.3：`--allow-baseline` 进 `argparse`；守卫在 `parse_args()` 之后；docker 回退库名走 `_database_name()`；Gate 只验收 I6 拒绝路径与守卫单测，不在现网跑 I6b 重装。
+见 §2.3：Kingbase / Milvus **各一套守卫**；Milvus 在 `_ensure_collection()` 前；docker 回退走 `_database_name()`；I6 不对现网试跑。
 
 ---
 
@@ -545,8 +576,8 @@ hit_positions, question_hit, latency_ms, top1, top2, top3, top4, top5, notes
 | I3 | 评测 Collection 只含团队向量 | `clause_chunks_eval` rowCount = N，ID 集合与评测库一致 | 通过 |
 | I4 | 跨库回查失败 | 评测进程内调 `fetch_leaves()` / `get_current_leaf()`；优先 baseline 独有 ID，全重叠则用假 `leaf_id`；**不**调 HTTP `:8000` | `None` 或空 |
 | I5 | 默认生产行为不变 | 不设置评测变量启动生产查询 | 仍查 `lng_kb` + `clause_chunks` |
-| I6 | 导入脚本硬拦截（必跑） | 真跑脚本：无 `--allow-baseline` 且目标为生产 / 未设密码 / 有 flag 但未显式生产环境变量 | 均在 TRUNCATE / drop 之前退出 |
-| I6b | 放行路径（不对现网） | 守卫单测或**临时库/临时 Collection**：传 `--allow-baseline` + 显式非交付环境变量，断言先 `print` 目标再进入装载逻辑 | **不**对 `lng_kb`/`clause_chunks` 做 Gate 实跑；baseline 105 条恢复仅人工 |
+| I6 | 导入脚本硬拦截（必跑） | 守卫合入前不对现网试跑；用非生产目标或 mock 验证：无密码 / 无 flag 且生产目标 / 有 flag 未显式生产 env | **连接或** TRUNCATE/drop **之前**退出 |
+| I6b | 放行路径（不对现网） | 临时目标：非 `lng_kb`/`clause_chunks` + 密码 → 放行（无需 print）；mock 生产目标：断言先 print 再 mock drop/TRUNCATE | 不对现网 Gate 实跑 |
 | I7 | `.env` 未被修改 | 检查项目 `.env` 不含评测变量 | 通过 |
 
 ### 6.2 评测功能验收
