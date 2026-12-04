@@ -15,12 +15,15 @@ from app.l1.progress import (
     retrieve_step_state,
 )
 from app.question_pipeline import QuestionPlan
+from app.l2.models import TaskPlan, task_plan_artifact_payload
 
 Publish = Callable[[dict[str, Any]], None]
 
 
 class L1Reporter(Protocol):
     def bind_plan(self, plan: QuestionPlan) -> None: ...
+
+    def bind_l2_plan(self, plan: TaskPlan) -> None: ...
 
     def on_step_start(self, step_id: str, milestone: str) -> None: ...
 
@@ -31,6 +34,9 @@ class L1Reporter(Protocol):
 
 class NullL1Reporter:
     def bind_plan(self, plan: QuestionPlan) -> None:
+        return
+
+    def bind_l2_plan(self, plan: TaskPlan) -> None:
         return
 
     def on_step_start(self, step_id: str, milestone: str) -> None:
@@ -60,6 +66,11 @@ class PublishingL1Reporter:
         self._path = path
         self._live = path
         self._publish(task_path_payload(path))
+
+    def bind_l2_plan(self, plan: TaskPlan) -> None:
+        """Publish the L2 plan before the first L1 retrieval progress event."""
+
+        self._publish(task_plan_artifact_payload(plan))
 
     def on_step_start(self, step_id: str, milestone: str) -> None:
         if not self._has_step(step_id):

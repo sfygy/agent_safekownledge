@@ -38,6 +38,18 @@ class Settings:
     a2a_sqlite_path: str
     a2a_bearer_token: str
     a2a_send_wait_seconds: int
+    # L2 Gate A configuration is appended with defaults so existing callers
+    # constructing Settings directly remain source compatible.
+    l2_planner_enabled: bool = False
+    planner_provider: str = ""
+    planner_model: str = ""
+    planner_timeout_seconds: int = 30
+    planner_attempts: int = 1
+    l2_max_steps_per_demand: int = 8
+    l2_max_steps_per_task: int = 16
+    l2_replan_budget: int = 1
+    l2_retrieve_parallelism: int = 2
+    l2_redaction_strategy: str = "allowlisted_fields"
 
     @property
     def llm_configured(self) -> bool:
@@ -46,6 +58,12 @@ class Settings:
     @property
     def embedding_configured(self) -> bool:
         return Path(self.bge_model_path).exists()
+
+    @property
+    def l2_planner_configured(self) -> bool:
+        """Whether the enabled planner has a provider and model configured."""
+
+        return self.l2_planner_enabled and bool(self.planner_provider and self.planner_model)
 
 
 def load_settings(project_root: Path | None = None) -> Settings:
@@ -77,6 +95,16 @@ def load_settings(project_root: Path | None = None) -> Settings:
         a2a_sqlite_path=str(_a2a_sqlite_path(root)),
         a2a_bearer_token=os.getenv("A2A_BEARER_TOKEN", ""),
         a2a_send_wait_seconds=_int_env("A2A_SEND_WAIT_SECONDS", 90),
+        l2_planner_enabled=_bool_env("L2_PLANNER_ENABLED", False),
+        planner_provider=os.getenv("L2_PLANNER_PROVIDER", os.getenv("LLM_PROVIDER", "")),
+        planner_model=os.getenv("L2_PLANNER_MODEL", os.getenv("LLM_MODEL", "")),
+        planner_timeout_seconds=_int_env("L2_PLANNER_TIMEOUT_SECONDS", 30),
+        planner_attempts=_int_env("L2_PLANNER_ATTEMPTS", 1),
+        l2_max_steps_per_demand=_int_env("L2_MAX_STEPS_PER_DEMAND", 8),
+        l2_max_steps_per_task=_int_env("L2_MAX_STEPS_PER_TASK", 16),
+        l2_replan_budget=_int_env("L2_REPLAN_BUDGET", 1),
+        l2_retrieve_parallelism=_int_env("L2_RETRIEVE_PARALLELISM", 2),
+        l2_redaction_strategy=os.getenv("L2_REDACTION_STRATEGY", "allowlisted_fields"),
     )
 
 
@@ -92,3 +120,15 @@ def _int_env(name: str, default: int) -> int:
     if raw is None or raw == "":
         return default
     return int(raw)
+
+
+def _bool_env(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or raw == "":
+        return default
+    normalized = raw.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{name} 必须是布尔值")

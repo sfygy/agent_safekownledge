@@ -140,7 +140,8 @@ def _interim_payload_allowed(payload: dict) -> bool:
 def apply_append(task: _Task, artifact: dict) -> str:
     """Append one interim Artifact while the task stays ``WORKING``.
 
-    ``CANCELED`` tasks ignore the write. Only L1 interim payloads are accepted.
+    ``CANCELED`` tasks ignore the write. Existing path, progress, and plan
+    Worker envelopes are accepted as interim payloads.
     """
 
     if task.state is TaskState.CANCELED:

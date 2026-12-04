@@ -8,11 +8,14 @@ design table. Quotes stay inside KingbaseES leaf text.
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+
+logger = logging.getLogger(__name__)
 
 MAX_CITATIONS = 5
 # Path 2 adds 15 when the whole question occurs in the leaf text, and 20
@@ -990,6 +993,8 @@ def answer_question(
     object_ids: list[str] | None = None,
     conclude: Any = None,
     l1: Any = None,
+    l2_planner: Any = None,
+    l2_settings: Any = None,
 ) -> dict[str, Any]:
     """Run the six reading steps, then search only the demands that still need evidence."""
 
@@ -1000,6 +1005,15 @@ def answer_question(
     recall = max(bounded, _RECALL_FLOOR)
     plan = understand_question(query, object_ids, ontology_pack)
     reporter = reporter_or_null(l1)
+    _publish_l2_plan_if_enabled(
+        query,
+        plan,
+        object_ids=object_ids,
+        ontology_pack=ontology_pack,
+        reporter=reporter,
+        planner=l2_planner,
+        settings=l2_settings,
+    )
     reporter.bind_plan(plan)
     if plan.route == "knowledge" and len(plan.demands) > 1:
         result = _answer_compound(
@@ -1042,3 +1056,113 @@ def answer_question(
     if l1 is not None and answer_started:
         l1.on_step_end("answer", "答案生成")
     return result
+
+
+def _publish_l2_plan_if_enabled(
+    query: str,
+    question_plan: Any,
+    *,
+    object_ids: list[str] | None,
+    ontology_pack: dict[str, Any] | None,
+    reporter: Any,
+    planner: Any,
+    settings: Any,
+) -> Any:
+    """Generate one validated L2 plan and publish it before retrieval.
+
+    Execution remains on the established L1 answer path during Gate C. The
+    plan is an observable Artifact, so enabling the feature does not require a
+    new A2A state or an approval round trip.
+    """
+
+    result = None
+    try:
+        from app.config import load_settings
+
+        configured = settings or load_settings()
+        if not bool(getattr(configured, "l2_planner_enabled", False)):
+            return None
+        if question_plan.route != "knowledge":
+            return None
+
+        from app.l2.planner import L2Planner
+
+        preflight = preflight_query(query, object_ids, ontology_pack)
+        provider = planner or L2Planner(settings=configured)
+        try:
+            if hasattr(provider, "plan"):
+                result = provider.plan(
+                    query,
+                    question_plan,
+                    preflight,
+                    ontology_pack=ontology_pack,
+                )
+            else:
+                result = provider(query, question_plan, preflight)
+        except Exception:
+            logger.warning("L2 Planner call failed, using the rule fallback", exc_info=True)
+            result = None
+        plan, fallback_reason = _coerce_l2_plan(result, question_plan, configured)
+        if plan is None:
+            plan = _build_l2_fallback(question_plan, configured, query, fallback_reason)
+        bind = getattr(reporter, "bind_l2_plan", None)
+        if callable(bind):
+            bind(plan)
+    except Exception:
+        logger.warning(
+            "L2 planning or plan publication failed, continuing with the L1 answer path",
+            exc_info=True,
+        )
+    return result
+
+
+def _coerce_l2_plan(result: Any, question_plan: Any, settings: Any) -> tuple[Any, str]:
+    """Accept a validated PlannerResult or a small injected provider double."""
+
+    from app.l2.models import TaskPlan
+
+    if isinstance(result, (TaskPlan, str, dict)):
+        candidate = result
+    else:
+        candidate = getattr(result, "plan", None)
+    if not isinstance(candidate, (TaskPlan, str, dict)):
+        return None, str(getattr(result, "fallback_reason", None) or "planner_unavailable")
+    from app.l2.validator import parse_task_plan
+
+    try:
+        plan = parse_task_plan(
+            candidate,
+            question_plan=question_plan,
+            max_steps_per_demand=int(getattr(settings, "l2_max_steps_per_demand", 8)),
+            max_steps_per_task=int(getattr(settings, "l2_max_steps_per_task", 16)),
+            replan_budget=int(getattr(settings, "l2_replan_budget", 1)),
+            retrieve_parallelism=int(getattr(settings, "l2_retrieve_parallelism", 2)),
+            planner_attempts=max(1, int(getattr(settings, "planner_attempts", 1))),
+        )
+        return plan, "planner_unavailable"
+    except Exception as exc:
+        code = getattr(exc, "code", "")
+        reasons = {
+            "invalid_json": "planner_invalid_json",
+            "schema_missing": "planner_invalid_json",
+            "required_path_missing": "required_path_missing",
+            "illegal_action": "unsupported_capability",
+            "path_not_allowed": "unsupported_capability",
+            "unsupported_capability": "unsupported_capability",
+        }
+        return None, reasons.get(code, "plan_validation_failed")
+
+
+def _build_l2_fallback(question_plan: Any, settings: Any, query: str, reason: str) -> Any:
+    from app.l2.validator import build_rule_fallback_plan
+
+    return build_rule_fallback_plan(
+        question_plan,
+        fallback_reason=reason,
+        goal=query,
+        max_steps_per_demand=int(getattr(settings, "l2_max_steps_per_demand", 8)),
+        max_steps_per_task=int(getattr(settings, "l2_max_steps_per_task", 16)),
+        replan_budget=int(getattr(settings, "l2_replan_budget", 1)),
+        retrieve_parallelism=int(getattr(settings, "l2_retrieve_parallelism", 2)),
+        planner_attempts=max(1, int(getattr(settings, "planner_attempts", 1))),
+    )
