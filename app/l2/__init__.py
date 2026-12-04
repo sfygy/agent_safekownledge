@@ -28,6 +28,14 @@ from app.l2.planner import (
     plan_question,
 )
 from app.l2.prompts import PLANNER_PROMPT_VERSION, planner_messages, planner_request, planner_system_prompt
+from app.l2.executor import (
+    KNOWLEDGE_PATH_BY_ACTION,
+    ExecutionOutcome,
+    L2Executor,
+    PlanExecutionError,
+    PlanExecutor,
+    UnsupportedPlanStep,
+)
 from app.l2.validator import (
     ALLOWED_PATHS,
     ACTION_PATHS,
@@ -46,11 +54,16 @@ __all__ = [
     "ALLOWED_PATHS",
     "ACTION_PATHS",
     "EXECUTION_FACT_SCHEMA",
+    "KNOWLEDGE_PATH_BY_ACTION",
     "TASK_PLAN_SCHEMA",
     "ExecutionFact",
     "ExecutionFactStatus",
+    "ExecutionOutcome",
+    "L2Executor",
     "PlanConstraints",
     "PlanCheck",
+    "PlanExecutionError",
+    "PlanExecutor",
     "PlanSource",
     "PlanStep",
     "PlanValidationError",
@@ -62,6 +75,7 @@ __all__ = [
     "StepState",
     "StepType",
     "TaskPlan",
+    "UnsupportedPlanStep",
     "ValidationIssue",
     "build_l1_fallback_plan",
     "build_rule_fallback_plan",

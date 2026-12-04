@@ -995,6 +995,7 @@ def answer_question(
     l1: Any = None,
     l2_planner: Any = None,
     l2_settings: Any = None,
+    l2_executor: Any = None,
 ) -> dict[str, Any]:
     """Run the six reading steps, then search only the demands that still need evidence."""
 
@@ -1005,14 +1006,15 @@ def answer_question(
     recall = max(bounded, _RECALL_FLOOR)
     plan = understand_question(query, object_ids, ontology_pack)
     reporter = reporter_or_null(l1)
-    _publish_l2_plan_if_enabled(
+    l2_config = _resolve_l2_settings(l2_settings)
+    l2_plan = _publish_l2_plan_if_enabled(
         query,
         plan,
         object_ids=object_ids,
         ontology_pack=ontology_pack,
         reporter=reporter,
         planner=l2_planner,
-        settings=l2_settings,
+        settings=l2_config,
     )
     reporter.bind_plan(plan)
     if plan.route == "knowledge" and len(plan.demands) > 1:
@@ -1026,6 +1028,21 @@ def answer_question(
             ontology_pack=ontology_pack,
             object_ids=object_ids,
             l1=l1,
+        )
+    elif l2_plan is not None and _l2_executor_enabled(l2_config):
+        result = _execute_l2_plan(
+            query,
+            l2_plan,
+            question_type=plan.demands[0].question_type if plan.demands else None,
+            limit=bounded,
+            recall=recall,
+            keyword_search=keyword_search,
+            vector_search=vector_search,
+            ontology_client=ontology_client,
+            ontology_pack=ontology_pack,
+            object_ids=object_ids,
+            l1=l1,
+            executor=l2_executor,
         )
     else:
         result = _invoke_graph(
@@ -1058,6 +1075,20 @@ def answer_question(
     return result
 
 
+def _resolve_l2_settings(settings: Any) -> Any:
+    """Read the process settings once per request instead of once per helper."""
+
+    if settings is not None:
+        return settings
+    try:
+        from app.config import load_settings
+
+        return load_settings()
+    except Exception:
+        logger.warning("L2 settings could not be loaded", exc_info=True)
+        return None
+
+
 def _publish_l2_plan_if_enabled(
     query: str,
     question_plan: Any,
@@ -1070,16 +1101,15 @@ def _publish_l2_plan_if_enabled(
 ) -> Any:
     """Generate one validated L2 plan and publish it before retrieval.
 
-    Execution remains on the established L1 answer path during Gate C. The
-    plan is an observable Artifact, so enabling the feature does not require a
-    new A2A state or an approval round trip.
+    Returns the accepted plan so Gate D can execute it. Plan publication alone
+    does not introduce a new A2A state or an approval round trip.
     """
 
     result = None
+    if settings is None:
+        return None
     try:
-        from app.config import load_settings
-
-        configured = settings or load_settings()
+        configured = settings
         if not bool(getattr(configured, "l2_planner_enabled", False)):
             return None
         if question_plan.route != "knowledge":
@@ -1108,12 +1138,81 @@ def _publish_l2_plan_if_enabled(
         bind = getattr(reporter, "bind_l2_plan", None)
         if callable(bind):
             bind(plan)
+        return plan
     except Exception:
         logger.warning(
             "L2 planning or plan publication failed, continuing with the L1 answer path",
             exc_info=True,
         )
-    return result
+    return None
+
+
+def _l2_executor_enabled(settings: Any) -> bool:
+    """Whether a published plan should drive retrieval instead of the L1 graph."""
+
+    if settings is None:
+        return False
+    return bool(getattr(settings, "l2_executor_enabled", False))
+
+
+def _execute_l2_plan(
+    query: str,
+    task_plan: Any,
+    *,
+    question_type: str | None,
+    limit: int,
+    recall: int,
+    keyword_search: Any,
+    vector_search: Any,
+    ontology_client: Any,
+    ontology_pack: dict[str, Any] | None,
+    object_ids: list[str] | None,
+    l1: Any,
+    executor: Any = None,
+) -> dict[str, Any]:
+    """Run the validated plan, falling back once to the L1 graph on failure."""
+
+    try:
+        from app.l2.executor import PlanExecutor
+
+        runner = executor
+        if runner is None:
+            runner = PlanExecutor(
+                keyword_search=keyword_search,
+                vector_search=vector_search,
+                ontology_client=ontology_client,
+                ontology_pack=ontology_pack,
+                reporter=l1,
+            )
+        kwargs = {
+            "query": query,
+            "limit": limit,
+            "recall": recall,
+            "question_type": question_type,
+            "object_ids": object_ids,
+        }
+        if hasattr(runner, "run"):
+            outcome = runner.run(task_plan, **kwargs)
+        else:
+            outcome = runner(task_plan, **kwargs)
+        result = getattr(outcome, "result", outcome)
+        if isinstance(result, dict):
+            return result
+        logger.warning("L2 executor returned no result, falling back to the L1 graph")
+    except Exception:
+        logger.warning("L2 executor failed, falling back to the L1 graph", exc_info=True)
+
+    return _invoke_graph(
+        query,
+        limit=limit,
+        recall=recall,
+        keyword_search=keyword_search,
+        vector_search=vector_search,
+        ontology_client=ontology_client,
+        ontology_pack=ontology_pack,
+        object_ids=object_ids,
+        l1=l1,
+    )
 
 
 def _coerce_l2_plan(result: Any, question_plan: Any, settings: Any) -> tuple[Any, str]:

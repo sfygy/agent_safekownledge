@@ -41,6 +41,10 @@ class Settings:
     # L2 Gate A configuration is appended with defaults so existing callers
     # constructing Settings directly remain source compatible.
     l2_planner_enabled: bool = False
+    # Gate D runs the validated plan instead of the one-shot L1 graph. It
+    # requires the planner switch because the plan Artifact must be published
+    # before the first retrieval step.
+    l2_executor_enabled: bool = False
     planner_provider: str = ""
     planner_model: str = ""
     planner_timeout_seconds: int = 30
@@ -96,6 +100,7 @@ def load_settings(project_root: Path | None = None) -> Settings:
         a2a_bearer_token=os.getenv("A2A_BEARER_TOKEN", ""),
         a2a_send_wait_seconds=_int_env("A2A_SEND_WAIT_SECONDS", 90),
         l2_planner_enabled=_bool_env("L2_PLANNER_ENABLED", False),
+        l2_executor_enabled=_bool_env("L2_EXECUTOR_ENABLED", False),
         planner_provider=os.getenv("L2_PLANNER_PROVIDER", os.getenv("LLM_PROVIDER", "")),
         planner_model=os.getenv("L2_PLANNER_MODEL", os.getenv("LLM_MODEL", "")),
         planner_timeout_seconds=_int_env("L2_PLANNER_TIMEOUT_SECONDS", 30),

@@ -24,6 +24,7 @@ class L2ConfigTest(unittest.TestCase):
             settings = load_settings(Path(__file__).resolve().parents[1])
         self.assertFalse(settings.l2_planner_enabled)
         self.assertFalse(settings.l2_planner_configured)
+        self.assertFalse(settings.l2_executor_enabled)
         self.assertEqual(settings.planner_timeout_seconds, 30)
         self.assertEqual(settings.planner_attempts, 1)
         self.assertEqual(settings.l2_redaction_strategy, "allowlisted_fields")
@@ -33,6 +34,7 @@ class L2ConfigTest(unittest.TestCase):
             os.environ,
             {
                 "L2_PLANNER_ENABLED": "true",
+                "L2_EXECUTOR_ENABLED": "true",
                 "L2_PLANNER_PROVIDER": "mock",
                 "L2_PLANNER_MODEL": "planner-test",
                 "L2_PLANNER_TIMEOUT_SECONDS": "12",
@@ -44,6 +46,7 @@ class L2ConfigTest(unittest.TestCase):
             settings = load_settings(Path(__file__).resolve().parents[1])
         self.assertTrue(settings.l2_planner_enabled)
         self.assertTrue(settings.l2_planner_configured)
+        self.assertTrue(settings.l2_executor_enabled)
         self.assertEqual(settings.planner_provider, "mock")
         self.assertEqual(settings.planner_model, "planner-test")
         self.assertEqual(settings.planner_timeout_seconds, 12)
