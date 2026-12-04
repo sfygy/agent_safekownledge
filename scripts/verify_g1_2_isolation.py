@@ -249,13 +249,18 @@ def _finalize_passed(report: dict[str, object]) -> None:
     if not isinstance(checks, dict):
         report["passed"] = False
         return
-    incomplete = any(bool(c.get("skipped")) for c in checks.values() if isinstance(c, dict))
+    status_checks = [
+        check
+        for check in checks.values()
+        if isinstance(check, dict) and ("ok" in check or "skipped" in check)
+    ]
+    incomplete = any(bool(check.get("skipped")) for check in status_checks)
     if incomplete:
         report["passed"] = False
         report["gate_status"] = "incomplete"
         return
     report["passed"] = all(
-        bool(c.get("ok")) for c in checks.values() if isinstance(c, dict)
+        bool(check.get("ok")) for check in status_checks
     )
     report["gate_status"] = "passed" if report["passed"] else "failed"
 

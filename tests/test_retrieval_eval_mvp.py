@@ -10,6 +10,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 
 from scripts.run_retrieval_eval_mvp import (
+    _read_questions_any,
     citation_leaf_ids,
     compute_metrics,
     run_eval,
@@ -98,6 +99,22 @@ class RetrievalEvalMvpTests(unittest.TestCase):
                     ],
                 ):
                     main()
+
+    def test_excel_questions_reject_duplicate_ids(self) -> None:
+        from openpyxl import Workbook
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "questions.xlsx"
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.append(["question_id", "question", "correct_leaf_ids"])
+            sheet.append(["Q-001", "问题一", "leaf-1"])
+            sheet.append(["Q-001", "问题二", "leaf-2"])
+            workbook.save(path)
+            workbook.close()
+
+            with self.assertRaises(SystemExit):
+                _read_questions_any(path)
 
 
 if __name__ == "__main__":

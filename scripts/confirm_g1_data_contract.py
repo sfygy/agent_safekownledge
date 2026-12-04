@@ -97,7 +97,67 @@ def _read_leaves(path: Path) -> list[dict[str, object]]:
     return records
 
 
+def _read_questions_excel(path: Path) -> list[dict[str, object]]:
+    from openpyxl import load_workbook
+
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    try:
+        sheet = workbook.active
+        rows = sheet.iter_rows(values_only=True)
+        try:
+            header = [str(cell).strip() if cell is not None else "" for cell in next(rows)]
+        except StopIteration:
+            return []
+
+        index = {name: idx for idx, name in enumerate(header) if name}
+        required = ("question_id", "question")
+        missing = [name for name in required if name not in index]
+        if missing:
+            raise SystemExit(f"Excel 缺少必要列 {missing}；表头={header}")
+        answer_columns = ("correct_leaf_ids", "correct_locators")
+        if not any(name in index for name in answer_columns):
+            raise SystemExit(
+                "Excel 缺少标准答案列；至少需要 correct_leaf_ids 或 correct_locators"
+            )
+
+        records: list[dict[str, object]] = []
+        for line_number, cells in enumerate(rows, start=2):
+            if not cells or all(cell is None or str(cell).strip() == "" for cell in cells):
+                continue
+
+            def value(column: str) -> str:
+                column_index = index.get(column)
+                if column_index is None or column_index >= len(cells):
+                    return ""
+                cell = cells[column_index]
+                return "" if cell is None else str(cell).strip()
+
+            question_id = value("question_id")
+            question = value("question")
+            if not question_id or not question:
+                raise SystemExit(
+                    f"Excel 第 {line_number} 行 question_id/question 不能为空"
+                )
+            records.append(
+                {
+                    "case_id": question_id,
+                    "question": question,
+                    "correct_leaf_ids": value("correct_leaf_ids"),
+                    "correct_locators": value("correct_locators"),
+                    "doc_name": value("doc_name"),
+                    "question_type": value("question_type"),
+                    "note": value("notes"),
+                }
+            )
+        return records
+    finally:
+        workbook.close()
+
+
 def _read_questions(path: Path) -> list[dict[str, object]]:
+    if path.suffix.lower() in {".xlsx", ".xlsm"}:
+        return _read_questions_excel(path)
+
     records: list[dict[str, object]] = []
     with path.open("r", encoding="utf-8") as stream:
         for line_number, line in enumerate(stream, start=1):
@@ -110,6 +170,14 @@ def _read_questions(path: Path) -> list[dict[str, object]]:
 
             records.append(record)
     return records
+
+
+def _report_path(path: Path) -> str:
+    resolved = path.resolve()
+    try:
+        return str(resolved.relative_to(ROOT.resolve()))
+    except ValueError:
+        return str(resolved)
 
 
 def _manifest_doc_id(manifest: dict[str, object]) -> str:
@@ -225,9 +293,9 @@ def validate_contract(
         "leaves_role": "baseline_reference",
         "inputs_are_example_placeholder": example,
         "counts_for_official_accuracy": False if example else None,
-        "leaves_path": str(leaves_path.relative_to(ROOT)),
-        "manifest_path": str(manifest_path.relative_to(ROOT)),
-        "questions_path": str(questions_path.relative_to(ROOT)),
+        "leaves_path": _report_path(leaves_path),
+        "manifest_path": _report_path(manifest_path),
+        "questions_path": _report_path(questions_path),
         "questions_role": "eval_placeholder_until_team_deliverable",
         "doc_id": manifest_doc_id,
         "leaf_count": len(leaves),

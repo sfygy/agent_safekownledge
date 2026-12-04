@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 from scripts.verify_g1_2_isolation import (
+    _finalize_passed,
     check_i2_eval_kingbase,
     check_i3_milvus_vs_kingbase,
     check_i5_default_production_targets,
@@ -74,6 +75,20 @@ class I5SubprocessTests(unittest.TestCase):
     def test_default_production_targets(self) -> None:
         result = check_i5_default_production_targets()
         self.assertTrue(result["ok"], result.get("stderr"))
+
+
+class FinalizeReportTests(unittest.TestCase):
+    def test_production_snapshot_metadata_is_not_a_failed_check(self) -> None:
+        report = {
+            "checks": {
+                "I1_production_snapshot": {"database": "lng_kb", "count": 105},
+                "I1": {"ok": True, "skipped": False},
+                "I2": {"ok": True},
+            }
+        }
+        _finalize_passed(report)
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["gate_status"], "passed")
 
 
 if __name__ == "__main__":

@@ -18,7 +18,6 @@ if str(ROOT) not in sys.path:
 
 from app.query import answer_question
 from scripts.confirm_g1_data_contract import (
-    EVAL_EXCEL_COLUMNS,
     _manifest_doc_id,
     _read_leaves,
     _read_questions,
@@ -43,38 +42,20 @@ def _normalize_question_row(record: dict[str, object]) -> dict[str, object]:
 
 
 def _read_questions_any(path: Path) -> list[dict[str, object]]:
-    suffix = path.suffix.lower()
-    if suffix in {".jsonl", ".ndjson"}:
-        return [_normalize_question_row(record) for record in _read_questions(path)]
-    if suffix in {".xlsx", ".xlsm"}:
-        from openpyxl import load_workbook
-
-        workbook = load_workbook(path, read_only=True, data_only=True)
-        sheet = workbook.active
-        rows = sheet.iter_rows(values_only=True)
-        try:
-            header = [str(cell).strip() if cell is not None else "" for cell in next(rows)]
-        except StopIteration:
-            return []
-        index = {name: idx for idx, name in enumerate(header) if name}
-        missing = [col for col in EVAL_EXCEL_COLUMNS if col not in index and col != "notes"]
-        if "question" not in index or "question_id" not in index:
-            raise SystemExit(f"Excel 缺少必要列；需要至少 question_id, question；表头={header}")
-        records: list[dict[str, object]] = []
-        for line_number, cells in enumerate(rows, start=2):
-            if not cells or all(cell is None or str(cell).strip() == "" for cell in cells):
-                continue
-            record: dict[str, object] = {}
-            for col in EVAL_EXCEL_COLUMNS:
-                idx = index.get(col)
-                if idx is None:
-                    record[col] = ""
-                    continue
-                value = cells[idx] if idx < len(cells) else None
-                record[col] = "" if value is None else str(value).strip()
-            records.append(record)
-        return records
-    raise SystemExit(f"不支持的 --questions 格式: {path}")
+    if path.suffix.lower() not in {".jsonl", ".ndjson", ".xlsx", ".xlsm"}:
+        raise SystemExit(f"不支持的 --questions 格式: {path}")
+    records = [_normalize_question_row(record) for record in _read_questions(path)]
+    question_ids = [str(record.get("question_id", "")).strip() for record in records]
+    if any(not question_id for question_id in question_ids):
+        raise SystemExit("问题集存在空 question_id")
+    duplicates = sorted(
+        question_id
+        for question_id, count in Counter(question_ids).items()
+        if count > 1
+    )
+    if duplicates:
+        raise SystemExit(f"问题集存在重复 question_id: {duplicates}")
+    return records
 
 
 def citation_leaf_ids(citations: list[dict[str, Any]]) -> list[str]:
@@ -276,19 +257,38 @@ def write_outputs(out_dir: Path, summary: dict[str, Any], details: list[dict[str
 
     qa = summary.get("question_accuracy")
     ra = summary.get("retrieval_accuracy")
+    def markdown_cell(value: object) -> str:
+        return str(value).replace("|", "\\|").replace("\n", " ")
+
     lines = [
         f"# 检索评测报告 — {summary.get('dataset_id')}",
         "",
         f"- Kingbase: `{summary.get('kingbase_db')}`",
         f"- Milvus: `{summary.get('milvus_collection')}`",
+        f"- 运行模式: {'dry-run' if summary.get('dry_run') else '真实检索'}",
         f"- 总题数: {summary.get('total_questions')}",
         f"- 有效题数: {summary.get('valid_questions')}",
         f"- 命中题数: {summary.get('hit_questions')}",
+        f"- 实际检索切片数量: {summary.get('returned_total')}",
+        f"- 正确切片数量: {summary.get('correct_total')}",
+        f"- 标准答案切片数量: {summary.get('ground_truth_total')}",
         f"- 问题准确率: {qa}",
         f"- 检索准确率: {ra}（分母为实际返回条数 {summary.get('returned_total')}）",
         f"- 平均返回条数 avg_returned: {summary.get('avg_returned')}",
+        f"- 平均延迟 ms: {summary.get('avg_latency_ms')}",
         "",
     ]
+    if summary.get("input_files"):
+        lines.extend(
+            [
+                "## 输入文件",
+                "",
+                f"- 叶子 JSONL: `{summary['input_files'].get('jsonl')}`",
+                f"- Manifest: `{summary['input_files'].get('manifest')}`",
+                f"- 问题集: `{summary['input_files'].get('questions')}`",
+                "",
+            ]
+        )
     if summary.get("leaf_id_overlap_warning"):
         lines.append(f"## 数据说明\n\n- {summary['leaf_id_overlap_warning']}\n")
     if summary.get("unmapped_ground_truth"):
@@ -299,6 +299,36 @@ def write_outputs(out_dir: Path, summary: dict[str, Any], details: list[dict[str
         lines.append("\n## ground_truth_not_current\n")
         for item in summary["ground_truth_not_current"]:
             lines.append(f"- `{item.get('question_id')}`")
+    missed = [
+        row
+        for row in details
+        if row.get("eval_status") == "valid" and not row.get("question_hit")
+    ]
+    lines.append("\n## 未命中问题\n")
+    if missed:
+        lines.extend(
+            [
+                "| question_id | question | answer_status | correct_leaf_ids | returned_leaf_ids |",
+                "| --- | --- | --- | --- | --- |",
+            ]
+        )
+        for row in missed:
+            lines.append(
+                "| "
+                + " | ".join(
+                    markdown_cell(row.get(name, ""))
+                    for name in (
+                        "question_id",
+                        "question",
+                        "answer_status",
+                        "correct_leaf_ids",
+                        "returned_leaf_ids",
+                    )
+                )
+                + " |"
+            )
+    else:
+        lines.append("- 无")
     (out_dir / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -368,6 +398,11 @@ def main() -> int:
         overlap_warning=overlap,
         dry_run=args.dry_run,
     )
+    summary["input_files"] = {
+        "jsonl": str(jsonl_path),
+        "manifest": str(manifest_path),
+        "questions": str(questions_path),
+    }
     write_outputs(out_dir, summary, details)
     print(json.dumps({"out": str(out_dir.relative_to(ROOT)), "valid_questions": summary["valid_questions"]}, ensure_ascii=False))
     return 0

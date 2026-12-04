@@ -8,7 +8,7 @@
 | --- | --- |
 | 评测库 `lng_kb_eval`、Collection `clause_chunks_eval` | **代码路径就绪**；`load_kb_leaves` 可 `CREATE DATABASE` |
 | 最小烟测数据（5 叶 + 2 题） | **已提交** `artifacts/gate1_eval_smoke/` |
-| 导入 + 向量 + 检索链路 | **待本机有密码/服务时**跑 `run_g1_2_smoke_pipeline.py` |
+| 导入 + 向量 + 检索链路 | **已完成本机真实实跑**，报告见 `artifacts/eval/smoke_pipeline_actual_v3/` |
 | 评测脚本 `run_retrieval_eval_mvp.py` | **已实现**（G1.0 输入契约 + dry-run / 实跑） |
 | 团队正式 JSONL + Excel 导入全量 | **待办**（见下文） |
 
@@ -24,11 +24,24 @@
 
 ## 环境变量（仅当前 shell，勿写入 `.env`）
 
+Gate **导入 / 隔离验收**只认 `KINGBASE_PASSWORD`（金仓 **`system` 写权限**）。`.env` 里的 `KINGBASE_READONLY_PASSWORD` 是 **`kb_reader` 只读**，不能用于 `load_kb_leaves`、`verify_g1_2_isolation`。
+
+Milvus：无鉴权时 `MILVUS_TOKEN` 留空即可（默认 `http://127.0.0.1:19530`，与 `deploy/milvus-standalone.yml` 一致）。**勿**把 `KINGBASE_DB` / `MILVUS_COLLECTION` 写进 `.env`。
+
 ```powershell
-$env:KINGBASE_PASSWORD = "<密码>"
+# 必须把 docker 输出赋进变量（不要写成 $env:KINGBASE_PASSWORD = docker exec ... 字面命令）
+$env:KINGBASE_PASSWORD = (docker exec kingbase bash -lc 'printf %s "$DB_PASSWORD"').Trim()
+$env:KINGBASE_HOST = "127.0.0.1"
+$env:KINGBASE_PORT = "54321"
+$env:KINGBASE_USER = "system"
 $env:KINGBASE_DB = "lng_kb_eval"
 $env:MILVUS_COLLECTION = "clause_chunks_eval"
+# MILVUS_URI 未设时用 config 默认 127.0.0.1:19530；token 可不设
 ```
+
+若 `docker exec` 失败：确认容器名 `kingbase` 在运行；或向当时起库的同事要 **system** 密码，**仅**放进当前 PowerShell，不要写进仓库。
+
+`app/retrieval.py` 在未设 `KINGBASE_PASSWORD` 时会自己 `docker exec` 取密码——**Gate 脚本没有这条回退**，必须显式设置上面的 `$env:KINGBASE_PASSWORD`。
 
 ## 烟测命令（不碰生产写入路径）
 
@@ -45,11 +58,27 @@ uv run python scripts/run_retrieval_eval_mvp.py `
   --dataset-id gate1_smoke_v1 `
   --dry-run
 
-# 完整烟测（需 Kingbase + Milvus + 模型；自动跳过无密码时的导入）
-uv run python scripts/run_g1_2_smoke_pipeline.py --skip-production-snapshot
+# 完整烟测（需 Kingbase + Milvus + 模型）
+$env:KINGBASE_PASSWORD = (docker exec kingbase bash -lc 'printf %s "$DB_PASSWORD"').Trim()
+uv run python scripts/run_g1_2_smoke_pipeline.py `
+  --dataset-id gate1_smoke_v1 `
+  --out artifacts/eval/gate1_smoke_v1
+
+# 当前 shell 没有生产库只读权限时，跳过 I1 快照。隔离报告会是 incomplete，评测仍会继续。
+uv run python scripts/run_g1_2_smoke_pipeline.py `
+  --skip-load `
+  --skip-production-snapshot `
+  --dataset-id gate1_smoke_without_production_snapshot `
+  --out artifacts/eval/gate1_smoke_without_production_snapshot
 ```
 
 隔离报告默认写入 `artifacts/eval/g1_2_isolation_report.json`；评测报告目录 `artifacts/eval/<run_id>/`（`summary.json`、`details.csv`、`report.md`）。
+
+## 本机烟测实跑结果
+
+本机已用 `lng_kb_eval` 与 `clause_chunks_eval` 完成导入、隔离验收和真实 `answer_question` 检索。完整隔离报告为 `artifacts/eval/smoke_pipeline_isolation_v3.json`，I1、I2、I3、I4、I5、I7 全部通过，生产快照为 105 条前后保持一致，评测库与 Milvus 各有 5 条烟测叶子。
+
+真实检索报告为 `artifacts/eval/smoke_pipeline_actual_v3/`。2 道有效题中命中 1 道，问题准确率为 `0.5`，实际返回 3 条切片，其中 1 条命中标准答案，检索准确率为 `1/3`。未命中题为 `SMOKE-002`，详情已写入 `report.md` 与 `details.csv`，该结果用于验证链路，不能代表团队正式批次准确率。
 
 ## 待办：团队正式数据（阻塞正式开评）
 
@@ -63,7 +92,7 @@ uv run python scripts/run_g1_2_smoke_pipeline.py --skip-production-snapshot
 - [ ] **待办 T4**：将问题文件路径替换为团队 Excel（或 JSONL），`--dataset-id team_batch_v1`（勿用 `baseline_v1`）
 - [ ] **待办 T5**：`run_retrieval_eval_mvp.py` 全量跑题 → G1.4 报告评审
 
-正式数据到位后**只替换** `--jsonl` / `--manifest` / `--questions`，无需改脚本。
+正式数据到位后**只替换** `--jsonl` / `--manifest` / `--questions`，并为每批使用新的 `--dataset-id` 与 `--out`，无需改脚本。
 
 ### 正式评测示例（占位命令）
 
@@ -77,7 +106,7 @@ uv run python scripts/confirm_g1_data_contract.py `
   --manifest <团队/manifest.json> `
   --questions <团队/questions.xlsx>
 
-uv run python scripts/run_retrieval_eval_mvp.py `
+uv run python scripts/run_g1_2_smoke_pipeline.py `
   --jsonl <团队/leaves.jsonl> `
   --manifest <团队/manifest.json> `
   --questions <团队/questions.xlsx> `
@@ -93,7 +122,7 @@ uv run python scripts/run_retrieval_eval_mvp.py `
 | I7 | `g1_eval_env.dotenv_lacks_eval_variables` / 烟测脚本 | 可跑 |
 | E* 映射 | `run_retrieval_eval_mvp.py --dry-run` + 烟测题 | 可跑 |
 | I2–I4 | `verify_g1_2_isolation.py --jsonl <本批次.jsonl>` | 需评测库已导入且与 JSONL **条数/ID 集合一致** |
-| I1 | 烟测 pipeline 不加 `--skip-production-snapshot` | 需生产库只读权限；`--skip-production-snapshot` 时 **gate 不通过**（`gate_status=incomplete`） |
+| I1 | 烟测 pipeline 不加 `--skip-production-snapshot` | 需生产库只读权限；加该参数时报告为 `gate_status=incomplete`，评测流程仍继续 |
 
 **说明**：`verify_g1_2_isolation.py` 对 I2/I3 做空库或 0=0 假通过已移除；I4 用 `artifacts/phase2/leaves.jsonl` 中评测库没有的 id；I5 子进程清除评测变量后断言默认 `lng_kb`/`clause_chunks`。
 
@@ -110,4 +139,4 @@ uv run python -m unittest discover -s tests -p "test_*.py" -q
 
 ---
 
-*G1.2 实施记录；团队数据待办 T1–T5 完成后更新「状态」表并附隔离报告指纹。*
+*G1.2 实施记录；本机烟测已实跑，团队数据待办 T1–T5 完成后更新正式批次报告。*

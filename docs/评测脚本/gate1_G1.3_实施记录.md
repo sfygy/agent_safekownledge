@@ -2,7 +2,7 @@
 
 对应方案：`docs/评测脚本/gate1_精简隔离与检索评测方案.md` §3、§6.2（E1–E8）、Gate G1.3。
 
-验收时间（UTC）：2026-12-03（本机自动化 + dry-run；**未**连评测库实跑 `answer_question`）。
+验收时间（Asia/Singapore）：2026-12-03（本机自动化 + dry-run + 评测库真实检索）。
 
 ## 交付物
 
@@ -24,11 +24,11 @@
 | E1 | 叶子 JSONL + manifest | 烟测路径 `_read_leaves` + `doc_id` 校验 | **通过** |
 | E2 | 映射后 `valid` 整题 `not_current` | `test_g1_eval_ground_truth` | **通过** |
 | E3 | citations ≤5 | `citation_leaf_ids` 单测 + `TOP_K=5` | **通过** |
-| E4 | 问题准确率与抽查一致 | 需 **评测库实跑** | **待办**（见下文） |
-| E5 | 检索准确率分母=实际返回条数 | `compute_metrics` 单测；dry-run 时 `returned_total=0` → `N/A` | **通过（逻辑）** |
+| E4 | 问题准确率与抽查一致 | `smoke_pipeline_actual_v2` 真实检索，2 题中 1 题命中 | **通过（烟测）** |
+| E5 | 检索准确率分母=实际返回条数 | 真实报告 `returned_total=3`、`correct_total=1` | **通过** |
 | E6 | `summary.json` / `details.csv` / `report.md` | dry-run 输出见 `artifacts/eval/g1_3_accept_dry/` | **通过** |
-| E7 | 可重复、不改生产 | dry-run 可重复；实跑依赖 G1.2 隔离 | **部分** |
-| E8 | 回归 | `unittest discover` **245** OK（skip 1） | **通过** |
+| E7 | 可重复、不改生产 | 隔离报告 I1、I2、I3、I4、I5、I7 全部通过 | **通过（烟测）** |
+| E8 | 回归 | `unittest discover` **257** OK（skip 1） | **通过** |
 
 ## 已执行命令（可复现）
 
@@ -64,22 +64,34 @@ uv run python -m unittest discover -s tests -p "test_*.py" -q
 - `unmapped_ground_truth` / `ground_truth_not_current`: 空  
 - `leaf_id_overlap_warning`: 烟测 5 叶与 baseline ID 重叠（§2.7 告警，预期）
 
+### 真实检索摘要（2 题）
+
+- 输出目录：`artifacts/eval/smoke_pipeline_actual_v3/`
+- `valid_questions`: 2
+- `hit_questions`: 1
+- `returned_total`: 3
+- `correct_total`: 1
+- `question_accuracy`: `0.5`
+- `retrieval_accuracy`: `0.3333333333333333`
+- `answer_status_distribution`: `answered=1`、`not_found=1`
+- 隔离报告：`artifacts/eval/smoke_pipeline_isolation_v3.json`，I1、I2、I3、I4、I5、I7 全部通过
+
 ## G1.3 结论
 
 | 层级 | 判定 |
 | --- | --- |
 | **脚本与契约、安全闸、报告结构、单测与 E8** | **通过** |
-| **真实检索链路（E4/E5 数值、E7 实跑）** | **未在本机完成**（无 `KINGBASE_PASSWORD`，未导入 `lng_kb_eval`） |
+| **真实检索链路（E4/E5 数值、E7 实跑）** | **烟测通过**，已完成真实 `answer_question` 与隔离验收 |
 
 ## 实跑闭环待办（G1.3 余量 → G1.4）
 
-- [ ] 设置 `KINGBASE_PASSWORD`，`run_g1_2_smoke_pipeline.py` 或团队 JSONL 导入评测库  
-- [ ] 同一 shell 保持 `lng_kb_eval` / `clause_chunks_eval`  
-- [ ] **去掉 `--dry-run`** 跑烟测 2 题，检查 `hit_questions` / citations 与人工预期  
-- [ ] 团队 Excel 到位后全量跑 → G1.4 报告  
+- [x] 设置 `KINGBASE_PASSWORD`，完成 smoke JSONL 导入评测库
+- [x] 同一 shell 使用 `lng_kb_eval` / `clause_chunks_eval`，完成真实检索
+- [x] **去掉 `--dry-run`** 跑烟测 2 题，生成 `summary.json`、`details.csv`、`report.md`
+- [ ] 团队 Excel 到位后全量跑 → G1.4 报告
 
 正式命令模板见 [`gate1_G1.2_实施记录.md`](gate1_G1.2_实施记录.md) 待办 T4–T5。
 
 ---
 
-*本记录由 Gate G1.3 验收生成；实跑通过后请在本表更新 E4/E7 为「通过」并附 `summary.json` 摘录。*
+*本记录由 Gate G1.3 验收生成；烟测实跑已通过，团队 Excel 到位后按同一入口生成正式批次报告。*
