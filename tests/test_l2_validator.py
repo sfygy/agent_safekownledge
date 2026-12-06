@@ -113,6 +113,17 @@ class L2ValidatorTest(unittest.TestCase):
         self.assertFalse(check.valid)
         self.assertIn("required_path_missing", {issue.code for issue in check.errors})
 
+    def test_replan_count_does_not_allow_partial_initial_plan(self) -> None:
+        raw = _base(_step("s1"))
+        raw["constraints"]["replan_count"] = 1
+
+        with self.assertRaises(PlanValidationError) as caught:
+            parse_task_plan(raw, question_plan=_question_plan())
+
+        self.assertEqual(caught.exception.code, "required_path_missing")
+        partial = parse_task_plan(raw, question_plan=_question_plan(), partial=True)
+        self.assertEqual(partial.constraints.replan_count, 1)
+
     def test_cycle_is_rejected_before_execution(self) -> None:
         first = _step("s1", depends_on=["s2"])
         second = _step("s2", action="search_vectors", path="vector", depends_on=["s1"])

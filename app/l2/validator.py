@@ -100,6 +100,7 @@ def parse_task_plan(
     replan_budget: int = DEFAULT_REPLAN_BUDGET,
     retrieve_parallelism: int = DEFAULT_RETRIEVE_PARALLELISM,
     planner_attempts: int = DEFAULT_PLANNER_ATTEMPTS,
+    partial: bool = False,
 ) -> TaskPlan:
     """Parse JSON or a mapping and apply all semantic checks.
 
@@ -138,6 +139,7 @@ def parse_task_plan(
         replan_budget=replan_budget,
         retrieve_parallelism=retrieve_parallelism,
         planner_attempts=planner_attempts,
+        partial=partial,
     )
 
 
@@ -152,6 +154,7 @@ def validate_plan(
     replan_budget: int = DEFAULT_REPLAN_BUDGET,
     retrieve_parallelism: int = DEFAULT_RETRIEVE_PARALLELISM,
     planner_attempts: int = DEFAULT_PLANNER_ATTEMPTS,
+    partial: bool = False,
 ) -> TaskPlan:
     """Return a plan only when it is safe for the executor."""
 
@@ -166,6 +169,7 @@ def validate_plan(
             replan_budget=replan_budget,
             retrieve_parallelism=retrieve_parallelism,
             planner_attempts=planner_attempts,
+            partial=partial,
         )
     issues = _validate_semantics(
         plan,
@@ -177,6 +181,7 @@ def validate_plan(
         replan_budget=replan_budget,
         retrieve_parallelism=retrieve_parallelism,
         planner_attempts=planner_attempts,
+        partial=partial,
     )
     if issues:
         raise PlanValidationError(
@@ -198,6 +203,7 @@ def check_plan(
     replan_budget: int = DEFAULT_REPLAN_BUDGET,
     retrieve_parallelism: int = DEFAULT_RETRIEVE_PARALLELISM,
     planner_attempts: int = DEFAULT_PLANNER_ATTEMPTS,
+    partial: bool = False,
 ) -> PlanCheck:
     """Inspect a plan without raising, for diagnostics and plan metrics."""
 
@@ -212,6 +218,7 @@ def check_plan(
             replan_budget=replan_budget,
             retrieve_parallelism=retrieve_parallelism,
             planner_attempts=planner_attempts,
+            partial=partial,
         )
     except PlanValidationError as exc:
         return PlanCheck(False, None, exc.issues)
@@ -231,6 +238,7 @@ def validate_or_fallback(
     replan_budget: int = DEFAULT_REPLAN_BUDGET,
     retrieve_parallelism: int = DEFAULT_RETRIEVE_PARALLELISM,
     planner_attempts: int = DEFAULT_PLANNER_ATTEMPTS,
+    partial: bool = False,
 ) -> tuple[TaskPlan, tuple[ValidationIssue, ...]]:
     """Return a validated planner result or a validated L1 rule plan."""
 
@@ -243,6 +251,7 @@ def validate_or_fallback(
         replan_budget=replan_budget,
         retrieve_parallelism=retrieve_parallelism,
         planner_attempts=planner_attempts,
+        partial=partial,
     )
     if check.valid and check.plan is not None:
         return check.plan, ()
@@ -424,7 +433,7 @@ def build_rule_fallback_plan(
         )
     )
     question_type = question_plan.demands[0].question_type if len(question_plan.demands) == 1 else None
-    return TaskPlan(
+    plan = TaskPlan(
         plan_id=plan_id,
         plan_source=PlanSource.RULE_FALLBACK,
         goal=_bounded_text(goal or _fallback_goal(question_plan)),
@@ -440,6 +449,167 @@ def build_rule_fallback_plan(
             planner_attempts=planner_attempts,
         ),
         fallback_reason=fallback_reason,
+    )
+    return validate_plan(
+        plan,
+        question_plan=question_plan,
+        max_steps_per_demand=max_steps_per_demand,
+        max_steps_per_task=max_steps_per_task,
+        replan_budget=replan_budget,
+        retrieve_parallelism=retrieve_parallelism,
+        planner_attempts=planner_attempts,
+    )
+
+
+def build_rule_replan_plan(
+    question_plan: QuestionPlan,
+    *,
+    missing_paths: Mapping[int, Iterable[str]] | None = None,
+    plan_id: str = "rule-replan",
+    fallback_reason: str = "replan_failed",
+    goal: str = "",
+    max_steps_per_demand: int = DEFAULT_MAX_STEPS_PER_DEMAND,
+    max_steps_per_task: int = DEFAULT_MAX_STEPS_PER_TASK,
+    replan_budget: int = DEFAULT_REPLAN_BUDGET,
+    retrieve_parallelism: int = DEFAULT_RETRIEVE_PARALLELISM,
+    planner_attempts: int = DEFAULT_PLANNER_ATTEMPTS,
+) -> TaskPlan:
+    """Build a bounded supplement containing only the remaining paths.
+
+    ``missing_paths`` is normally produced by ``EvidenceObserver``.  Keeping
+    it explicit makes completed paths and duplicate queries impossible to
+    reintroduce through the deterministic fallback.
+    """
+
+    if question_plan.route != "knowledge" or not question_plan.demands:
+        raise PlanValidationError("replan_route_invalid", "再规划只支持至少一个 Demand 的 knowledge 任务")
+    if max_steps_per_demand < 1 or max_steps_per_task < 1:
+        raise PlanValidationError("fallback_budget_exceeded", "再规划步骤预算必须为正数")
+
+    requested: dict[int, tuple[str, ...]] = {}
+    required_paths: list[str] = []
+    minimum_steps = 0
+    for demand_index, demand in enumerate(question_plan.demands):
+        expected = set(_paths_for_demand(demand.paths) if demand.paths is not None else ())
+        if missing_paths is None:
+            selected = expected
+        else:
+            raw = missing_paths.get(demand_index, ())
+            selected = {str(path) for path in raw if str(path) in expected}
+        ordered = tuple(path for path in ("ontology", "relation", "vector") if path in selected)
+        if len(ordered) > max_steps_per_demand:
+            raise PlanValidationError(
+                "fallback_budget_exceeded",
+                f"Demand {demand_index} 的再规划路径超过步骤预算",
+            )
+        requested[demand_index] = ordered
+        minimum_steps += len(ordered)
+        for path in ordered:
+            if path not in required_paths:
+                required_paths.append(path)
+    if minimum_steps < 1:
+        raise PlanValidationError("replan_empty", "没有可补充的证据路径")
+    if minimum_steps > max_steps_per_task:
+        raise PlanValidationError("fallback_budget_exceeded", "再规划路径超过任务步骤预算")
+
+    # Verification is part of the ontology branch.  It is added only when the
+    # supplement still has room, so a tight budget never rejects the plan.
+    verify_indexes = [
+        index
+        for index, paths in requested.items()
+        if "ontology" in paths and len(paths) + 1 <= max_steps_per_demand
+    ]
+    verify_count = min(len(verify_indexes), max_steps_per_task - minimum_steps)
+    verify_indexes = verify_indexes[:verify_count]
+
+    steps: list[PlanStep] = []
+    for demand_index, demand in enumerate(question_plan.demands):
+        paths = requested[demand_index]
+        if not paths:
+            continue
+        decision = demand.paths
+        query_text = _bounded_text(demand.text)
+        ontology_id = f"{plan_id}-d{demand_index}-ontology"
+        if "ontology" in paths:
+            steps.append(
+                PlanStep(
+                    step_id=ontology_id,
+                    demand_index=demand_index,
+                    step_type=StepType.KNOWLEDGE,
+                    action="align_and_traverse",
+                    path="ontology",
+                    query=query_text,
+                    parallel_group="replan-retrieve",
+                )
+            )
+            if demand_index in verify_indexes:
+                steps.append(
+                    PlanStep(
+                        step_id=f"{plan_id}-d{demand_index}-verify",
+                        demand_index=demand_index,
+                        step_type=StepType.KNOWLEDGE,
+                        action="verify_and_fetch",
+                        path="relation",
+                        query="",
+                        depends_on=[ontology_id],
+                    )
+                )
+        if "relation" in paths:
+            steps.append(
+                PlanStep(
+                    step_id=f"{plan_id}-d{demand_index}-relation",
+                    demand_index=demand_index,
+                    step_type=StepType.KNOWLEDGE,
+                    action="search_keywords",
+                    path="relation",
+                    query=query_text,
+                    parallel_group="replan-retrieve",
+                )
+            )
+        if "vector" in paths:
+            steps.append(
+                PlanStep(
+                    step_id=f"{plan_id}-d{demand_index}-vector",
+                    demand_index=demand_index,
+                    step_type=StepType.KNOWLEDGE,
+                    action="search_vectors",
+                    path="vector",
+                    query=query_text,
+                    parallel_group="replan-retrieve",
+                    evidence_mode=decision.path3_mode if decision is not None else None,
+                )
+            )
+
+    if not steps:
+        raise PlanValidationError("replan_empty", "没有可补充的证据步骤")
+    question_type = question_plan.demands[0].question_type if len(question_plan.demands) == 1 else None
+    plan = TaskPlan(
+        plan_id=plan_id,
+        plan_source=PlanSource.RULE_FALLBACK,
+        goal=_bounded_text(goal or _fallback_goal(question_plan)),
+        route="knowledge",
+        question_type=question_type,
+        steps=steps,
+        constraints=PlanConstraints(
+            required_paths=required_paths,
+            replan_budget=replan_budget,
+            replan_count=1,
+            max_steps_per_demand=max_steps_per_demand,
+            max_steps_per_task=max_steps_per_task,
+            retrieve_parallelism=retrieve_parallelism,
+            planner_attempts=planner_attempts,
+        ),
+        fallback_reason=fallback_reason,
+    )
+    return validate_plan(
+        plan,
+        question_plan=question_plan,
+        max_steps_per_demand=max_steps_per_demand,
+        max_steps_per_task=max_steps_per_task,
+        replan_budget=replan_budget,
+        retrieve_parallelism=retrieve_parallelism,
+        planner_attempts=planner_attempts,
+        partial=True,
     )
 
 
@@ -464,6 +634,7 @@ def _validate_semantics(
     replan_budget: int,
     retrieve_parallelism: int,
     planner_attempts: int,
+    partial: bool,
 ) -> tuple[ValidationIssue, ...]:
     issues: list[ValidationIssue] = []
     if plan.schema != TASK_PLAN_SCHEMA:
@@ -511,7 +682,7 @@ def _validate_semantics(
     _validate_demands(plan.steps, expected_demand_count, issues)
     _validate_question_type(plan, question_plan, issues)
     _validate_budgets(plan.steps, plan.constraints, max_steps_per_demand, max_steps_per_task, issues)
-    _validate_required_paths(plan, question_plan, issues)
+    _validate_required_paths(plan, question_plan, issues, partial=partial)
     return tuple(issues)
 
 
@@ -625,6 +796,8 @@ def _validate_required_paths(
     plan: TaskPlan,
     question_plan: QuestionPlan | None,
     issues: list[ValidationIssue],
+    *,
+    partial: bool,
 ) -> None:
     knowledge_paths = {step.path for step in plan.steps if step.step_type is StepType.KNOWLEDGE}
     if not plan.constraints.required_paths:
@@ -654,7 +827,7 @@ def _validate_required_paths(
             and step.action != "verify_and_fetch"
         }
         missing = expected[index] - actual
-        if missing:
+        if missing and not partial:
             issues.append(ValidationIssue("required_path_missing", f"Demand {index} 缺少必跑路径: {sorted(missing)}"))
         unauthorized = actual - expected[index]
         if unauthorized:

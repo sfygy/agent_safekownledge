@@ -36,6 +36,7 @@ from app.l2.executor import (
     PlanExecutor,
     UnsupportedPlanStep,
 )
+from app.l2.observer import EvidenceObservation, EvidenceObserver, observe_evidence
 from app.l2.validator import (
     ALLOWED_PATHS,
     ACTION_PATHS,
@@ -43,6 +44,7 @@ from app.l2.validator import (
     PlanValidationError,
     ValidationIssue,
     build_rule_fallback_plan,
+    build_rule_replan_plan,
     build_l1_fallback_plan,
     check_plan,
     parse_task_plan,
@@ -59,6 +61,8 @@ __all__ = [
     "ExecutionFact",
     "ExecutionFactStatus",
     "ExecutionOutcome",
+    "EvidenceObservation",
+    "EvidenceObserver",
     "L2Executor",
     "PlanConstraints",
     "PlanCheck",
@@ -79,8 +83,10 @@ __all__ = [
     "ValidationIssue",
     "build_l1_fallback_plan",
     "build_rule_fallback_plan",
+    "build_rule_replan_plan",
     "check_plan",
     "parse_task_plan",
+    "observe_evidence",
     "plan_question",
     "plan_artifact_payload",
     "planner_messages",

@@ -7,6 +7,7 @@ state that output enters.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -57,8 +58,9 @@ def adapt_worker(data: Mapping[str, Any], *, answer: Any = None) -> WorkerAdapta
 
     step, trace_id, actor = _validated_input(data)
     reporter = _l1_reporter_from_data(data)
+    l2_settings = _l2_settings_from_data(data)
     try:
-        result = _answer(step, answer, l1=reporter)
+        result = _answer(step, answer, l1=reporter, l2_settings=l2_settings)
     except Exception:
         return WorkerAdaptation(
             task_outcome=TaskState.FAILED,
@@ -89,6 +91,16 @@ def _l1_publish_from_data(data: Mapping[str, Any]) -> Publish | None:
         return None
     publish = configurable.get("l1_publish")
     return publish if callable(publish) else None
+
+
+def _l2_settings_from_data(data: Mapping[str, Any]) -> Any:
+    config = data.get("config")
+    if not isinstance(config, dict):
+        return None
+    configurable = config.get("configurable")
+    if not isinstance(configurable, dict):
+        return None
+    return configurable.get("l2_settings")
 
 
 def _stamp_terminal_progress(artifact: dict[str, Any], outcome: TaskState, reporter: Any) -> dict[str, Any]:
@@ -145,7 +157,13 @@ def _actor(value: Any) -> dict[str, Any]:
     return actor
 
 
-def _answer(step: StepInput, answer: Any, *, l1: Any = None) -> Any:
+def _answer(
+    step: StepInput,
+    answer: Any,
+    *,
+    l1: Any = None,
+    l2_settings: Any = None,
+) -> Any:
     pack = step.ontology_pack.model_dump()
     object_ids = list(step.entities.object_ids)
     if answer is None:
@@ -158,8 +176,27 @@ def _answer(step: StepInput, answer: Any, *, l1: Any = None) -> Any:
             object_ids=object_ids,
             conclude=configured_conclude(),
             l1=l1,
+            l2_settings=l2_settings,
         )
-    return answer(step.question, ontology_pack=pack, object_ids=object_ids, l1=l1)
+    kwargs: dict[str, Any] = {
+        "ontology_pack": pack,
+        "object_ids": object_ids,
+        "l1": l1,
+    }
+    if l2_settings is not None and _accepts_l2_settings(answer):
+        kwargs["l2_settings"] = l2_settings
+    return answer(step.question, **kwargs)
+
+
+def _accepts_l2_settings(answer: Any) -> bool:
+    try:
+        signature = inspect.signature(answer)
+    except (TypeError, ValueError):
+        return False
+    return "l2_settings" in signature.parameters or any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in signature.parameters.values()
+    )
 
 
 def _adapt_result(result: Any) -> tuple[TaskState, dict[str, Any]]:

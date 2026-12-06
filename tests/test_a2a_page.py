@@ -64,6 +64,8 @@ class A2APageTest(unittest.TestCase):
         self.assertIn("task-path-track", response.text)
         self.assertIn("l1-progress-panel", response.text)
         self.assertIn("collectL1State", response.text)
+        self.assertIn("isPlanArtifactPayload", response.text)
+        self.assertIn('payload.output.kind === "task_plan"', response.text)
         self.assertIn('const REQUEST_ENDPOINT = "/message:stream"', response.text)
         self.assertIn("A2A-Version", response.text)
         self.assertIn("lng.station.worker.input/v1", response.text)

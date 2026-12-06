@@ -382,6 +382,26 @@
       font-weight: 650;
     }
 
+    .plan-history {
+      display: grid;
+      gap: 8px;
+    }
+
+    .plan-history-item {
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: rgba(26, 50, 60, .72);
+    }
+
+    .plan-history-item strong {
+      color: var(--ink);
+      font-size: 12px;
+    }
+
+    .plan-history-item p {
+      margin: 4px 0 0;
+    }
+
     .speech {
       margin: 0;
       color: #e3f2ee;
@@ -849,6 +869,7 @@
     function collectL1State(task) {
       const state = {
         pathData: null,
+        planData: [],
         stepStates: {},
         latestProgress: null,
         parallel: null,
@@ -859,7 +880,9 @@
       taskArtifacts(task).forEach(function (artifact) {
         const payload = artifactPayload(artifact);
         const schema = payload.schema || "unknown";
-        state.artifactCounts[schema] = (state.artifactCounts[schema] || 0) + 1;
+        if (!isPlanArtifactPayload(payload)) {
+          state.artifactCounts[schema] = (state.artifactCounts[schema] || 0) + 1;
+        }
         if (payload.schema === "lng.local.task_path/v0") {
           state.pathData = payload;
           (payload.steps || []).forEach(function (step) {
@@ -874,6 +897,13 @@
           if (payload.parallel && payload.parallel.branches) {
             state.parallel = payload.parallel;
           }
+        }
+        if (
+          payload.schema === "lng.station.worker.output/v1" &&
+          payload.output &&
+          payload.output.kind === "task_plan"
+        ) {
+          state.planData.push(payload.output);
         }
       });
       return state;
@@ -891,7 +921,7 @@
 
     function shouldCapProgressAt100(l1State) {
       const worker = l1State.workerData;
-      if (!worker || worker.schema !== "lng.station.worker.output/v1") {
+      if (!worker || isPlanArtifactPayload(worker) || worker.schema !== "lng.station.worker.output/v1") {
         return false;
       }
       if (l1State.taskState === "TASK_STATE_COMPLETED") {
@@ -911,7 +941,7 @@
         ? l1State.latestProgress.progress.milestone || ""
         : "";
       const worker = l1State.workerData;
-      if (worker && worker.schema === "lng.station.worker.output/v1" && worker.progress) {
+      if (worker && !isPlanArtifactPayload(worker) && worker.schema === "lng.station.worker.output/v1" && worker.progress) {
         percent = Number(worker.progress.percent) || percent;
         if (worker.progress.milestone) milestone = worker.progress.milestone;
       }
@@ -989,17 +1019,32 @@
       return {};
     }
 
+    function isPlanArtifactPayload(payload) {
+      return Boolean(
+        payload &&
+        payload.schema === "lng.station.worker.output/v1" &&
+        ((payload.output && payload.output.kind === "task_plan") || payload.status === "task_path")
+      );
+    }
+
     function getArtifactData(task) {
       if (!task || !Array.isArray(task.artifacts) || !task.artifacts.length) {
         return {};
       }
+      let latestNonPlan = {};
       for (let index = task.artifacts.length - 1; index >= 0; index -= 1) {
         const payload = artifactPayload(task.artifacts[index]);
+        if (isPlanArtifactPayload(payload)) {
+          continue;
+        }
+        if (!Object.keys(latestNonPlan).length) {
+          latestNonPlan = payload;
+        }
         if (payload.schema === "lng.station.worker.output/v1") {
           return payload;
         }
       }
-      return artifactPayload(task.artifacts[task.artifacts.length - 1]);
+      return latestNonPlan;
     }
 
     function renderL1(task, events) {
@@ -1009,6 +1054,30 @@
       }
       const l1State = collectL1State(task);
       const { percent, milestone } = progressPercent(l1State);
+
+      if (l1State.planData.length) {
+        const plans = document.createElement("div");
+        plans.className = "plan-history";
+        l1State.planData.forEach(function (plan, index) {
+          const item = document.createElement("div");
+          item.className = "plan-history-item";
+          const title = document.createElement("strong");
+          title.textContent =
+            (index === 0 ? "初始计划" : "补充计划 " + index) +
+            " · " +
+            (plan.plan_id || "—");
+          const meta = document.createElement("p");
+          meta.className = "panel-note";
+          const constraints = plan.constraints || {};
+          meta.textContent =
+            "来源 · " + (plan.plan_source || "—") +
+            " · 再规划次数 · " + String(constraints.replan_count || 0) +
+            " · 步骤 · " + String(Array.isArray(plan.steps) ? plan.steps.length : 0);
+          item.append(title, meta);
+          plans.append(item);
+        });
+        l1OutputEl.append(section("自主规划", plans));
+      }
 
       if (l1State.pathData && Array.isArray(l1State.pathData.steps)) {
         const list = document.createElement("ol");

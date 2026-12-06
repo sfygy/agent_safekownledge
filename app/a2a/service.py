@@ -106,11 +106,13 @@ class TaskService:
         executor: Executor | None = None,
         wait_seconds: int = 90,
         ids: Callable[[], str] | None = None,
+        settings: Any = None,
     ) -> None:
         self.store = store
         self.executor = executor or knowledge_executor
         self.wait_seconds = wait_seconds
         self._ids = ids or (lambda: str(uuid.uuid4()))
+        self.settings = settings
 
     def submit(self, request: SendMessageRequest) -> Submission:
         message = request.message
@@ -174,7 +176,7 @@ class TaskService:
         def publish(body: Mapping[str, Any]) -> None:
             self.store.append_working(task_id, dict(body))
 
-        run_data = _worker_data_with_l1(data, publish)
+        run_data = _worker_data_with_l1(data, publish, self.settings)
         try:
             adapted = self.executor(run_data)
         except Exception:
@@ -327,11 +329,17 @@ class TaskService:
         )
 
 
-def _worker_data_with_l1(data: Mapping[str, Any], publish: Any) -> dict[str, Any]:
+def _worker_data_with_l1(
+    data: Mapping[str, Any],
+    publish: Any,
+    settings: Any = None,
+) -> dict[str, Any]:
     body = dict(data)
     config = dict(body.get("config") or {})
     configurable = dict(config.get("configurable") or {})
     configurable["l1_publish"] = publish
+    if settings is not None:
+        configurable["l2_settings"] = settings
     config["configurable"] = configurable
     body["config"] = config
     return body

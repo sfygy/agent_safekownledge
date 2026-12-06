@@ -8,9 +8,12 @@ answer assembly. Any other action is rejected before a step runs.
 
 from __future__ import annotations
 
+import json
+import inspect
+import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
 from app.l2.models import (
@@ -20,7 +23,13 @@ from app.l2.models import (
     StepType,
     TaskPlan,
 )
-from app.l2.validator import ACTION_PATHS
+from app.l2.observer import EvidenceObservation, EvidenceObserver
+from app.l2.validator import (
+    ACTION_PATHS,
+    build_rule_fallback_plan,
+    build_rule_replan_plan,
+    parse_task_plan,
+)
 from app.query import (
     MAX_CITATIONS,
     QueryIntent,
@@ -29,6 +38,9 @@ from app.query import (
     answer_from_hits,
     filter_vector_hits,
 )
+from app.question_pipeline import QuestionPlan
+
+logger = logging.getLogger(__name__)
 
 # Derive the executor gate from the validator's single action mapping so the
 # two gates cannot drift.
@@ -63,6 +75,9 @@ class ExecutionOutcome:
     vector_hits: tuple[dict[str, Any], ...]
     vector_ok: bool
     keyword_error: bool
+    observations: tuple[EvidenceObservation, ...] = ()
+    replan_count: int = 0
+    plans: tuple[TaskPlan, ...] = ()
 
     @property
     def done_steps(self) -> tuple[str, ...]:
@@ -141,6 +156,9 @@ class PlanExecutor:
         recall: int | None = None,
         question_type: str | None = None,
         object_ids: list[str] | None = None,
+        question_plan: QuestionPlan | None = None,
+        planner: Any = None,
+        preflight: Any = None,
     ) -> ExecutionOutcome:
         """Execute the plan in dependency order and return one answer.
 
@@ -148,7 +166,82 @@ class PlanExecutor:
         interleaves per-run state between request threads.
         """
 
-        worker = type(self)(
+        worker = self._spawn()
+        if question_plan is not None:
+            return worker.run_task(
+                plan,
+                query=query,
+                question_plan=question_plan,
+                planner=planner,
+                preflight=preflight,
+                limit=limit,
+                recall=recall,
+                question_type=question_type,
+                object_ids=object_ids,
+            )
+        return worker._run(
+            plan,
+            query=query,
+            limit=limit,
+            recall=recall,
+            question_type=question_type,
+            object_ids=object_ids,
+        )
+
+    def run_task(
+        self,
+        plan: TaskPlan,
+        *,
+        query: str,
+        question_plan: QuestionPlan | None = None,
+        planner: Any = None,
+        preflight: Any = None,
+        limit: int = MAX_CITATIONS,
+        recall: int | None = None,
+        question_type: str | None = None,
+        object_ids: list[str] | None = None,
+    ) -> ExecutionOutcome:
+        """Execute one task, including ordered compound Demands and one replan."""
+
+        worker = self._spawn()
+        if question_plan is None:
+            from app.question_pipeline import understand_question
+
+            question_plan = understand_question(query, object_ids, self.ontology_pack)
+        if question_plan.route != "knowledge":
+            return worker._run(
+                plan,
+                query=query,
+                limit=limit,
+                recall=recall,
+                question_type=question_type,
+                object_ids=object_ids,
+            )
+        if len(question_plan.demands) > 1:
+            return worker._run_compound(
+                plan,
+                question_plan=question_plan,
+                query=query,
+                planner=planner,
+                preflight=preflight,
+                limit=limit,
+                recall=recall,
+                object_ids=object_ids,
+            )
+        return worker._run_single_with_replan(
+            plan,
+            question_plan=question_plan,
+            query=query,
+            planner=planner,
+            preflight=preflight,
+            limit=limit,
+            recall=recall,
+            question_type=question_type,
+            object_ids=object_ids,
+        )
+
+    def _spawn(self) -> "PlanExecutor":
+        return type(self)(
             keyword_search=self.keyword_search,
             vector_search=self.vector_search,
             ontology_client=self.ontology_client,
@@ -157,14 +250,6 @@ class PlanExecutor:
             reporter=self.reporter,
             parallelism=self.parallelism,
             clock=self.clock,
-        )
-        return worker._run(
-            plan,
-            query=query,
-            limit=limit,
-            recall=recall,
-            question_type=question_type,
-            object_ids=object_ids,
         )
 
     def _run(
@@ -177,15 +262,42 @@ class PlanExecutor:
         question_type: str | None = None,
         object_ids: list[str] | None = None,
     ) -> ExecutionOutcome:
-        self._assert_supported(plan)
+        self._configure(
+            plan,
+            query=query,
+            limit=limit,
+            recall=recall,
+            question_type=question_type,
+            object_ids=object_ids,
+        )
+        self._execute_plan(plan, reset=True)
+        facts = tuple(self._facts[step.step_id] for step in plan.steps if step.step_id in self._facts)
+        return self._make_outcome(facts=facts, plans=(plan,))
+
+    def _configure(
+        self,
+        plan: TaskPlan,
+        *,
+        query: str,
+        limit: int,
+        recall: int | None,
+        question_type: str | None,
+        object_ids: list[str] | None,
+    ) -> None:
         self._query = query
         self._question_type = question_type or plan.question_type
         self._object_ids = list(object_ids or [])
         self._limit = max(1, min(int(limit), MAX_CITATIONS, plan.constraints.max_citations))
         self._recall = int(recall) if recall is not None else max(self._limit, _RECALL_FLOOR)
         self._plan_parallelism = max(1, int(plan.constraints.retrieve_parallelism))
-        self._state = _ExecutionState(ontology=_empty_ontology(self.ontology_client))
-        self._facts = {}
+
+    def _execute_plan(self, plan: TaskPlan, *, reset: bool) -> None:
+        self._assert_supported(plan)
+        if reset:
+            self._state = _ExecutionState(ontology=_empty_ontology(self.ontology_client))
+            self._facts = {}
+        else:
+            self._plan_parallelism = max(1, int(plan.constraints.retrieve_parallelism))
 
         pending = list(plan.steps)
         while pending:
@@ -206,15 +318,546 @@ class PlanExecutor:
         # before an undeclared knowledge step cannot freeze an incomplete answer.
         self._state.result = self._merge_result()
 
-        facts = tuple(self._facts[step.step_id] for step in plan.steps if step.step_id in self._facts)
+    def _make_outcome(
+        self,
+        *,
+        facts: tuple[ExecutionFact, ...],
+        observations: tuple[EvidenceObservation, ...] = (),
+        replan_count: int = 0,
+        plans: tuple[TaskPlan, ...] = (),
+    ) -> ExecutionOutcome:
         return ExecutionOutcome(
-            result=self._state.result,
+            result=self._state.result or self._merge_result(),
             facts=facts,
             ontology=dict(self._state.ontology),
             keyword_hits=tuple(self._state.keyword_hits),
             vector_hits=tuple(self._state.vector_hits),
             vector_ok=self._state.vector_ok,
             keyword_error=self._state.keyword_error,
+            observations=observations,
+            replan_count=replan_count,
+            plans=plans,
+        )
+
+    def _run_single_with_replan(
+        self,
+        plan: TaskPlan,
+        *,
+        question_plan: QuestionPlan,
+        query: str,
+        planner: Any,
+        preflight: Any,
+        limit: int,
+        recall: int | None,
+        question_type: str | None,
+        object_ids: list[str] | None,
+        replan_count: int = 0,
+        replan_budget: int | None = None,
+        progress_step_id: str | None = None,
+        artifact_demand_index: int | None = None,
+    ) -> ExecutionOutcome:
+        """Run one Demand, then allow one deterministic supplement."""
+
+        self._configure(
+            plan,
+            query=query,
+            limit=limit,
+            recall=recall,
+            question_type=question_type,
+            object_ids=object_ids,
+        )
+        self._execute_plan(plan, reset=True)
+        budget = (
+            int(plan.constraints.replan_budget)
+            if replan_budget is None
+            else max(0, int(replan_budget))
+        )
+        used = max(int(replan_count), int(plan.constraints.replan_count))
+        observer = EvidenceObserver(limit=self._limit)
+        observations = [
+            self._observe(
+                observer,
+                question_plan,
+                facts=self._facts.values(),
+                steps=plan.steps,
+                query=query,
+                replan_count=used,
+                replan_budget=budget,
+            )
+        ]
+        plans: list[TaskPlan] = [plan]
+        if observations[0].can_replan and used < budget:
+            replan_preflight = preflight
+            if replan_preflight is None and planner is not None:
+                from app.query import preflight_query
+
+                replan_preflight = preflight_query(
+                    query,
+                    object_ids,
+                    self.ontology_pack,
+                )
+            supplement = self._make_replan_plan(
+                plan,
+                question_plan=question_plan,
+                preflight=replan_preflight,
+                observation=observations[0],
+                planner=planner,
+                query=query,
+                budget=budget,
+            )
+            if supplement is not None:
+                published_supplement = supplement
+                if artifact_demand_index is not None:
+                    published_supplement = _remap_plan_demand_index(
+                        supplement,
+                        artifact_demand_index,
+                    )
+                publish = getattr(self.reporter, "publish_l2_replan", None)
+                if callable(publish):
+                    publish(published_supplement)
+                started_progress = False
+                progress_id = progress_step_id or "retrieve"
+                start_progress = getattr(self.reporter, "on_step_start", None)
+                end_progress = getattr(self.reporter, "on_step_end", None)
+                if self.reporter is not None and callable(start_progress) and callable(end_progress):
+                    start_progress(progress_id, "补充证据检索")
+                    started_progress = True
+                try:
+                    self._execute_plan(supplement, reset=False)
+                    plans.append(published_supplement)
+                    used += 1
+                    observations.append(
+                        self._observe(
+                            observer,
+                            question_plan,
+                            facts=self._facts.values(),
+                            steps=tuple(plan.steps) + tuple(supplement.steps),
+                            query=query,
+                            replan_count=used,
+                            replan_budget=budget,
+                        )
+                    )
+                finally:
+                    if started_progress:
+                        end_progress(progress_id, "补充证据检索完成")
+
+        facts = tuple(self._facts.values())
+        return self._make_outcome(
+            facts=facts,
+            observations=tuple(observations),
+            replan_count=used,
+            plans=tuple(plans),
+        )
+
+    def _observe(
+        self,
+        observer: EvidenceObserver,
+        question_plan: QuestionPlan,
+        *,
+        facts: Any,
+        steps: Any,
+        query: str,
+        replan_count: int,
+        replan_budget: int,
+    ) -> EvidenceObservation:
+        return observer.observe(
+            question_plan,
+            demand_index=0,
+            query=query,
+            question_type=self._question_type,
+            facts=facts,
+            steps=steps,
+            keyword_hits=self._state.keyword_hits,
+            vector_hits=self._state.vector_hits,
+            keyword_error=self._state.keyword_error,
+            vector_ok=self._state.vector_ok,
+            replan_count=replan_count,
+            replan_budget=replan_budget,
+        )
+
+    def _make_replan_plan(
+        self,
+        initial_plan: TaskPlan,
+        *,
+        question_plan: QuestionPlan,
+        preflight: Any,
+        observation: EvidenceObservation,
+        planner: Any,
+        query: str,
+        budget: int,
+    ) -> TaskPlan | None:
+        if not observation.missing_paths:
+            return None
+        candidate = self._request_replan(
+            planner,
+            query=query,
+            question_plan=question_plan,
+            preflight=preflight,
+            observation=observation,
+        )
+        if candidate is not None:
+            try:
+                parsed = self._coerce_replan_candidate(
+                    candidate,
+                    question_plan=question_plan,
+                    initial_plan=initial_plan,
+                    observation=observation,
+                    budget=budget,
+                )
+            except Exception:
+                logger.warning(
+                    "L2 replan candidate coercion failed, using deterministic supplement",
+                    exc_info=True,
+                )
+                parsed = None
+            if parsed is not None:
+                return parsed
+        try:
+            fallback = build_rule_replan_plan(
+                question_plan,
+                missing_paths={0: observation.missing_paths},
+                plan_id=f"{initial_plan.plan_id}-replan",
+                fallback_reason="replan_failed",
+                goal=query,
+                max_steps_per_demand=initial_plan.constraints.max_steps_per_demand,
+                max_steps_per_task=initial_plan.constraints.max_steps_per_task,
+                replan_budget=budget,
+                retrieve_parallelism=initial_plan.constraints.retrieve_parallelism,
+                planner_attempts=initial_plan.constraints.planner_attempts,
+            )
+        except Exception:
+            logger.warning(
+                "L2 deterministic replan construction failed",
+                exc_info=True,
+            )
+            return None
+        return self._normalise_replan_steps(fallback, observation, initial_plan)
+
+    def _request_replan(
+        self,
+        planner: Any,
+        *,
+        query: str,
+        question_plan: QuestionPlan,
+        preflight: Any,
+        observation: EvidenceObservation,
+    ) -> Any:
+        if planner is None:
+            return None
+        prior_results = {
+            "answer_status": observation.answer_status,
+            "required_paths": list(observation.required_paths),
+            "executed_paths": list(observation.executed_paths),
+            "missing_paths": list(observation.missing_paths),
+            "hit_leaf_ids": list(observation.hit_leaf_ids),
+            "reason": observation.reason,
+        }
+        target = getattr(planner, "replan", None)
+        if callable(target):
+            call = target
+        elif callable(getattr(planner, "plan", None)):
+            call = planner.plan
+        elif callable(planner):
+            call = planner
+        else:
+            return None
+        try:
+            parameters = inspect.signature(call).parameters
+        except (TypeError, ValueError):
+            parameters = {}
+        accepts_var_keyword = any(
+            parameter.kind is inspect.Parameter.VAR_KEYWORD
+            for parameter in parameters.values()
+        )
+        extra: dict[str, Any] = {}
+        if accepts_var_keyword or "ontology_pack" in parameters:
+            extra["ontology_pack"] = self.ontology_pack
+        if accepts_var_keyword or "prior_results" in parameters:
+            extra["prior_results"] = prior_results
+        if accepts_var_keyword or "observation" in parameters:
+            extra["observation"] = observation
+        try:
+            return call(query, question_plan, preflight, **extra)
+        except Exception:
+            logger.warning(
+                "L2 replan planner call failed, using deterministic supplement",
+                exc_info=True,
+            )
+            return None
+
+    def _coerce_replan_candidate(
+        self,
+        candidate: Any,
+        *,
+        question_plan: QuestionPlan,
+        initial_plan: TaskPlan,
+        observation: EvidenceObservation,
+        budget: int,
+    ) -> TaskPlan | None:
+        try:
+            if not isinstance(candidate, (TaskPlan, str, dict)):
+                candidate = getattr(candidate, "plan", None)
+            if not isinstance(candidate, (TaskPlan, str, dict)):
+                return None
+            raw: Any = candidate
+            if isinstance(candidate, TaskPlan):
+                raw = candidate.model_dump(mode="json", by_alias=True, exclude_none=False)
+            elif isinstance(candidate, str):
+                raw = json.loads(candidate)
+            if not isinstance(raw, dict):
+                return None
+            body = dict(raw)
+            constraints = dict(body.get("constraints") or {})
+            constraints["replan_count"] = 1
+            constraints["replan_budget"] = max(
+                1,
+                min(int(constraints.get("replan_budget", budget)), budget),
+            )
+            body["constraints"] = constraints
+            parsed = parse_task_plan(
+                body,
+                question_plan=question_plan,
+                max_steps_per_demand=initial_plan.constraints.max_steps_per_demand,
+                max_steps_per_task=initial_plan.constraints.max_steps_per_task,
+                max_citations=min(MAX_CITATIONS, initial_plan.constraints.max_citations),
+                replan_budget=budget,
+                retrieve_parallelism=initial_plan.constraints.retrieve_parallelism,
+                planner_attempts=initial_plan.constraints.planner_attempts,
+                partial=True,
+            )
+            return self._normalise_replan_steps(parsed, observation, initial_plan)
+        except Exception:
+            logger.warning(
+                "L2 replan candidate is invalid, using deterministic supplement",
+                exc_info=True,
+            )
+            return None
+
+    def _normalise_replan_steps(
+        self,
+        plan: TaskPlan,
+        observation: EvidenceObservation,
+        initial_plan: TaskPlan,
+    ) -> TaskPlan | None:
+        allowed = set(observation.missing_paths)
+        kept: list[PlanStep] = []
+        id_map: dict[str, str] = {}
+        seen_actions: set[tuple[str, str | None]] = set()
+        for step in plan.steps:
+            if step.step_type is not StepType.KNOWLEDGE:
+                continue
+            path_key = "ontology" if step.action == "verify_and_fetch" else step.path
+            if path_key not in allowed:
+                continue
+            action_key = (step.action, step.path)
+            if action_key in seen_actions:
+                continue
+            seen_actions.add(action_key)
+            new_id = f"replan-{len(kept)}-{step.step_id}"[:128]
+            id_map[step.step_id] = new_id
+            kept.append(step.model_copy(update={"step_id": new_id, "demand_index": 0}))
+        if not kept:
+            return None
+        normalized: list[PlanStep] = []
+        for step in kept:
+            dependencies = [id_map[item] for item in step.depends_on if item in id_map]
+            normalized.append(step.model_copy(update={"depends_on": dependencies}))
+        constraints = plan.constraints.model_copy(
+            update={
+                "required_paths": [path for path in plan.constraints.required_paths if path in allowed],
+                "replan_count": 1,
+            }
+        )
+        return plan.model_copy(update={"steps": normalized, "constraints": constraints})
+
+    def _run_compound(
+        self,
+        plan: TaskPlan,
+        *,
+        question_plan: QuestionPlan,
+        query: str,
+        planner: Any,
+        preflight: Any,
+        limit: int,
+        recall: int | None,
+        object_ids: list[str] | None,
+    ) -> ExecutionOutcome:
+        """Run Demand workers sequentially and merge their L1-shaped parts."""
+
+        from app.query import _merge_compound_parts
+
+        parts: list[dict[str, Any]] = []
+        all_facts: list[ExecutionFact] = []
+        all_observations: list[EvidenceObservation] = []
+        all_plans: list[TaskPlan] = [plan]
+        keyword_hits: list[dict[str, Any]] = []
+        vector_hits: list[dict[str, Any]] = []
+        ontology_parts: list[dict[str, Any]] = []
+        keyword_error = False
+        vector_ok = True
+        used_replan = int(plan.constraints.replan_count)
+        budget = int(plan.constraints.replan_budget)
+
+        for index, demand in enumerate(question_plan.demands):
+            step_id = f"sub_retrieve:{index}"
+            if self.reporter is not None:
+                self.reporter.on_step_start(step_id, f"子问检索 · {demand.text.strip()[:24]}")
+            sub_plan = self._subplan_for_demand(plan, question_plan, index)
+            sub_question_plan = QuestionPlan(
+                route="knowledge",
+                demands=(demand,),
+                context_relation=question_plan.context_relation,
+            )
+            child = self._spawn()
+            outcome = child._run_single_with_replan(
+                sub_plan,
+                question_plan=sub_question_plan,
+                query=demand.text,
+                planner=planner,
+                preflight=None,
+                limit=limit,
+                recall=recall,
+                question_type=demand.question_type,
+                object_ids=object_ids,
+                replan_count=used_replan,
+                replan_budget=budget,
+                progress_step_id=step_id,
+                artifact_demand_index=index,
+            )
+            used_replan = max(used_replan, outcome.replan_count)
+            parts.append(outcome.result)
+            all_facts.extend(
+                fact.model_copy(update={"demand_index": index}) for fact in outcome.facts
+            )
+            all_observations.extend(
+                replace(observation, demand_index=index)
+                for observation in outcome.observations
+            )
+            # The outer task already owns the published initial plan.  Keep
+            # only supplemental plans from each internal Demand worker.
+            all_plans.extend(outcome.plans[1:])
+            keyword_hits.extend(outcome.keyword_hits)
+            vector_hits.extend(outcome.vector_hits)
+            keyword_error = keyword_error or outcome.keyword_error
+            vector_ok = vector_ok and outcome.vector_ok
+            if isinstance(outcome.ontology, dict):
+                ontology_parts.append(outcome.ontology)
+            if outcome.result.get("status") == "failed":
+                if self.reporter is not None:
+                    self.reporter.on_step_end(step_id, "子问检索失败")
+                return self._compound_outcome(
+                    outcome.result,
+                    all_facts,
+                    all_observations,
+                    all_plans,
+                    keyword_hits,
+                    vector_hits,
+                    ontology_parts,
+                    keyword_error,
+                    vector_ok,
+                    used_replan,
+                )
+            if self.reporter is not None:
+                self.reporter.on_step_end(step_id, "子问检索完成")
+
+        result = _merge_compound_parts(
+            question_plan,
+            parts,
+            limit=limit,
+            l1=self.reporter,
+        )
+        return self._compound_outcome(
+            result,
+            all_facts,
+            all_observations,
+            all_plans,
+            keyword_hits,
+            vector_hits,
+            ontology_parts,
+            keyword_error,
+            vector_ok,
+            used_replan,
+        )
+
+    def _subplan_for_demand(
+        self,
+        plan: TaskPlan,
+        question_plan: QuestionPlan,
+        demand_index: int,
+    ) -> TaskPlan:
+        demand = question_plan.demands[demand_index]
+        steps = [
+            step.model_copy(update={"demand_index": 0})
+            for step in plan.steps
+            if step.step_type is StepType.KNOWLEDGE and step.demand_index == demand_index
+        ]
+        if not steps:
+            one = QuestionPlan(route="knowledge", demands=(demand,))
+            return build_rule_fallback_plan(
+                one,
+                plan_id=f"{plan.plan_id}-d{demand_index}",
+                fallback_reason=plan.fallback_reason or "compound_demand_fallback",
+                goal=demand.text,
+                max_steps_per_demand=plan.constraints.max_steps_per_demand,
+                max_steps_per_task=plan.constraints.max_steps_per_task,
+                replan_budget=plan.constraints.replan_budget,
+                retrieve_parallelism=plan.constraints.retrieve_parallelism,
+                planner_attempts=plan.constraints.planner_attempts,
+            )
+        paths = []
+        if demand.paths is not None:
+            if demand.paths.path1:
+                paths.append("ontology")
+            if demand.paths.path2:
+                paths.append("relation")
+            if demand.paths.path3:
+                paths.append("vector")
+        constraints = plan.constraints.model_copy(
+            update={"required_paths": paths, "replan_count": 0}
+        )
+        source = plan.plan_source
+        fallback_reason = plan.fallback_reason
+        if source.value == "llm":
+            fallback_reason = None
+        return TaskPlan(
+            plan_id=f"{plan.plan_id}-d{demand_index}",
+            plan_source=source,
+            goal=demand.text,
+            route="knowledge",
+            question_type=demand.question_type,
+            steps=steps,
+            constraints=constraints,
+            fallback_reason=fallback_reason,
+        )
+
+    def _compound_outcome(
+        self,
+        result: dict[str, Any],
+        facts: list[ExecutionFact],
+        observations: list[EvidenceObservation],
+        plans: list[TaskPlan],
+        keyword_hits: list[dict[str, Any]],
+        vector_hits: list[dict[str, Any]],
+        ontology_parts: list[dict[str, Any]],
+        keyword_error: bool,
+        vector_ok: bool,
+        replan_count: int,
+    ) -> ExecutionOutcome:
+        output = result.get("output") if isinstance(result, dict) else None
+        ontology = output.get("ontology") if isinstance(output, dict) else None
+        if not isinstance(ontology, dict):
+            ontology = _merge_ontology_rows(ontology_parts, self.ontology_client)
+        return ExecutionOutcome(
+            result=result,
+            facts=tuple(facts),
+            ontology=ontology,
+            keyword_hits=tuple(_dedupe_hits(keyword_hits)),
+            vector_hits=tuple(_dedupe_hits(vector_hits)),
+            vector_ok=vector_ok,
+            keyword_error=keyword_error,
+            observations=tuple(observations),
+            replan_count=replan_count,
+            plans=tuple(plans),
         )
 
     # ------------------------------------------------------------ validation
@@ -296,15 +939,22 @@ class PlanExecutor:
 
     def _apply(self, outcome: _StepOutcome) -> None:
         if outcome.ontology is not None:
-            self._state.ontology = outcome.ontology
+            self._state.ontology = _merge_ontology_rows(
+                [self._state.ontology, outcome.ontology],
+                self.ontology_client,
+            )
         if outcome.keyword_hits is not None:
-            self._state.keyword_hits = outcome.keyword_hits
+            self._state.keyword_hits = _dedupe_hits(
+                self._state.keyword_hits + outcome.keyword_hits
+            )
         if outcome.vector_hits is not None:
-            self._state.vector_hits = outcome.vector_hits
+            self._state.vector_hits = _dedupe_hits(
+                self._state.vector_hits + outcome.vector_hits
+            )
         if outcome.keyword_error is not None:
-            self._state.keyword_error = outcome.keyword_error
+            self._state.keyword_error = bool(outcome.keyword_error)
         if outcome.vector_ok is not None:
-            self._state.vector_ok = outcome.vector_ok
+            self._state.vector_ok = bool(outcome.vector_ok)
 
     # -------------------------------------------------------------- knowledge
 
@@ -578,6 +1228,72 @@ def _hit_ids(hits: list[dict[str, Any]]) -> list[str]:
             seen.add(text)
             leaf_ids.append(text)
     return leaf_ids
+
+
+def _dedupe_hits(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep the first row for each leaf across ordered compound Demands."""
+
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for hit in hits:
+        leaf_id = hit.get("leaf_id")
+        if leaf_id in (None, ""):
+            rows.append(dict(hit))
+            continue
+        key = str(leaf_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append(dict(hit))
+    return rows
+
+
+def _merge_ontology_rows(parts: list[dict[str, Any]], client: Any) -> dict[str, Any]:
+    """Merge ontology diagnostics while keeping ontology leaves out of citations."""
+
+    if not parts:
+        return _empty_ontology(client)
+    first = parts[0]
+    leaf_ids: list[str] = []
+    aligned: list[dict[str, Any]] = []
+    seen_leaves: set[str] = set()
+    seen_objects: set[str] = set()
+    for item in parts:
+        for value in item.get("leaf_ids") or []:
+            leaf_id = str(value)
+            if leaf_id not in seen_leaves:
+                seen_leaves.add(leaf_id)
+                leaf_ids.append(leaf_id)
+        for row in item.get("aligned") or []:
+            if not isinstance(row, dict):
+                continue
+            object_id = str(row.get("object_id") or "")
+            if object_id not in seen_objects:
+                seen_objects.add(object_id)
+                aligned.append(dict(row))
+    return {
+        "adapter": first.get("adapter") or "empty",
+        "ran": any(bool(item.get("ran")) for item in parts),
+        "called_remote": any(bool(item.get("called_remote")) for item in parts),
+        "aligned": aligned,
+        "leaf_ids": leaf_ids,
+    }
+
+
+def _remap_plan_demand_index(plan: TaskPlan, demand_index: int) -> TaskPlan:
+    """Expose a single-Demand supplement under its parent compound index."""
+
+    steps = [
+        step.model_copy(
+            update={
+                "demand_index": (
+                    demand_index if step.step_type is StepType.KNOWLEDGE else None
+                )
+            }
+        )
+        for step in plan.steps
+    ]
+    return plan.model_copy(update={"steps": steps})
 
 
 def _empty_ontology(client: Any) -> dict[str, Any]:

@@ -25,6 +25,8 @@ class L1Reporter(Protocol):
 
     def bind_l2_plan(self, plan: TaskPlan) -> None: ...
 
+    def publish_l2_replan(self, plan: TaskPlan) -> None: ...
+
     def on_step_start(self, step_id: str, milestone: str) -> None: ...
 
     def on_step_end(self, step_id: str, milestone: str) -> None: ...
@@ -37,6 +39,9 @@ class NullL1Reporter:
         return
 
     def bind_l2_plan(self, plan: TaskPlan) -> None:
+        return
+
+    def publish_l2_replan(self, plan: TaskPlan) -> None:
         return
 
     def on_step_start(self, step_id: str, milestone: str) -> None:
@@ -71,6 +76,17 @@ class PublishingL1Reporter:
         """Publish the L2 plan before the first L1 retrieval progress event."""
 
         self._publish(task_plan_artifact_payload(plan))
+
+    def publish_l2_replan(self, plan: TaskPlan) -> None:
+        """Publish one supplemental plan without moving progress backward."""
+
+        self._publish(
+            task_plan_artifact_payload(
+                plan,
+                milestone="证据不足，已生成补充计划",
+                percent=self._last_percent,
+            )
+        )
 
     def on_step_start(self, step_id: str, milestone: str) -> None:
         if not self._has_step(step_id):

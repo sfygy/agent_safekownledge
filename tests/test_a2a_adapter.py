@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
-from app.a2a.adapter import WorkerAdaptation, WorkerInputError, adapt_worker
+from app.a2a.adapter import WorkerAdaptation, WorkerInputError, _accepts_l2_settings, adapt_worker
 from app.a2a.machine import TaskState
 
 
@@ -32,6 +33,14 @@ def _completed(output: dict[str, object], speech: str = "按原文回答。") ->
 
 
 class WorkerAdapterTest(unittest.TestCase):
+    def test_uninspectable_answer_does_not_receive_optional_settings(self) -> None:
+        class UninspectableAnswer:
+            def __call__(self, _question: str, **_kwargs: object) -> dict[str, object]:
+                return _completed({"answer_status": "answered"})
+
+        with patch("app.a2a.adapter.inspect.signature", side_effect=ValueError("opaque callable")):
+            self.assertFalse(_accepts_l2_settings(UninspectableAnswer()))
+
     def test_answered_question_keeps_citations_inside_artifact_data(self) -> None:
         seen: dict[str, object] = {}
 

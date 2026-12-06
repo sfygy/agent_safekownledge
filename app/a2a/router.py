@@ -68,6 +68,7 @@ def mount_a2a(
         opened,
         executor=executor or knowledge_executor,
         wait_seconds=settings.a2a_send_wait_seconds,
+        settings=settings,
     )
     app.include_router(build_router(service, settings))
     return service

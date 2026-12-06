@@ -871,6 +871,18 @@ def _answer_compound(
         parts.append(part)
         if l1 is not None:
             l1.on_step_end(step_id, "子问检索完成")
+    return _merge_compound_parts(plan, parts, limit=limit, l1=l1)
+
+
+def _merge_compound_parts(
+    plan: Any,
+    parts: list[dict[str, Any]],
+    *,
+    limit: int,
+    l1: Any = None,
+) -> dict[str, Any]:
+    """Merge ordered Demand results using the existing citation allocation."""
+
     if l1 is not None:
         l1.on_step_start("merge", "合并证据与答案")
 
@@ -1007,7 +1019,7 @@ def answer_question(
     plan = understand_question(query, object_ids, ontology_pack)
     reporter = reporter_or_null(l1)
     l2_config = _resolve_l2_settings(l2_settings)
-    l2_plan = _publish_l2_plan_if_enabled(
+    l2_plan, preflight = _publish_l2_plan_if_enabled(
         query,
         plan,
         object_ids=object_ids,
@@ -1017,7 +1029,9 @@ def answer_question(
         settings=l2_config,
     )
     reporter.bind_plan(plan)
-    if plan.route == "knowledge" and len(plan.demands) > 1:
+    l2_enabled = l2_plan is not None and _l2_executor_enabled(l2_config)
+    compound_l2_available = l2_executor is None or callable(getattr(l2_executor, "run_task", None))
+    if plan.route == "knowledge" and len(plan.demands) > 1 and not (l2_enabled and compound_l2_available):
         result = _answer_compound(
             plan,
             limit=bounded,
@@ -1029,10 +1043,14 @@ def answer_question(
             object_ids=object_ids,
             l1=l1,
         )
-    elif l2_plan is not None and _l2_executor_enabled(l2_config):
+    elif l2_enabled:
         result = _execute_l2_plan(
             query,
             l2_plan,
+            question_plan=plan,
+            planner=l2_planner,
+            preflight=preflight,
+            settings=l2_config,
             question_type=plan.demands[0].question_type if plan.demands else None,
             limit=bounded,
             recall=recall,
@@ -1098,22 +1116,23 @@ def _publish_l2_plan_if_enabled(
     reporter: Any,
     planner: Any,
     settings: Any,
-) -> Any:
+) -> tuple[Any, Any]:
     """Generate one validated L2 plan and publish it before retrieval.
 
-    Returns the accepted plan so Gate D can execute it. Plan publication alone
-    does not introduce a new A2A state or an approval round trip.
+    Returns the accepted plan and the preflight used to create it. Plan
+    publication alone does not introduce a new A2A state or an approval round
+    trip.
     """
 
     result = None
     if settings is None:
-        return None
+        return None, None
     try:
         configured = settings
         if not bool(getattr(configured, "l2_planner_enabled", False)):
-            return None
+            return None, None
         if question_plan.route != "knowledge":
-            return None
+            return None, None
 
         from app.l2.planner import L2Planner
 
@@ -1138,13 +1157,13 @@ def _publish_l2_plan_if_enabled(
         bind = getattr(reporter, "bind_l2_plan", None)
         if callable(bind):
             bind(plan)
-        return plan
+        return plan, preflight
     except Exception:
         logger.warning(
             "L2 planning or plan publication failed, continuing with the L1 answer path",
             exc_info=True,
         )
-    return None
+    return None, None
 
 
 def _l2_executor_enabled(settings: Any) -> bool:
@@ -1159,6 +1178,10 @@ def _execute_l2_plan(
     query: str,
     task_plan: Any,
     *,
+    question_plan: Any = None,
+    planner: Any = None,
+    preflight: Any = None,
+    settings: Any = None,
     question_type: str | None,
     limit: int,
     recall: int,
@@ -1184,6 +1207,10 @@ def _execute_l2_plan(
                 ontology_pack=ontology_pack,
                 reporter=l1,
             )
+        if planner is None and settings is not None:
+            from app.l2.planner import L2Planner
+
+            planner = L2Planner(settings=settings)
         kwargs = {
             "query": query,
             "limit": limit,
@@ -1191,7 +1218,15 @@ def _execute_l2_plan(
             "question_type": question_type,
             "object_ids": object_ids,
         }
-        if hasattr(runner, "run"):
+        if callable(getattr(runner, "run_task", None)):
+            outcome = runner.run_task(
+                task_plan,
+                question_plan=question_plan,
+                planner=planner,
+                preflight=preflight,
+                **kwargs,
+            )
+        elif hasattr(runner, "run"):
             outcome = runner.run(task_plan, **kwargs)
         else:
             outcome = runner(task_plan, **kwargs)
@@ -1202,6 +1237,18 @@ def _execute_l2_plan(
     except Exception:
         logger.warning("L2 executor failed, falling back to the L1 graph", exc_info=True)
 
+    if question_plan is not None and len(question_plan.demands) > 1:
+        return _answer_compound(
+            question_plan,
+            limit=limit,
+            recall=recall,
+            keyword_search=keyword_search,
+            vector_search=vector_search,
+            ontology_client=ontology_client,
+            ontology_pack=ontology_pack,
+            object_ids=object_ids,
+            l1=l1,
+        )
     return _invoke_graph(
         query,
         limit=limit,

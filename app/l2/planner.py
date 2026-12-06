@@ -118,6 +118,36 @@ class L2Planner:
             return self._fallback(question_plan, reason, query, issues=exc.issues)
         return PlannerResult(parsed, parsed.plan_source.value, issues=())
 
+    def replan(
+        self,
+        query: str,
+        question_plan: QuestionPlan,
+        preflight: Preflight,
+        *,
+        ontology_pack: dict[str, Any] | None = None,
+        prior_results: dict[str, Any] | None = None,
+        observation: Any = None,
+    ) -> PlannerResult:
+        """Request one supplemental plan using the observed evidence gap."""
+
+        result = self.plan(
+            query,
+            question_plan,
+            preflight,
+            ontology_pack=ontology_pack,
+            prior_results=prior_results,
+        )
+        if result.plan is None:
+            return result
+        constraints = result.plan.constraints.model_copy(update={"replan_count": 1})
+        plan = result.plan.model_copy(update={"constraints": constraints})
+        return PlannerResult(
+            plan,
+            plan.plan_source.value,
+            result.fallback_reason,
+            result.issues,
+        )
+
     def _complete(self, messages: list[dict[str, str]]) -> Any:
         client = self.client
         if client is not None:
