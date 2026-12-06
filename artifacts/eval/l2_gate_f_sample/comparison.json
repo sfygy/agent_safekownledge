@@ -1,0 +1,53 @@
+{
+  "dataset_id": "gate_l2_f_sample",
+  "dry_run": false,
+  "kingbase_db": "lng_kb_l2_gate_f_sample",
+  "milvus_collection": "clause_chunks_l2_gate_f_sample",
+  "ontology_adapter": "empty",
+  "input_files": {
+    "jsonl": "artifacts/eval/l2_gate_f_sample/input/leaves.jsonl",
+    "manifest": "artifacts/eval/l2_gate_f_sample/input/manifest.json",
+    "questions": "artifacts/eval/l2_gate_f_sample/input/questions.jsonl"
+  },
+  "l1": {
+    "valid_questions": 4,
+    "question_accuracy": 0.75,
+    "retrieval_accuracy": 0.45454545454545453,
+    "final_citations": 11,
+    "verified_current_citations": 11,
+    "completed_searches": [
+      "keyword",
+      "vector"
+    ]
+  },
+  "l2": {
+    "valid_questions": 4,
+    "question_accuracy": 0.75,
+    "retrieval_accuracy": 0.45454545454545453,
+    "final_citations": 11,
+    "verified_current_citations": 11,
+    "completed_searches": [
+      "keyword",
+      "vector"
+    ],
+    "plan_valid_rate": 1.0,
+    "required_path_recall": 1.0,
+    "unauthorized_path_rate": 0.0,
+    "execution_success_rate": 1.0,
+    "replan_rate": 0.0,
+    "initial_plan_sources": {
+      "llm": 4
+    },
+    "planner_prompt_version": "lng.local.l2_planner_prompt/v2"
+  },
+  "checks": {
+    "same_valid_questions": true,
+    "question_accuracy_at_least_l1": true,
+    "retrieval_accuracy_at_least_l1": true,
+    "all_eligible_questions_have_valid_plans": true,
+    "no_unauthorized_published_paths": true,
+    "searched_both_stores": true,
+    "all_citations_current": true
+  },
+  "passed": true
+}

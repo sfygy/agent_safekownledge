@@ -1,0 +1,57 @@
+{
+  "dataset_id": "gate_l2_f_smoke",
+  "kingbase_db": "lng_kb_l2_gate_f",
+  "milvus_collection": "clause_chunks_l2_gate_f",
+  "dry_run": false,
+  "total_questions": 2,
+  "valid_questions": 2,
+  "hit_questions": 1,
+  "returned_total": 3,
+  "correct_total": 1,
+  "ground_truth_total": 2,
+  "question_accuracy": 0.5,
+  "retrieval_accuracy": 0.3333333333333333,
+  "avg_returned": 1.5,
+  "avg_latency_ms": 9549.58,
+  "answer_status_distribution": {
+    "answered": 1,
+    "not_found": 1
+  },
+  "unmapped_ground_truth": [],
+  "ground_truth_not_current": [],
+  "leaf_id_overlap_warning": "评测 JSONL 与 baseline 样例 leaf_id 重叠 5 条（方案 §2.7 告警）",
+  "started_at": "2026-12-06T15:12:54.959438+00:00",
+  "finished_at": "2026-12-06T15:13:14.213997+00:00",
+  "final_citations": 3,
+  "verified_current_citations": 3,
+  "completed_searches": [
+    "keyword",
+    "vector"
+  ],
+  "plan_eligible_questions": 2,
+  "planned_questions": 2,
+  "valid_plan_questions": 2,
+  "published_plans": 2,
+  "unauthorized_plans": 0,
+  "required_paths": 4,
+  "executed_required_paths": 4,
+  "successful_executions": 2,
+  "replanned_questions": 0,
+  "empty_ontology_questions": 0,
+  "initial_plan_sources": {
+    "llm": 2
+  },
+  "planner_validation_codes": {},
+  "plan_valid_rate": 1.0,
+  "required_path_recall": 1.0,
+  "unauthorized_path_rate": 0.0,
+  "execution_success_rate": 1.0,
+  "replan_rate": 0.0,
+  "mode": "l2",
+  "input_files": {
+    "jsonl": "artifacts/gate1_eval_smoke/smoke_leaves.jsonl",
+    "manifest": "artifacts/gate1_eval_smoke/smoke_manifest.json",
+    "questions": "artifacts/gate1_eval_smoke/smoke_questions.jsonl"
+  },
+  "planner_prompt_version": "lng.local.l2_planner_prompt/v2"
+}

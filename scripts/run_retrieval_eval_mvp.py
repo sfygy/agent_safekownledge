@@ -8,6 +8,7 @@ import json
 import sys
 import time
 from collections import Counter
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.config import Settings, load_settings
+from app.l2.prompts import PLANNER_PROMPT_VERSION
 from app.query import answer_question
 from scripts.confirm_g1_data_contract import (
     _manifest_doc_id,
@@ -28,8 +31,16 @@ from scripts.g1_eval_ground_truth import (
     ground_truth_tokens,
 )
 from scripts.g1_eval_env import assert_dataset_label, require_isolated_eval_process
+from scripts.l2_eval import EvalTrace, citation_metrics, comparison_checks, plan_metrics
 
 TOP_K = 5
+PLAN_METRICS = (
+    "plan_valid_rate",
+    "required_path_recall",
+    "unauthorized_path_rate",
+    "execution_success_rate",
+    "replan_rate",
+)
 
 
 def _normalize_question_row(record: dict[str, object]) -> dict[str, object]:
@@ -117,6 +128,7 @@ def run_eval(
     milvus_collection: str,
     overlap_warning: str | None,
     dry_run: bool,
+    comparison_settings: Settings | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, object]]]:
     leaf_by_id, locator_to_ids = build_leaf_indexes(leaves)
     locator_to_id = {loc: ids[0] for loc, ids in locator_to_ids.items()}
@@ -158,6 +170,7 @@ def run_eval(
             continue
 
         question_text = str(row.get("question", "")).strip()
+        trace = EvalTrace(comparison_settings) if comparison_settings is not None and not dry_run else None
         t0 = time.perf_counter()
         if dry_run:
             result = {
@@ -167,7 +180,8 @@ def run_eval(
                 }
             }
         else:
-            result = answer_question(question_text, limit=TOP_K, conclude=None)
+            options = trace.answer_options() if trace is not None else {}
+            result = answer_question(question_text, limit=TOP_K, conclude=None, **options)
         latency_ms = (time.perf_counter() - t0) * 1000.0
         latencies.append(latency_ms)
 
@@ -194,6 +208,7 @@ def run_eval(
                 "question_hit": question_hit,
                 "latency_ms": round(latency_ms, 2),
                 **tops,
+                **(trace.detail(result) if trace is not None else {}),
             }
         )
 
@@ -216,6 +231,10 @@ def run_eval(
         "started_at": started.isoformat(),
         "finished_at": finished.isoformat(),
     }
+    if comparison_settings is not None:
+        summary.update(citation_metrics(valid_details))
+        if comparison_settings.l2_planner_enabled:
+            summary.update(plan_metrics(valid_details))
     return summary, details
 
 
@@ -245,6 +264,12 @@ def write_outputs(out_dir: Path, summary: dict[str, Any], details: list[dict[str
         "top5",
         "notes",
     ]
+    trace_fields = []
+    if "final_citations" in summary:
+        trace_fields.extend(("citation_audit", "completed_searches"))
+    if "plan_valid_rate" in summary:
+        trace_fields.append("plan_evaluation")
+    fieldnames.extend(trace_fields)
     with (out_dir / "details.csv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fieldnames)
         writer.writeheader()
@@ -253,6 +278,9 @@ def write_outputs(out_dir: Path, summary: dict[str, Any], details: list[dict[str
             for key in ("returned_leaf_ids", "correct_leaf_ids", "hit_leaf_ids", "hit_positions"):
                 if key in flat and isinstance(flat[key], list):
                     flat[key] = ";".join(str(item) for item in flat[key])
+            for key in trace_fields:
+                if key in flat:
+                    flat[key] = json.dumps(flat[key], ensure_ascii=False)
             writer.writerow({name: flat.get(name, "") for name in fieldnames})
 
     qa = summary.get("question_accuracy")
@@ -289,6 +317,17 @@ def write_outputs(out_dir: Path, summary: dict[str, Any], details: list[dict[str
                 "",
             ]
         )
+    if "final_citations" in summary:
+        lines.extend([
+            "## 最终引用回查",
+            "",
+            f"- 现行叶子原文核验通过 {summary['verified_current_citations']} / {summary['final_citations']} 条",
+            "",
+        ])
+    if "plan_valid_rate" in summary:
+        lines.extend(["## L2 计划指标", ""])
+        lines.extend(f"- `{metric}` = {summary[metric]}" for metric in PLAN_METRICS)
+        lines.append("")
     if summary.get("leaf_id_overlap_warning"):
         lines.append(f"## 数据说明\n\n- {summary['leaf_id_overlap_warning']}\n")
     if summary.get("unmapped_ground_truth"):
@@ -343,6 +382,53 @@ def _overlap_warning(leaves: list[dict[str, object]], baseline_path: Path) -> st
     return None
 
 
+def run_comparison(
+    out_dir: Path,
+    input_files: dict[str, str],
+    **eval_args: Any,
+) -> dict[str, Any]:
+    """Run both modes over the same parsed inputs and isolated stores."""
+    settings = load_settings()
+    runs = {}
+    for mode, enabled in (("l1", False), ("l2", True)):
+        selected = replace(settings, l2_planner_enabled=enabled, l2_executor_enabled=enabled)
+        summary, details = run_eval(comparison_settings=selected, **eval_args)
+        summary["mode"] = mode
+        summary["input_files"] = input_files
+        if enabled:
+            summary["planner_prompt_version"] = PLANNER_PROMPT_VERSION
+        runs[mode] = (summary, details)
+
+    l1, l2 = runs["l1"][0], runs["l2"][0]
+    checks = comparison_checks(l1, l2)
+    compared_metrics = (
+        "valid_questions", "question_accuracy", "retrieval_accuracy",
+        "final_citations", "verified_current_citations", "completed_searches",
+    )
+    comparison = {
+        "dataset_id": l1["dataset_id"],
+        "dry_run": l1["dry_run"],
+        "kingbase_db": l1["kingbase_db"],
+        "milvus_collection": l1["milvus_collection"],
+        "ontology_adapter": "empty",
+        "input_files": input_files,
+        "l1": {metric: l1[metric] for metric in compared_metrics},
+        "l2": {
+            metric: l2[metric]
+            for metric in (*compared_metrics, *PLAN_METRICS, "initial_plan_sources", "planner_prompt_version")
+        },
+        "checks": checks,
+        "passed": not l1["dry_run"] and all(checks.values()),
+    }
+    for mode, (summary, details) in runs.items():
+        write_outputs(out_dir / mode, summary, details)
+    (out_dir / "comparison.json").write_text(
+        json.dumps(comparison, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return comparison
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jsonl", type=Path, required=True, help="团队审核切片 JSONL")
@@ -351,6 +437,11 @@ def main() -> int:
     parser.add_argument("--dataset-id", type=str, required=True, help="报告标签，如 team_batch_v1")
     parser.add_argument("--top-k", type=int, default=5)
     parser.add_argument("--out", type=Path, default=ROOT / "artifacts" / "eval" / "latest")
+    parser.add_argument(
+        "--compare-l2",
+        action="store_true",
+        help="复用同一题集和评测库运行 L1 与 L2，输出计划指标及最终引用回查",
+    )
     parser.add_argument(
         "--dry-run",
         action="store_true",
@@ -389,7 +480,7 @@ def main() -> int:
     if out_dir.name == "latest":
         out_dir = out_dir.parent / run_id
 
-    summary, details = run_eval(
+    eval_args = dict(
         leaves=leaves,
         questions=questions,
         dataset_id=args.dataset_id,
@@ -398,13 +489,21 @@ def main() -> int:
         overlap_warning=overlap,
         dry_run=args.dry_run,
     )
-    summary["input_files"] = {
-        "jsonl": str(jsonl_path),
-        "manifest": str(manifest_path),
-        "questions": str(questions_path),
-    }
+    input_paths = {"jsonl": jsonl_path, "manifest": manifest_path, "questions": questions_path}
+    out_label = str(out_dir.relative_to(ROOT) if out_dir.is_relative_to(ROOT) else out_dir)
+    if args.compare_l2:
+        comparison_inputs = {
+            name: path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
+            for name, path in input_paths.items()
+        }
+        comparison = run_comparison(out_dir, comparison_inputs, **eval_args)
+        print(json.dumps({"out": out_label, "passed": comparison["passed"]}, ensure_ascii=False))
+        return 0 if args.dry_run or comparison["passed"] else 1
+
+    summary, details = run_eval(**eval_args)
+    summary["input_files"] = {name: str(path) for name, path in input_paths.items()}
     write_outputs(out_dir, summary, details)
-    print(json.dumps({"out": str(out_dir.relative_to(ROOT)), "valid_questions": summary["valid_questions"]}, ensure_ascii=False))
+    print(json.dumps({"out": out_label, "valid_questions": summary["valid_questions"]}, ensure_ascii=False))
     return 0
 
 

@@ -1,0 +1,4 @@
+{"case_id": "SMOKE-001", "question": "什么是逸散性泄漏？", "question_type": "概念原理类", "doc_name": "国家管网集团站场设备设施泄漏管理细则", "correct_locators": "第三条（二）"}
+{"case_id": "SMOKE-002", "question": "本细则适用范围是什么？", "question_type": "条款规定类", "doc_name": "国家管网集团站场设备设施泄漏管理细则", "correct_locators": "第二条"}
+{"case_id": "LEAK-017", "question": "集团公司站场设备设施泄漏管理的归口管理部门是哪个部门？", "question_type": "职责归属类", "doc_name": "国家管网集团站场设备设施泄漏管理细则", "correct_locators": ["第四条"]}
+{"case_id": "LEAK-057", "question": "密封点台账要记什么、什么时候更新、谁负责建？", "question_type": "条款规定类", "doc_name": "国家管网集团站场设备设施泄漏管理细则", "correct_locators": ["第十一条", "第六条（二）", "第七条"]}

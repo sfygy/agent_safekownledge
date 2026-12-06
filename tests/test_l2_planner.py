@@ -6,6 +6,7 @@ import json
 import unittest
 from types import SimpleNamespace
 
+from app.l2.models import TASK_PLAN_SCHEMA
 from app.l2.planner import L2Planner
 from app.l2.prompts import PLANNER_PROMPT_VERSION
 from app.question_pipeline import understand_question
@@ -107,6 +108,9 @@ class L2PlannerTest(unittest.TestCase):
         self.assertEqual(calls[0][0][0]["role"], "system")
         request = json.loads(calls[0][0][1]["content"])
         self.assertEqual(request["prompt_version"], PLANNER_PROMPT_VERSION)
+        self.assertIn(TASK_PLAN_SCHEMA, calls[0][0][0]["content"])
+        self.assertEqual(request["output_schema"]["properties"]["schema"]["default"], TASK_PLAN_SCHEMA)
+        self.assertEqual(request["action_paths"]["search_vectors"], "vector")
         self.assertEqual(request["constraints"]["allowed_paths"], ["ontology", "relation", "vector"])
         self.assertEqual(request["demands"][0]["required_paths"], ["relation", "vector"])
 
