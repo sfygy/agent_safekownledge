@@ -143,10 +143,11 @@ def _batch_sql(records: list[dict[str, object]], manifest: dict[str, object]) ->
     source = _source(manifest)
     doc_id = str(source["doc_id"])
     batch_id = f"batch-{doc_id}"
+    source_file = str(source.get("path") or "leaves.jsonl")
     return (
         "INSERT INTO kb.kb_ingest_batch (batch_id, doc_id, leaf_count, source_file) "
         f"VALUES ({_sql_literal(batch_id)}, {_sql_literal(doc_id)}, {len(records)}, "
-        f"{_sql_literal('artifacts/phase2/leaves.jsonl')});"
+        f"{_sql_literal(source_file)});"
     )
 
 

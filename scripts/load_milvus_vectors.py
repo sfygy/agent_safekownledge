@@ -47,15 +47,21 @@ def _read_leaves(path: Path) -> list[dict[str, object]]:
     return records
 
 
-def _ensure_collection(client: MilvusClient, collection_name: str) -> None:
+def _ensure_collection(client: MilvusClient, collection_name: str, *, append: bool) -> int:
     if client.has_collection(collection_name):
+        if append:
+            stats = client.get_collection_stats(collection_name)
+            return int(stats.get("row_count", 0))
         client.drop_collection(collection_name)
+    elif append:
+        raise SystemExit(f"Milvus 集合不存在，不能追加: {collection_name}")
     schema = client.create_schema(auto_id=False, enable_dynamic_field=False)
     schema.add_field(MILVUS_PRIMARY_KEY, DataType.VARCHAR, is_primary=True, max_length=64)
     schema.add_field(MILVUS_VECTOR_FIELD, DataType.FLOAT_VECTOR, dim=MILVUS_VECTOR_DIMENSION)
     index = client.prepare_index_params()
     index.add_index(field_name=MILVUS_VECTOR_FIELD, index_type="AUTOINDEX", metric_type="COSINE")
     client.create_collection(collection_name=collection_name, schema=schema, index_params=index)
+    return 0
 
 
 def _kingbase_text(leaf_id: str) -> str:
@@ -86,6 +92,11 @@ def main() -> int:
         action="store_true",
         help="显式允许写入生产 Milvus Collection clause_chunks",
     )
+    parser.add_argument(
+        "--append",
+        action="store_true",
+        help="保留已有向量，只插入本次 JSONL",
+    )
     args = parser.parse_args()
     collection = guard_milvus_load(allow_baseline=args.allow_baseline)
     jsonl_path = args.jsonl if args.jsonl.is_absolute() else ROOT / args.jsonl
@@ -97,7 +108,18 @@ def main() -> int:
         raise SystemExit("embedding dimension does not match the Milvus schema")
 
     client = MilvusClient(uri=settings.milvus_uri, token=settings.milvus_token or None)
-    _ensure_collection(client, collection)
+    before = _ensure_collection(client, collection, append=args.append)
+    if args.append:
+        leaf_ids = [str(record["leaf_id"]) for record in records]
+        quoted = ", ".join(json.dumps(leaf_id) for leaf_id in leaf_ids)
+        existing = client.query(
+            collection_name=collection,
+            filter=f"{MILVUS_PRIMARY_KEY} in [{quoted}]",
+            output_fields=[MILVUS_PRIMARY_KEY],
+            limit=len(leaf_ids),
+        )
+        if existing:
+            raise SystemExit(f"Milvus 已有叶子 {existing[0].get(MILVUS_PRIMARY_KEY)}，追加已停止")
     client.insert(
         collection,
         [
@@ -121,7 +143,10 @@ def main() -> int:
         json.dumps(
             {
                 "collection": collection,
+                "before": before,
+                "added": len(records),
                 "entity_count": stats.get("row_count", stats),
+                "device": str(embedder.device),
                 "sample_leaf_id": hit_id,
                 "kingbase_text_matches": matched,
             },
