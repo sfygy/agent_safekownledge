@@ -23,6 +23,6 @@ if ($LASTEXITCODE -ne 0) {
 
 Copy-Item -Force (Join-Path $Root "compose.yaml") (Join-Path $Dest "compose.yaml")
 Copy-Item -Force (Join-Path $Root ".env.example") (Join-Path $Dest ".env.example")
-Copy-Item -Force (Join-Path $Root "docs\交付说明.md") (Join-Path $Dest "交付说明.md")
+Copy-Item -Force (Join-Path $Root "docs\archive\初搭建智能体\智能体交付说明.md") (Join-Path $Dest "交付说明.md")
 
 Write-Host "交付目录: $Dest"

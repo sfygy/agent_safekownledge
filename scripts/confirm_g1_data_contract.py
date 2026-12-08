@@ -25,8 +25,12 @@ from scripts.g1_eval_ground_truth import (
 
 DEFAULT_LEAVES = ROOT / "artifacts" / "phase2" / "leaves.jsonl"
 DEFAULT_MANIFEST = ROOT / "artifacts" / "phase2" / "leaf_manifest.json"
-DEFAULT_QUESTIONS = ROOT / "处理文件" / "泄漏细则测试用例.jsonl"
-DEFAULT_DOC = ROOT / "docs" / "评测脚本" / "gate1_G1.0_数据契约确认.md"
+DEFAULT_QUESTIONS = ROOT / "处理文件lng_kb" / "泄漏细则测试用例.jsonl"
+# Keep the tracked placeholder usable in a checkout without the local data move.
+LEGACY_QUESTIONS = ROOT / "处理文件" / DEFAULT_QUESTIONS.name
+if not DEFAULT_QUESTIONS.is_file() and LEGACY_QUESTIONS.is_file():
+    DEFAULT_QUESTIONS = LEGACY_QUESTIONS
+DEFAULT_DOC = ROOT / "docs" / "modules" / "评测脚本" / "评测脚本" / "gate1_G1.0_数据契约确认.md"
 
 MANIFEST_SOURCE_KEYS = ("doc_id", "doc_name", "level", "valid", "sha256", "pages")
 
@@ -75,7 +79,7 @@ def _is_example_placeholder(
         return (
             leaves_path.resolve() == DEFAULT_LEAVES.resolve()
             and manifest_path.resolve() == DEFAULT_MANIFEST.resolve()
-            and questions_path.resolve() == DEFAULT_QUESTIONS.resolve()
+            and questions_path.resolve() in (DEFAULT_QUESTIONS.resolve(), LEGACY_QUESTIONS.resolve())
         )
     except OSError:
         return False
@@ -500,7 +504,7 @@ def main() -> int:
         type=Path,
         nargs="?",
         const=DEFAULT_DOC,
-        help="写入 G1.0 确认 Markdown（默认 docs/评测脚本/gate1_G1.0_数据契约确认.md）",
+        help="写入 G1.0 确认 Markdown（默认 docs/modules/评测脚本/评测脚本/gate1_G1.0_数据契约确认.md）",
     )
     args = parser.parse_args()
 

@@ -20,7 +20,7 @@
 | 扩展抽检，9 个叶子 | L1 | 4 | 75.00% | 45.45% | 11/11 |
 | 扩展抽检，9 个叶子 | L2 | 4 | 75.00% | 45.45% | 11/11 |
 
-既有烟测复现了 Gate 1 的 1/2 题目命中率和 1/3 检索准确率。扩展抽检在原两题上加入 `LEAK-017` 和 `LEAK-057`，复用测试题中的预期条款定位。两题均执行了空本体、关键词和向量步骤，最终引用来自关系库的现行叶子。`LEAK-057` 的三个 Demand 完成了各自的必跑路径。 [Gate 1 基线](../../artifacts/eval/smoke_pipeline_actual_v3/summary.json) · [烟测对比](../../artifacts/eval/l2_gate_f_smoke/comparison.json) · [抽检对比](../../artifacts/eval/l2_gate_f_sample/comparison.json) · [抽检逐题证据](../../artifacts/eval/l2_gate_f_sample/l2/details.csv)
+既有烟测复现了 Gate 1 的 1/2 题目命中率和 1/3 检索准确率。扩展抽检在原两题上加入 `LEAK-017` 和 `LEAK-057`，复用测试题中的预期条款定位。两题均执行了空本体、关键词和向量步骤，最终引用来自关系库的现行叶子。`LEAK-057` 的三个 Demand 完成了各自的必跑路径。 [Gate 1 基线](../../../../artifacts/eval/smoke_pipeline_actual_v3/summary.json) · [烟测对比](../../../../artifacts/eval/l2_gate_f_smoke/comparison.json) · [抽检对比](../../../../artifacts/eval/l2_gate_f_sample/comparison.json) · [抽检逐题证据](../../../../artifacts/eval/l2_gate_f_sample/l2/details.csv)
 
 ## L2 计划指标
 
@@ -32,7 +32,7 @@
 | `execution_success_rate` | 100%（2/2） | 100%（4/4） | 已生成计划的题中，L2 Executor 返回 `completed` 的比例 |
 | `replan_rate` | 0%（0/2） | 0%（0/4） | 进入评测的知识题中，实际触发补充规划的比例 |
 
-两批最终实跑的 6 次初始计划均来自真实 Planner，`plan_source=llm`。初跑发现模型会遗漏 `schema` 或生成契约之外的字段，已在 `lng.local.l2_planner_prompt/v2` 中提供现有 `TaskPlan` JSON Schema、动作路径映射和复合问题类型规则。逐题 `plan_evaluation` 记录实际计划来源、校验代码、Demand 路径和再规划次数。`citation_audit` 逐条记录现行原文回查结论。 [烟测 L2 汇总](../../artifacts/eval/l2_gate_f_smoke/l2/summary.json) · [抽检 L2 汇总](../../artifacts/eval/l2_gate_f_sample/l2/summary.json)
+两批最终实跑的 6 次初始计划均来自真实 Planner，`plan_source=llm`。初跑发现模型会遗漏 `schema` 或生成契约之外的字段，已在 `lng.local.l2_planner_prompt/v2` 中提供现有 `TaskPlan` JSON Schema、动作路径映射和复合问题类型规则。逐题 `plan_evaluation` 记录实际计划来源、校验代码、Demand 路径和再规划次数。`citation_audit` 逐条记录现行原文回查结论。 [烟测 L2 汇总](../../../../artifacts/eval/l2_gate_f_smoke/l2/summary.json) · [抽检 L2 汇总](../../../../artifacts/eval/l2_gate_f_sample/l2/summary.json)
 
 ## 已知限制
 
@@ -56,4 +56,4 @@ $env:L2_PLANNER_PROVIDER = 'openai_compatible'
   --dataset-id gate_l2_f_smoke --compare-l2
 ```
 
-扩展抽检使用 `lng_kb_l2_gate_f_sample`、`clause_chunks_l2_gate_f_sample` 和 [已保存的输入样本](../../artifacts/eval/l2_gate_f_sample/input/questions.jsonl)。叶子与 manifest 位于同一目录。`--compare-l2` 在输出目录生成 `comparison.json` 和两模式各自的 `summary.json`、`details.csv`、`report.md`，实跑检查失败时返回退出码 `1`。
+扩展抽检使用 `lng_kb_l2_gate_f_sample`、`clause_chunks_l2_gate_f_sample` 和 [已保存的输入样本](../../../../artifacts/eval/l2_gate_f_sample/input/questions.jsonl)。叶子与 manifest 位于同一目录。`--compare-l2` 在输出目录生成 `comparison.json` 和两模式各自的 `summary.json`、`details.csv`、`report.md`，实跑检查失败时返回退出码 `1`。

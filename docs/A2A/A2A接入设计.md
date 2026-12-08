@@ -1,6 +1,6 @@
 # A2A 接入设计
 
-本文件是第二节点的设计基线。2026-11-27 按审查意见修订后，第三节点仍不开始编码。现有 `/v1` 业务接口、`/brain` 页面、知识检索和 LangGraph 问答图保持不动，A2A 只加在它们外面。现行实现以 [../A2A_1.0/A2A接入设计.md](../A2A_1.0/A2A接入设计.md) 为准：本智能体的 `need_clarify` 进入 `TASK_STATE_INPUT_REQUIRED`，不把澄清写成任务完成。
+本文件是第二节点的设计基线。2026-11-27 按审查意见修订后，第三节点仍不开始编码。现有 `/v1` 业务接口、`/brain` 页面、知识检索和 LangGraph 问答图保持不动，A2A 只加在它们外面。现行实现以 [../A2A_1.0/A2A接入设计.md](../archive/A2A/A2A接入设计.md) 为准：本智能体的 `need_clarify` 进入 `TASK_STATE_INPUT_REQUIRED`，不把澄清写成任务完成。
 
 执行记录见 [A2A接入执行文档.md](A2A接入执行文档.md)，口径见 [A2A接入开发指令.md](A2A接入开发指令.md)。字段以 A2A Specification 1.0.0 的 HTTP+JSON 绑定为准：<https://a2a-protocol.org/v1.0.0/specification/>。
 

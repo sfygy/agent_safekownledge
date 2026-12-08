@@ -10,7 +10,7 @@ from openpyxl import Workbook
 
 ROOT = Path(__file__).resolve().parents[1]
 
-from scripts.confirm_g1_data_contract import _read_questions, validate_contract
+from scripts.confirm_g1_data_contract import DEFAULT_QUESTIONS, _read_questions, validate_contract
 
 
 class G1DataContractPlaceholderTests(unittest.TestCase):
@@ -18,7 +18,7 @@ class G1DataContractPlaceholderTests(unittest.TestCase):
         report, exit_code = validate_contract(
             leaves_path=ROOT / "artifacts" / "phase2" / "leaves.jsonl",
             manifest_path=ROOT / "artifacts" / "phase2" / "leaf_manifest.json",
-            questions_path=ROOT / "处理文件" / "泄漏细则测试用例.jsonl",
+            questions_path=DEFAULT_QUESTIONS,
         )
         self.assertEqual(report["question_count"], 76)
         self.assertEqual(report["ground_truth_mapping_ok"], 38)
@@ -42,7 +42,7 @@ class G1FormalExitTests(unittest.TestCase):
             _report, exit_code = validate_contract(
                 leaves_path=ROOT / "artifacts/phase2/leaves.jsonl",
                 manifest_path=ROOT / "artifacts/phase2/leaf_manifest.json",
-                questions_path=ROOT / "处理文件/泄漏细则测试用例.jsonl",
+                questions_path=DEFAULT_QUESTIONS,
             )
         self.assertEqual(exit_code, 0)
 

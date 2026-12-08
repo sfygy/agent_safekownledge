@@ -1,9 +1,8 @@
 """Generate the current repository's interface inventory and source audit.
 
 The audit is intentionally scoped to this repository's implemented FastAPI
-service. The Excel workbook in ``接口梳理参考`` describes a broader platform
-and is kept as reference material rather than treated as this service's
-implementation contract.
+service. The Excel workbook in ``docs/archive/接口梳理/L2前`` describes a
+broader platform and serves as reference material.
 """
 
 from __future__ import annotations
@@ -18,11 +17,15 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_DIR = ROOT / "接口梳理输出"
 
-INSTRUCTION_FILE = ROOT / "接口梳理参考" / "全量接口梳理与源码核查指令.md"
-BASELINE_FILE = ROOT / "接口梳理参考" / "定格开发基线.md"
-INTERFACE_DOC = ROOT / "docs" / "接口说明.md"
-A2A_EXECUTION_DOC = ROOT / "docs" / "A2A_1.0" / "A2A接入执行文档.md"
-A2A_DESIGN_DOC = ROOT / "docs" / "A2A_1.0" / "A2A接入设计.md"
+INSTRUCTION_FILE = ROOT / "docs" / "archive" / "接口梳理" / "L2前" / "全量接口梳理与源码核查指令.md"
+BASELINE_FILE = ROOT / "docs" / "接口梳理参考" / "定格开发基线.md"
+INTERFACE_DOC = ROOT / "docs" / "archive" / "初搭建智能体" / "初建智能体接口说明.md"
+A2A_EXECUTION_DOC = ROOT / "docs" / "archive" / "A2A" / "A2A接入执行文档.md"
+A2A_DESIGN_DOC = ROOT / "docs" / "archive" / "A2A" / "A2A接入设计.md"
+BASELINE_PATH = BASELINE_FILE.relative_to(ROOT).as_posix()
+INTERFACE_PATH = INTERFACE_DOC.relative_to(ROOT).as_posix()
+A2A_EXECUTION_PATH = A2A_EXECUTION_DOC.relative_to(ROOT).as_posix()
+A2A_DESIGN_PATH = A2A_DESIGN_DOC.relative_to(ROOT).as_posix()
 
 
 ROUTE_METADATA: dict[str, dict[str, Any]] = {
@@ -32,7 +35,7 @@ ROUTE_METADATA: dict[str, dict[str, Any]] = {
         "dependency": "无",
         "responses": "200；返回 status、service",
         "tests": ["tests/test_a2a_routes.py"],
-        "docs": ["docs/接口说明.md", "接口梳理参考/定格开发基线.md"],
+        "docs": [INTERFACE_PATH, BASELINE_PATH],
         "notes": "进程存活检查。",
     },
     "/ready": {
@@ -41,7 +44,7 @@ ROUTE_METADATA: dict[str, dict[str, Any]] = {
         "dependency": "配置状态，不主动探测数据库",
         "responses": "200；status 为 ready 或 degraded",
         "tests": ["tests/test_a2a_routes.py"],
-        "docs": ["docs/接口说明.md", "接口梳理参考/定格开发基线.md"],
+        "docs": [INTERFACE_PATH, BASELINE_PATH],
         "notes": "报告 LLM、bge-m3、KingbaseES、Milvus 和空本体适配器配置。",
     },
     "/v1/kb/leaves/{leaf_id}": {
@@ -50,7 +53,7 @@ ROUTE_METADATA: dict[str, dict[str, Any]] = {
         "dependency": "KingbaseES",
         "responses": "200；404 现行叶子不存在；503 kingbase_unavailable",
         "tests": ["tests/test_leaf_lookup.py"],
-        "docs": ["docs/接口说明.md", "接口梳理参考/定格开发基线.md"],
+        "docs": [INTERFACE_PATH, BASELINE_PATH],
         "notes": "只返回 valid=现行 的叶子，正文来自 kb.kb_leaf.text。",
     },
     "/v1/admin/milvus/collections": {
@@ -59,7 +62,7 @@ ROUTE_METADATA: dict[str, dict[str, Any]] = {
         "dependency": "Milvus",
         "responses": "200；503 milvus_unavailable",
         "tests": ["tests/test_milvus_admin.py"],
-        "docs": ["docs/接口说明.md", "接口梳理参考/定格开发基线.md"],
+        "docs": [INTERFACE_PATH, BASELINE_PATH],
         "notes": "只读集合列表。",
     },
     "/v1/admin/milvus/collections/{name}/sample": {
@@ -68,7 +71,7 @@ ROUTE_METADATA: dict[str, dict[str, Any]] = {
         "dependency": "Milvus",
         "responses": "200；404 集合不存在；503 milvus_unavailable",
         "tests": ["tests/test_milvus_admin.py"],
-        "docs": ["docs/接口说明.md", "接口梳理参考/定格开发基线.md"],
+        "docs": [INTERFACE_PATH, BASELINE_PATH],
         "notes": "只返回主键和向量摘要，不返回条款正文。",
     },
     "/v1/admin/milvus/search": {
@@ -77,7 +80,7 @@ ROUTE_METADATA: dict[str, dict[str, Any]] = {
         "dependency": "Milvus；bge-m3",
         "responses": "200；400 问句不足两个字；404 集合不存在；503 milvus_unavailable",
         "tests": ["tests/test_milvus_admin.py"],
-        "docs": ["docs/接口说明.md", "接口梳理参考/定格开发基线.md"],
+        "docs": [INTERFACE_PATH, BASELINE_PATH],
         "notes": "命中只返回 leaf_id 和 score。",
     },
     "/v1/knowledge/search": {
@@ -86,7 +89,7 @@ ROUTE_METADATA: dict[str, dict[str, Any]] = {
         "dependency": "KingbaseES；Milvus；bge-m3",
         "responses": "200；Pydantic 校验失败 422；依赖异常未在路由层捕获",
         "tests": ["tests/test_query.py", "tests/test_keyword_modes.py"],
-        "docs": ["docs/接口说明.md", "接口梳理参考/定格开发基线.md"],
+        "docs": [INTERFACE_PATH, BASELINE_PATH],
         "notes": "同时返回 keyword 和 vector，不生成 speech。",
     },
     "/v1/knowledge/query": {
@@ -95,7 +98,7 @@ ROUTE_METADATA: dict[str, dict[str, Any]] = {
         "dependency": "KingbaseES；Milvus；可选 LLM；bge-m3",
         "responses": "200；422 校验失败；503 output.error=kingbase_unavailable",
         "tests": ["tests/test_query.py", "tests/test_conclude.py"],
-        "docs": ["docs/接口说明.md", "接口梳理参考/定格开发基线.md"],
+        "docs": [INTERFACE_PATH, BASELINE_PATH],
         "notes": "在服务内分类、检索并组装原文引用。",
     },
     "/v1/agent/safety_experience_kb/invoke": {
@@ -104,7 +107,7 @@ ROUTE_METADATA: dict[str, dict[str, Any]] = {
         "dependency": "KingbaseES；Milvus；可选 LLM；bge-m3",
         "responses": "200；422 校验失败；503 output.error=kingbase_unavailable",
         "tests": ["tests/test_agent_invoke.py", "tests/test_preflight.py"],
-        "docs": ["docs/接口说明.md", "接口梳理参考/定格开发基线.md"],
+        "docs": [INTERFACE_PATH, BASELINE_PATH],
         "notes": "单步调用，不保存大脑检查点，不调用其他智能体。",
     },
     "/v1/kb/ingest": {
@@ -113,7 +116,7 @@ ROUTE_METADATA: dict[str, dict[str, Any]] = {
         "dependency": "KingbaseES；Milvus；bge-m3（正文变化时）",
         "responses": "200；400 输入或复核校验失败；503 ingest_failed",
         "tests": ["tests/test_ingest.py"],
-        "docs": ["docs/接口说明.md", "接口梳理参考/定格开发基线.md"],
+        "docs": [INTERFACE_PATH, BASELINE_PATH],
         "notes": "仅导入复核状态为通过的叶子，按既有 leaf_id 幂等更新。",
     },
     "/.well-known/agent-card.json": {
@@ -122,7 +125,7 @@ ROUTE_METADATA: dict[str, dict[str, Any]] = {
         "dependency": "配置",
         "responses": "200；Cache-Control: no-store",
         "tests": ["tests/test_a2a_routes.py", "tests/test_a2a_client.py", "tests/test_a2a_models.py"],
-        "docs": ["docs/A2A_1.0/A2A接入执行文档.md", "docs/A2A_1.0/A2A接入设计.md", "接口梳理参考/定格开发基线.md"],
+        "docs": [A2A_EXECUTION_PATH, A2A_DESIGN_PATH, BASELINE_PATH],
         "notes": "路径相对 A2A_PUBLIC_URL 的路径前缀。默认挂在根路径。",
     },
     "/message:stream": {
@@ -131,7 +134,7 @@ ROUTE_METADATA: dict[str, dict[str, Any]] = {
         "dependency": "SQLite 任务存储；知识问答适配层",
         "responses": "SSE 200；协议错误 400/401；执行异常 500",
         "tests": ["tests/test_a2a_routes.py", "tests/test_a2a_client.py"],
-        "docs": ["docs/A2A_1.0/A2A接入执行文档.md", "docs/A2A_1.0/A2A接入设计.md", "接口梳理参考/定格开发基线.md"],
+        "docs": [A2A_EXECUTION_PATH, A2A_DESIGN_PATH, BASELINE_PATH],
         "notes": "首帧持久化任务，终态或 INPUT_REQUIRED 后关闭流。",
     },
     "/message:send": {
@@ -140,7 +143,7 @@ ROUTE_METADATA: dict[str, dict[str, Any]] = {
         "dependency": "SQLite 任务存储；知识问答适配层",
         "responses": "200；400/401/504；任务查询或内部错误可为 404/500",
         "tests": ["tests/test_a2a_routes.py", "tests/test_a2a_client.py"],
-        "docs": ["docs/A2A_1.0/A2A接入执行文档.md", "docs/A2A_1.0/A2A接入设计.md", "接口梳理参考/定格开发基线.md"],
+        "docs": [A2A_EXECUTION_PATH, A2A_DESIGN_PATH, BASELINE_PATH],
         "notes": "默认等待终态；returnImmediately=true 时返回工作中任务。",
     },
     "/tasks/{task_id}": {
@@ -149,7 +152,7 @@ ROUTE_METADATA: dict[str, dict[str, Any]] = {
         "dependency": "SQLite 任务存储",
         "responses": "200；400 参数错误；401 未认证；404 任务不存在；500 内部错误",
         "tests": ["tests/test_a2a_routes.py", "tests/test_a2a_client.py"],
-        "docs": ["docs/A2A_1.0/A2A接入执行文档.md", "docs/A2A_1.0/A2A接入设计.md", "接口梳理参考/定格开发基线.md"],
+        "docs": [A2A_EXECUTION_PATH, A2A_DESIGN_PATH, BASELINE_PATH],
         "notes": "断流后读取同一任务及已落库 Artifact。",
     },
     "/tasks/{task_id}:cancel": {
@@ -158,7 +161,7 @@ ROUTE_METADATA: dict[str, dict[str, Any]] = {
         "dependency": "SQLite 任务存储",
         "responses": "200；400/401；404 任务不存在；500 内部错误",
         "tests": ["tests/test_a2a_routes.py", "tests/test_a2a_client.py"],
-        "docs": ["docs/A2A_1.0/A2A接入执行文档.md", "docs/A2A_1.0/A2A接入设计.md", "接口梳理参考/定格开发基线.md"],
+        "docs": [A2A_EXECUTION_PATH, A2A_DESIGN_PATH, BASELINE_PATH],
         "notes": "取消后的迟到完成结果不会回写。重复取消返回原任务。",
     },
 }
@@ -314,7 +317,7 @@ def build_inventory() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
             "dependency": "web/brain.html",
             "responses": "200 HTML；静态资源由挂载目录提供",
             "tests": ["tests/test_brain_page.py"],
-            "docs": ["docs/接口说明.md", "接口梳理参考/定格开发基线.md"],
+            "docs": [INTERFACE_PATH, BASELINE_PATH],
             "notes": "模拟大脑页面。",
         }
         inventory.append(

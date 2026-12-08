@@ -19,19 +19,24 @@ if str(ROOT) not in sys.path:
 from app.config import load_settings
 
 
-INPUT_DIR = ROOT / "00输入"
-PROCESS_DIR = ROOT / "处理文件"
+DESIGN_DIR = ROOT / "docs" / "architecture" / "总建设方案"
+TEMPLATE_DIR = DESIGN_DIR / "问题模板示例"
+SOURCE_PDF = ROOT / "处理文件lng_kb" / "国家管网集团站场设备设施泄漏管理细则.pdf"
+# A checkout of the docs-only change still carries the original data path.
+LEGACY_SOURCE_PDF = ROOT / "处理文件" / SOURCE_PDF.name
+if not SOURCE_PDF.is_file() and LEGACY_SOURCE_PDF.is_file():
+    SOURCE_PDF = LEGACY_SOURCE_PDF
 ARTIFACT_DIR = ROOT / "artifacts" / "phase1"
 
 
 REQUIRED_FILES = {
-    "security_agent_design": INPUT_DIR / "安全经验知识库智能体设计.md",
-    "langgraph_design": INPUT_DIR / "LangGraph主图设计.md",
-    "platform_architecture": INPUT_DIR / "智能LNG接收站智能化平台技术架构_V1.4.pptx",
-    "question_examples": INPUT_DIR / "LNG接收站问答问题类型示例.xlsx",
-    "knowledge_template": INPUT_DIR / "LNG接收站知识库资料整理模板.xlsx",
-    "weagent_plugin_design": INPUT_DIR / "WeAgent自定义插件编写说明.md",
-    "source_pdf": PROCESS_DIR / "国家管网集团站场设备设施泄漏管理细则.pdf",
+    "security_agent_design": DESIGN_DIR / "安全经验知识库智能体设计.md",
+    "langgraph_design": DESIGN_DIR / "LangGraph主图设计.md",
+    "platform_architecture": DESIGN_DIR / "智能LNG接收站智能化平台技术架构_V1.4.pptx",
+    "question_examples": TEMPLATE_DIR / "LNG接收站问答问题类型示例.xlsx",
+    "knowledge_template": TEMPLATE_DIR / "LNG接收站知识库资料整理模板.xlsx",
+    "weagent_plugin_design": DESIGN_DIR / "WeAgent自定义插件编写说明.md",
+    "source_pdf": SOURCE_PDF,
 }
 
 
@@ -70,7 +75,7 @@ def inspect_workbook(path: Path) -> dict[str, object]:
 
 
 def main() -> int:
-    missing = [name for name, path in REQUIRED_FILES.items() if not path.exists()]
+    missing = [name for name, path in REQUIRED_FILES.items() if not path.is_file()]
     if missing:
         raise SystemExit(f"Missing required inputs: {', '.join(missing)}")
 

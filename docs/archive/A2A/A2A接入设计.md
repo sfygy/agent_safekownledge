@@ -1,8 +1,8 @@
 # A2A 接入设计
 
-本文件是 [docs/A2A/A2A接入设计.md](../A2A/A2A接入设计.md) 的调整副本，作为安全经验知识智能体 A2A 服务端的设计基线。口径见 [A2A接入开发指令.md](A2A接入开发指令.md)，进度见 [A2A接入执行文档.md](A2A接入执行文档.md)。
+本文件是 [docs/A2A/A2A接入设计.md](../../A2A/A2A接入设计.md) 的调整副本，作为安全经验知识智能体 A2A 服务端的设计基线。口径见 [A2A接入开发指令.md](A2A接入开发指令.md)，进度见 [A2A接入执行文档.md](A2A接入执行文档.md)。
 
-规范字段以 [A2A 1.0 稿](../A2A/大脑接入异构智能体接口标准_A2A1.0稿.md) 和 [A2A Specification 1.0.0](https://a2a-protocol.org/v1.0.0/specification/) 的 HTTP+JSON 绑定为准。现有 `/v1` 业务接口、`/brain` 页面、知识检索和 LangGraph 问答图保持原调用方向。
+规范字段以 [A2A 1.0 稿](../../architecture/A2A/大脑接入异构智能体接口标准_A2A1.0稿.md) 和 [A2A Specification 1.0.0](https://a2a-protocol.org/v1.0.0/specification/) 的 HTTP+JSON 绑定为准。现有 `/v1` 业务接口、`/brain` 页面、知识检索和 LangGraph 问答图保持原调用方向。
 
 `app/a2a/models.py`、`errors.py`、`card.py` 已按第 1、4、5、12 节提供线格式对象。五个接口和 SSE 已挂到 `app/main.py`。默认执行调用 `adapt_worker`，由它调用现有知识问答。差别见执行文档。
 
