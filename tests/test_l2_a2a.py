@@ -1,4 +1,4 @@
-"""Gate L2-C plan publication and automatic continuation checks."""
+"""L2 plan publication and fallback through the A2A task service."""
 
 from __future__ import annotations
 
@@ -6,8 +6,13 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from app.a2a.client import worker_message
 from app.a2a.machine import TaskMachine, TaskState
+from app.a2a.models import SendMessageRequest
+from app.a2a.service import TaskService
+from app.a2a.store import SqliteTaskStore
 from app.l1.reporter import PublishingL1Reporter
+from app.l2.executor import PlanExecutionError, PlanExecutor
 from app.l2.models import (
     PlanConstraints,
     PlanSource,
@@ -17,17 +22,18 @@ from app.l2.models import (
     task_plan_artifact_payload,
 )
 from app.l2.validator import build_rule_fallback_plan
-from app.query import answer_question
 from app.question_pipeline import understand_question
+from app.query import _invoke_graph, answer_question
 
 
-def _settings() -> SimpleNamespace:
+def _settings(*, executor_enabled: bool = False, attempts: int = 1) -> SimpleNamespace:
     return SimpleNamespace(
         l2_planner_enabled=True,
+        l2_executor_enabled=executor_enabled,
         planner_provider="mock",
         planner_model="planner-test",
         planner_timeout_seconds=7,
-        planner_attempts=1,
+        planner_attempts=attempts,
         l2_max_steps_per_demand=8,
         l2_max_steps_per_task=16,
         l2_replan_budget=1,
@@ -270,6 +276,378 @@ class L2A2ATest(unittest.TestCase):
         self.assertEqual(planner.calls, [])
         self.assertEqual(published[0]["schema"], "lng.local.task_path/v0")
         self.assertNotIn("task_plan", published[0].get("output", {}))
+
+
+class L2FallbackServiceTest(unittest.TestCase):
+    question = "LNG是什么"
+
+    def setUp(self) -> None:
+        store = SqliteTaskStore(":memory:")
+        self.addCleanup(store.close)
+        self.service = TaskService(store, settings=_settings(executor_enabled=True))
+        self.leaf = {
+            "leaf_id": "local-lng-definition",
+            "doc_name": "示例细则",
+            "title_name": "术语",
+            "locator": "第一条",
+            "leaf_type": "definition",
+            "text": "LNG是液化天然气。",
+            "level": "集团级",
+            "path": "keyword",
+            "score": 20,
+        }
+        self.enterContext(patch("app.conclude.configured_conclude", return_value=None))
+        self.keyword = self.enterContext(patch("app.retrieval.search_keywords", return_value=[self.leaf]))
+        self.vector = self.enterContext(patch("app.retrieval.search_vectors", return_value=[]))
+        self.l1_graph = self.enterContext(patch("app.query._invoke_graph", wraps=_invoke_graph))
+
+    def _run_question(self) -> dict:
+        message = worker_message("fallback-message", self.question, question_type="概念原理类")
+        request = SendMessageRequest.model_validate({"message": message})
+        submitted = self.service.submit(request)
+        self.assertEqual(submitted.view.state, TaskState.WORKING)
+        finished = self.service.run(submitted.view.id, submitted.data)
+        self.assertEqual(finished.state, TaskState.COMPLETED)
+        artifacts = [artifact["parts"][0]["data"] for artifact in self.service.get(finished.id).artifacts]
+
+        self.assertEqual(artifacts[0]["status"], "task_path")
+        plan = artifacts[0]["output"]
+        self.assertEqual(plan["kind"], "task_plan")
+        self.assertEqual(set(plan["constraints"]["required_paths"]), {"relation", "vector"})
+        self.assertEqual(artifacts[1]["schema"], "lng.local.task_path/v0")
+        self.assertEqual(artifacts[1]["route"], "knowledge")
+        self.assertEqual(artifacts[2]["schema"], "lng.local.task_progress/v0")
+
+        result = artifacts[-1]
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["progress"]["percent"], 100)
+        self.assertEqual(result["output"]["answer_status"], "answered")
+        self.assertEqual(result["output"]["paths_used"], ["keyword", "vector"])
+        citations = result["output"]["citations"]
+        self.assertEqual(len(citations), 1)
+        self.assertEqual(citations[0]["leaf_id"], self.leaf["leaf_id"])
+        self.assertEqual(citations[0]["quote"], self.leaf["text"])
+        self.assertEqual(citations[0]["locator"], self.leaf["locator"])
+        self.keyword.assert_called_once()
+        self.vector.assert_called_once()
+        return plan
+
+    def test_planner_timeout_executes_rule_plan_and_keeps_the_answer(self) -> None:
+        with (
+            patch("app.l2.planner.L2Planner._complete", side_effect=TimeoutError("planner timeout")) as complete,
+            patch.object(PlanExecutor, "run_task", autospec=True, side_effect=PlanExecutor.run_task) as execute,
+        ):
+            plan = self._run_question()
+
+        complete.assert_called_once()
+        self.assertEqual(plan["plan_source"], "rule_fallback")
+        self.assertEqual(plan["fallback_reason"], "planner_unavailable")
+        execute.assert_called_once()
+        self.assertEqual(execute.call_args.args[1].plan_id, plan["plan_id"])
+        self.l1_graph.assert_not_called()
+
+    def test_executor_failure_runs_the_l1_graph_and_keeps_the_answer(self) -> None:
+        model_plan = build_rule_fallback_plan(understand_question(self.question), goal=self.question)
+        model_response = model_plan.model_dump(mode="json")
+        model_response.update(plan_id="model-plan", plan_source="llm", fallback_reason=None)
+        with (
+            patch("app.l2.planner.L2Planner._complete", return_value=model_response),
+            patch.object(
+                PlanExecutor, "run_task", autospec=True, side_effect=PlanExecutionError("executor failed")
+            ) as execute,
+        ):
+            plan = self._run_question()
+
+        execute.assert_called_once()
+        self.assertEqual(execute.call_args.args[1].plan_id, plan["plan_id"])
+        self.assertEqual(plan["plan_source"], "llm")
+        self.l1_graph.assert_called_once()
+
+
+_TERMINAL_STATUS = {"completed", "need_clarify", "need_delegate", "failed"}
+
+
+def _answered() -> dict:
+    return {
+        "status": "completed",
+        "speech": "按原文回答。",
+        "output": {
+            "answer_status": "answered",
+            "citations": [],
+            "paths_used": ["keyword", "vector"],
+        },
+        "cards": [],
+    }
+
+
+def _llm_plan(question: str) -> dict:
+    model_plan = build_rule_fallback_plan(understand_question(question), goal=question)
+    body = model_plan.model_dump(mode="json")
+    body.update(plan_id="model-plan", plan_source="llm", fallback_reason=None)
+    return body
+
+
+def _artifact_data(view) -> list[dict]:
+    return [artifact["parts"][0]["data"] for artifact in view.artifacts]
+
+
+def _plans(parts: list[dict]) -> list[dict]:
+    plans = []
+    for item in parts:
+        output = item.get("output")
+        if item.get("status") == "task_path" and isinstance(output, dict) and output.get("kind") == "task_plan":
+            plans.append(output)
+    return plans
+
+
+def _terminals(parts: list[dict]) -> list[dict]:
+    return [
+        item
+        for item in parts
+        if item.get("schema") == "lng.station.worker.output/v1" and item.get("status") in _TERMINAL_STATUS
+    ]
+
+
+class L2RetryDeliveryTest(unittest.TestCase):
+    """A2A delivery: one final result, one retry, then the existing degrade paths."""
+
+    question = "LNG是什么"
+
+    def setUp(self) -> None:
+        store = SqliteTaskStore(":memory:")
+        self.addCleanup(store.close)
+        self.service = TaskService(store, settings=_settings(executor_enabled=True, attempts=2))
+        self.enterContext(patch("app.conclude.configured_conclude", return_value=None))
+        self.enterContext(patch("app.retrieval.search_keywords", return_value=[]))
+        self.enterContext(patch("app.retrieval.search_vectors", return_value=[]))
+
+    def _run(self, question: str | None = None, message_id: str = "retry-message") -> tuple[object, list[dict]]:
+        message = worker_message(message_id, question or self.question)
+        request = SendMessageRequest.model_validate({"message": message})
+        submitted = self.service.submit(request)
+        self.assertEqual(submitted.view.state, TaskState.WORKING)
+        finished = self.service.run(submitted.view.id, submitted.data)
+        parts = _artifact_data(self.service.get(finished.id))
+        return finished, parts
+
+    def test_first_success_publishes_one_final_result(self) -> None:
+        with (
+            patch("app.l2.planner.L2Planner._complete", return_value=_llm_plan(self.question)) as complete,
+            patch.object(
+                PlanExecutor,
+                "run_task",
+                autospec=True,
+                return_value=SimpleNamespace(result=_answered()),
+            ) as execute,
+            patch("app.query._invoke_graph", return_value=_answered()) as l1_graph,
+        ):
+            finished, parts = self._run()
+
+        self.assertEqual(finished.state, TaskState.COMPLETED)
+        complete.assert_called_once()
+        execute.assert_called_once()
+        l1_graph.assert_not_called()
+        plans = _plans(parts)
+        self.assertEqual(len(plans), 1)
+        self.assertEqual(plans[0]["plan_source"], "llm")
+        terminals = _terminals(parts)
+        self.assertEqual(len(terminals), 1)
+        self.assertEqual(terminals[0]["status"], "completed")
+        self.assertEqual(terminals[0]["output"]["answer_status"], "answered")
+
+    def test_planner_failure_then_retry_success_publishes_one_final_result(self) -> None:
+        with (
+            patch(
+                "app.l2.planner.L2Planner._complete",
+                side_effect=[TimeoutError("planner timeout"), _llm_plan(self.question)],
+            ) as complete,
+            patch.object(
+                PlanExecutor,
+                "run_task",
+                autospec=True,
+                return_value=SimpleNamespace(result=_answered()),
+            ) as execute,
+            patch("app.query._invoke_graph", return_value=_answered()) as l1_graph,
+        ):
+            finished, parts = self._run()
+
+        self.assertEqual(finished.state, TaskState.COMPLETED)
+        self.assertEqual(complete.call_count, 2)
+        execute.assert_called_once()
+        l1_graph.assert_not_called()
+        plans = _plans(parts)
+        self.assertEqual([item["plan_source"] for item in plans], ["llm"])
+        terminals = _terminals(parts)
+        self.assertEqual(len(terminals), 1)
+        self.assertEqual(terminals[0]["status"], "completed")
+
+    def test_executor_retry_success_publishes_one_final_result(self) -> None:
+        calls = {"n": 0}
+
+        def run_task(_executor, _plan, **_kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise TimeoutError("executor timeout")
+            return SimpleNamespace(result=_answered())
+
+        with (
+            patch("app.l2.planner.L2Planner._complete", return_value=_llm_plan(self.question)) as complete,
+            patch.object(PlanExecutor, "run_task", autospec=True, side_effect=run_task),
+            patch("app.query._invoke_graph", return_value=_answered()) as l1_graph,
+        ):
+            finished, parts = self._run()
+
+        self.assertEqual(finished.state, TaskState.COMPLETED)
+        self.assertEqual(calls["n"], 2)
+        self.assertEqual(complete.call_count, 2)
+        l1_graph.assert_not_called()
+        self.assertEqual(len(_plans(parts)), 2)
+        terminals = _terminals(parts)
+        self.assertEqual(len(terminals), 1)
+        self.assertEqual(terminals[0]["status"], "completed")
+        self.assertEqual(terminals[0]["output"]["answer_status"], "answered")
+
+    def test_planner_retries_then_rule_plan_does_not_run_l1(self) -> None:
+        seen: dict[str, str] = {}
+
+        def run_task(_executor, plan, **_kwargs):
+            seen["source"] = plan.plan_source.value
+            seen["reason"] = plan.fallback_reason or ""
+            return SimpleNamespace(result=_answered())
+
+        with (
+            patch(
+                "app.l2.planner.L2Planner._complete",
+                side_effect=TimeoutError("planner timeout"),
+            ) as complete,
+            patch.object(PlanExecutor, "run_task", autospec=True, side_effect=run_task),
+            patch("app.query._invoke_graph", return_value=_answered()) as l1_graph,
+        ):
+            finished, parts = self._run()
+
+        self.assertEqual(finished.state, TaskState.COMPLETED)
+        self.assertEqual(complete.call_count, 2)
+        self.assertEqual(seen, {"source": "rule_fallback", "reason": "planner_unavailable"})
+        l1_graph.assert_not_called()
+        plans = _plans(parts)
+        self.assertEqual(len(plans), 1)
+        self.assertEqual(plans[0]["plan_source"], "rule_fallback")
+        self.assertEqual(plans[0]["fallback_reason"], "planner_unavailable")
+        self.assertEqual(len(_terminals(parts)), 1)
+
+    def test_retryable_executor_failure_then_l1_publishes_one_final_result(self) -> None:
+        with (
+            patch("app.l2.planner.L2Planner._complete", return_value=_llm_plan(self.question)) as complete,
+            patch.object(
+                PlanExecutor,
+                "run_task",
+                autospec=True,
+                side_effect=TimeoutError("executor timeout"),
+            ) as execute,
+            patch("app.query._invoke_graph", return_value=_answered()) as l1_graph,
+        ):
+            finished, parts = self._run()
+
+        self.assertEqual(finished.state, TaskState.COMPLETED)
+        self.assertEqual(execute.call_count, 2)
+        self.assertEqual(complete.call_count, 2)
+        l1_graph.assert_called_once()
+        self.assertEqual(len(_terminals(parts)), 1)
+        self.assertEqual(_terminals(parts)[0]["status"], "completed")
+
+    def test_unrecoverable_executor_error_uses_l1_without_a_second_attempt(self) -> None:
+        with (
+            patch("app.l2.planner.L2Planner._complete", return_value=_llm_plan(self.question)) as complete,
+            patch.object(
+                PlanExecutor,
+                "run_task",
+                autospec=True,
+                side_effect=PlanExecutionError("executor failed"),
+            ) as execute,
+            patch("app.query._invoke_graph", return_value=_answered()) as l1_graph,
+        ):
+            finished, parts = self._run()
+
+        self.assertEqual(finished.state, TaskState.COMPLETED)
+        complete.assert_called_once()
+        execute.assert_called_once()
+        l1_graph.assert_called_once()
+        self.assertEqual(len(_terminals(parts)), 1)
+
+    def test_clarify_and_delegate_do_not_retry_or_degrade(self) -> None:
+        cases = (
+            ("那台泵检修要注意什么？", TaskState.INPUT_REQUIRED, "need_clarify"),
+            ("这边漏了，紧急停", TaskState.COMPLETED, "need_delegate"),
+        )
+        for index, (question, state, status) in enumerate(cases):
+            with self.subTest(question=question):
+                with patch("app.l2.planner.L2Planner._complete") as complete:
+                    finished, parts = self._run(question, message_id=f"route-{index}")
+                complete.assert_not_called()
+                self.assertEqual(finished.state, state)
+                self.assertEqual(_plans(parts), [])
+                terminals = _terminals(parts)
+                self.assertEqual(len(terminals), 1)
+                self.assertEqual(terminals[0]["status"], status)
+
+    def test_cancel_does_not_retry_or_degrade(self) -> None:
+        message = worker_message("cancel-message", self.question)
+        request = SendMessageRequest.model_validate({"message": message})
+        submitted = self.service.submit(request)
+        task_id = submitted.view.id
+
+        def run_task(_executor, _plan, **_kwargs):
+            self.service.cancel(task_id)
+            raise TimeoutError("executor timeout")
+
+        with (
+            patch("app.l2.planner.L2Planner._complete", return_value=_llm_plan(self.question)) as complete,
+            patch.object(PlanExecutor, "run_task", autospec=True, side_effect=run_task) as execute,
+            patch("app.query._invoke_graph", return_value=_answered()) as l1_graph,
+        ):
+            finished = self.service.run(task_id, submitted.data)
+
+        view = self.service.get(finished.id)
+        parts = _artifact_data(view)
+        self.assertEqual(view.state, TaskState.CANCELED)
+        complete.assert_called_once()
+        execute.assert_called_once()
+        l1_graph.assert_not_called()
+        self.assertEqual(_terminals(parts), [])
+
+    def test_cancel_during_first_planner_failure_does_not_retry(self) -> None:
+        message = worker_message("cancel-planner-message", self.question)
+        request = SendMessageRequest.model_validate({"message": message})
+        submitted = self.service.submit(request)
+        task_id = submitted.view.id
+        calls = {"n": 0}
+
+        def complete(_messages, *_args, **_kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                self.service.cancel(task_id)
+                raise TimeoutError("planner timeout")
+            return _llm_plan(self.question)
+
+        with (
+            patch("app.l2.planner.L2Planner._complete", side_effect=complete),
+            patch.object(
+                PlanExecutor,
+                "run_task",
+                autospec=True,
+                return_value=SimpleNamespace(result=_answered()),
+            ) as execute,
+            patch("app.query._invoke_graph", return_value=_answered()) as l1_graph,
+        ):
+            finished = self.service.run(task_id, submitted.data)
+
+        view = self.service.get(finished.id)
+        parts = _artifact_data(view)
+        self.assertEqual(view.state, TaskState.CANCELED)
+        self.assertEqual(calls["n"], 1)
+        execute.assert_not_called()
+        l1_graph.assert_not_called()
+        self.assertEqual(_terminals(parts), [])
 
 
 if __name__ == "__main__":

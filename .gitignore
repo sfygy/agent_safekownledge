@@ -3,6 +3,7 @@
 !.env.example
 
 .venv/
+.uv-cache/
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -14,15 +15,14 @@ dist/
 /data/**/*.sqlite-wal
 /data/**/*.sqlite-shm
 
-# Raw imports and generated evaluation outputs
+# Raw imports and generated evaluation outputs.
+# Current folders are 处理文件lng_kb and 导入文件lng_kb_eval.
+# The previous folder names stay ignored because scripts still accept them.
 /导入文件/
+/导入文件lng_kb_eval/
 /处理文件/
+/处理文件lng_kb/
 /artifacts/team_eval/
 /artifacts/eval/team_*/
 
-# Local working documents
-/Composer.md
-/docs/L1建设/Gate_A_Grok实施方案.md
-/docs/评测脚本/具体评测工作说明.md
-/docs/评测脚本/评测脚本实施总览.md
-/安全经验知识智能体 L1 任务路径与执行进度建设任务书.md
+

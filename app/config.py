@@ -7,6 +7,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+# L2 is the default knowledge route: the planner publishes a plan and the
+# executor runs it. A deployment can opt out with L2_PLANNER_ENABLED=false
+# (use the L1 graph) or L2_EXECUTOR_ENABLED=false (publish the plan, then run
+# the L1 graph).
+DEFAULT_L2_PLANNER_ENABLED = True
+DEFAULT_L2_EXECUTOR_ENABLED = True
+
+
 def _load_dotenv(path: Path) -> None:
     """Load simple KEY=VALUE entries without exposing values in logs."""
 
@@ -38,8 +46,9 @@ class Settings:
     a2a_sqlite_path: str
     a2a_bearer_token: str
     a2a_send_wait_seconds: int
-    # L2 Gate A configuration is appended with defaults so existing callers
-    # constructing Settings directly remain source compatible.
+    # Direct Settings(...) construction stays conservative for callers that
+    # predate L2. load_settings() turns L2 on by default through the
+    # DEFAULT_L2_* constants below.
     l2_planner_enabled: bool = False
     # Gate D runs the validated plan instead of the one-shot L1 graph. It
     # requires the planner switch because the plan Artifact must be published
@@ -48,7 +57,10 @@ class Settings:
     planner_provider: str = ""
     planner_model: str = ""
     planner_timeout_seconds: int = 30
-    planner_attempts: int = 1
+    # Total L2 tries for one knowledge question. 2 means the first try plus
+    # one retry after a retryable planner or executor failure. This is not
+    # l2_replan_budget, which only adds a plan when evidence is short.
+    planner_attempts: int = 2
     l2_max_steps_per_demand: int = 8
     l2_max_steps_per_task: int = 16
     l2_replan_budget: int = 1
@@ -99,12 +111,12 @@ def load_settings(project_root: Path | None = None) -> Settings:
         a2a_sqlite_path=str(_a2a_sqlite_path(root)),
         a2a_bearer_token=os.getenv("A2A_BEARER_TOKEN", ""),
         a2a_send_wait_seconds=_int_env("A2A_SEND_WAIT_SECONDS", 90),
-        l2_planner_enabled=_bool_env("L2_PLANNER_ENABLED", False),
-        l2_executor_enabled=_bool_env("L2_EXECUTOR_ENABLED", False),
+        l2_planner_enabled=_bool_env("L2_PLANNER_ENABLED", DEFAULT_L2_PLANNER_ENABLED),
+        l2_executor_enabled=_bool_env("L2_EXECUTOR_ENABLED", DEFAULT_L2_EXECUTOR_ENABLED),
         planner_provider=os.getenv("L2_PLANNER_PROVIDER", os.getenv("LLM_PROVIDER", "")),
         planner_model=os.getenv("L2_PLANNER_MODEL", os.getenv("LLM_MODEL", "")),
         planner_timeout_seconds=_int_env("L2_PLANNER_TIMEOUT_SECONDS", 30),
-        planner_attempts=_int_env("L2_PLANNER_ATTEMPTS", 1),
+        planner_attempts=_int_env("L2_PLANNER_ATTEMPTS", 2),
         l2_max_steps_per_demand=_int_env("L2_MAX_STEPS_PER_DEMAND", 8),
         l2_max_steps_per_task=_int_env("L2_MAX_STEPS_PER_TASK", 16),
         l2_replan_budget=_int_env("L2_REPLAN_BUDGET", 1),

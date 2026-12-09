@@ -8,6 +8,7 @@ design table. Quotes stay inside KingbaseES leaf text.
 
 from __future__ import annotations
 
+import inspect
 import logging
 import re
 from dataclasses import dataclass
@@ -1019,20 +1020,9 @@ def answer_question(
     plan = understand_question(query, object_ids, ontology_pack)
     reporter = reporter_or_null(l1)
     l2_config = _resolve_l2_settings(l2_settings)
-    l2_plan, preflight = _publish_l2_plan_if_enabled(
-        query,
-        plan,
-        object_ids=object_ids,
-        ontology_pack=ontology_pack,
-        reporter=reporter,
-        planner=l2_planner,
-        settings=l2_config,
-    )
-    reporter.bind_plan(plan)
-    l2_enabled = l2_plan is not None and _l2_executor_enabled(l2_config)
-    compound_l2_available = l2_executor is None or callable(getattr(l2_executor, "run_task", None))
-    if plan.route == "knowledge" and len(plan.demands) > 1 and not (l2_enabled and compound_l2_available):
-        result = _answer_compound(
+    if plan.route == "knowledge" and _l2_planner_enabled(l2_config):
+        result = _answer_knowledge_with_l2_attempts(
+            query,
             plan,
             limit=bounded,
             recall=recall,
@@ -1042,29 +1032,16 @@ def answer_question(
             ontology_pack=ontology_pack,
             object_ids=object_ids,
             l1=l1,
-        )
-    elif l2_enabled:
-        result = _execute_l2_plan(
-            query,
-            l2_plan,
-            question_plan=plan,
+            reporter=reporter,
             planner=l2_planner,
-            preflight=preflight,
             settings=l2_config,
-            question_type=plan.demands[0].question_type if plan.demands else None,
-            limit=bounded,
-            recall=recall,
-            keyword_search=keyword_search,
-            vector_search=vector_search,
-            ontology_client=ontology_client,
-            ontology_pack=ontology_pack,
-            object_ids=object_ids,
-            l1=l1,
             executor=l2_executor,
         )
     else:
-        result = _invoke_graph(
+        reporter.bind_plan(plan)
+        result = _answer_without_l2_plan(
             query,
+            plan,
             limit=bounded,
             recall=recall,
             keyword_search=keyword_search,
@@ -1107,63 +1084,345 @@ def _resolve_l2_settings(settings: Any) -> Any:
         return None
 
 
-def _publish_l2_plan_if_enabled(
+class L2AttemptAborted(RuntimeError):
+    """The task left WORKING, so this attempt must not retry or degrade."""
+
+
+class RetryableL2Execution(RuntimeError):
+    """The executor failed in a way that can spend one remaining L2 attempt."""
+
+
+def _l2_planner_enabled(settings: Any) -> bool:
+    return settings is not None and bool(getattr(settings, "l2_planner_enabled", False))
+
+
+def _l2_attempt_budget(settings: Any) -> int:
+    """Total L2 tries for one knowledge question.
+
+    ``L2_PLANNER_ATTEMPTS`` defaults to 2: the first try, plus one retry after
+    a retryable planner or executor failure. It is not ``L2_REPLAN_BUDGET``.
+    """
+
+    return max(1, int(getattr(settings, "planner_attempts", 2) or 1))
+
+
+def _l2_aborted(reporter: Any) -> bool:
+    abort = getattr(reporter, "l2_abort", None)
+    return callable(abort) and bool(abort())
+
+
+def _raise_if_l2_aborted(reporter: Any) -> None:
+    if _l2_aborted(reporter):
+        raise L2AttemptAborted("task is no longer working")
+
+
+def _answer_without_l2_plan(
+    query: str,
+    question_plan: Any,
+    *,
+    limit: int,
+    recall: int,
+    keyword_search: Any,
+    vector_search: Any,
+    ontology_client: Any,
+    ontology_pack: dict[str, Any] | None,
+    object_ids: list[str] | None,
+    l1: Any,
+) -> dict[str, Any]:
+    """Run the existing compound or single-question path with no L2 executor."""
+
+    if question_plan.route == "knowledge" and len(question_plan.demands) > 1:
+        return _answer_compound(
+            question_plan,
+            limit=limit,
+            recall=recall,
+            keyword_search=keyword_search,
+            vector_search=vector_search,
+            ontology_client=ontology_client,
+            ontology_pack=ontology_pack,
+            object_ids=object_ids,
+            l1=l1,
+        )
+    return _invoke_graph(
+        query,
+        limit=limit,
+        recall=recall,
+        keyword_search=keyword_search,
+        vector_search=vector_search,
+        ontology_client=ontology_client,
+        ontology_pack=ontology_pack,
+        object_ids=object_ids,
+        l1=l1,
+    )
+
+
+def _answer_knowledge_with_l2_attempts(
+    query: str,
+    question_plan: Any,
+    *,
+    limit: int,
+    recall: int,
+    keyword_search: Any,
+    vector_search: Any,
+    ontology_client: Any,
+    ontology_pack: dict[str, Any] | None,
+    object_ids: list[str] | None,
+    l1: Any,
+    reporter: Any,
+    planner: Any,
+    settings: Any,
+    executor: Any,
+) -> dict[str, Any]:
+    """Try L2 up to the configured budget, then keep the existing degrade paths.
+
+    A successful first try publishes one final answer. A retryable failure
+    spends one more L2 try and still publishes only that later answer. After
+    the budget is gone, a planning failure keeps the rule plan and an
+    unrecoverable executor failure enters the existing L1 graph.
+    """
+
+    remaining = _l2_attempt_budget(settings)
+    path_bound = False
+    while remaining > 0:
+        _raise_if_l2_aborted(reporter)
+        try:
+            planned = _take_l2_plan(
+                query,
+                question_plan,
+                object_ids=object_ids,
+                ontology_pack=ontology_pack,
+                planner=planner,
+                settings=settings,
+                attempt_limit=remaining,
+                reporter=reporter,
+            )
+        except L2AttemptAborted:
+            raise
+        except Exception:
+            logger.warning(
+                "L2 planning or plan publication failed, continuing with the L1 answer path",
+                exc_info=True,
+            )
+            planned = None
+        if planned is None:
+            break
+        task_plan, preflight, used = planned
+        remaining = max(0, remaining - max(1, int(used)))
+        try:
+            _publish_l2_plan(reporter, task_plan)
+            if not path_bound:
+                reporter.bind_plan(question_plan)
+                path_bound = True
+        except L2AttemptAborted:
+            raise
+        except Exception:
+            logger.warning(
+                "L2 planning or plan publication failed, continuing with the L1 answer path",
+                exc_info=True,
+            )
+            break
+        compound_l2_available = executor is None or callable(getattr(executor, "run_task", None))
+        if not _l2_executor_enabled(settings) or (
+            len(question_plan.demands) > 1 and not compound_l2_available
+        ):
+            return _answer_without_l2_plan(
+                query,
+                question_plan,
+                limit=limit,
+                recall=recall,
+                keyword_search=keyword_search,
+                vector_search=vector_search,
+                ontology_client=ontology_client,
+                ontology_pack=ontology_pack,
+                object_ids=object_ids,
+                l1=l1,
+            )
+        try:
+            _raise_if_l2_aborted(reporter)
+            return _execute_l2_plan(
+                query,
+                task_plan,
+                question_plan=question_plan,
+                planner=planner,
+                preflight=preflight,
+                settings=settings,
+                question_type=question_plan.demands[0].question_type if question_plan.demands else None,
+                limit=limit,
+                recall=recall,
+                keyword_search=keyword_search,
+                vector_search=vector_search,
+                ontology_client=ontology_client,
+                ontology_pack=ontology_pack,
+                object_ids=object_ids,
+                l1=l1,
+                executor=executor,
+            )
+        except RetryableL2Execution:
+            _raise_if_l2_aborted(reporter)
+            if remaining <= 0:
+                return _l1_after_executor_failure(
+                    query,
+                    question_plan,
+                    limit=limit,
+                    recall=recall,
+                    keyword_search=keyword_search,
+                    vector_search=vector_search,
+                    ontology_client=ontology_client,
+                    ontology_pack=ontology_pack,
+                    object_ids=object_ids,
+                    l1=l1,
+                )
+            continue
+    if not path_bound:
+        reporter.bind_plan(question_plan)
+    return _answer_without_l2_plan(
+        query,
+        question_plan,
+        limit=limit,
+        recall=recall,
+        keyword_search=keyword_search,
+        vector_search=vector_search,
+        ontology_client=ontology_client,
+        ontology_pack=ontology_pack,
+        object_ids=object_ids,
+        l1=l1,
+    )
+
+
+def _publish_l2_plan(reporter: Any, plan: Any) -> None:
+    """Publish one executable plan. Failed tries call this only for the plan they keep."""
+
+    bind = getattr(reporter, "bind_l2_plan", None)
+    if callable(bind):
+        bind(plan)
+
+
+def _provider_owns_attempt_budget(provider: Any) -> bool:
+    return _plan_accepts(provider, "attempt_limit")
+
+
+def _plan_accepts(provider: Any, name: str) -> bool:
+    target = getattr(provider, "plan", None)
+    if not callable(target):
+        return False
+    try:
+        parameter = inspect.signature(target).parameters.get(name)
+    except (TypeError, ValueError):
+        return False
+    if parameter is None:
+        return False
+    return parameter.kind in {
+        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        inspect.Parameter.KEYWORD_ONLY,
+    }
+
+
+def _call_planner(
+    provider: Any,
+    query: str,
+    question_plan: Any,
+    preflight: Any,
+    ontology_pack: dict[str, Any] | None,
+    attempt_limit: int | None,
+    abort: Any = None,
+) -> Any:
+    if hasattr(provider, "plan"):
+        kwargs: dict[str, Any] = {"ontology_pack": ontology_pack}
+        if attempt_limit is not None and _provider_owns_attempt_budget(provider):
+            kwargs["attempt_limit"] = attempt_limit
+        if abort is not None and _plan_accepts(provider, "abort"):
+            kwargs["abort"] = abort
+        return provider.plan(query, question_plan, preflight, **kwargs)
+    return provider(query, question_plan, preflight)
+
+
+def _rule_plan_or_none(question_plan: Any, settings: Any, query: str, reason: str) -> Any:
+    try:
+        return _build_l2_fallback(question_plan, settings, query, reason)
+    except Exception:
+        logger.warning("L2 rule plan could not be built", exc_info=True)
+        return None
+
+
+def _take_l2_plan(
     query: str,
     question_plan: Any,
     *,
     object_ids: list[str] | None,
     ontology_pack: dict[str, Any] | None,
-    reporter: Any,
     planner: Any,
     settings: Any,
-) -> tuple[Any, Any]:
-    """Generate one validated L2 plan and publish it before retrieval.
+    attempt_limit: int,
+    reporter: Any,
+) -> tuple[Any, Any, int] | None:
+    """Return one executable plan and how many tries it consumed.
 
-    Returns the accepted plan and the preflight used to create it. Plan
-    publication alone does not introduce a new A2A state or an approval round
-    trip.
+    The built-in planner spends ``attempt_limit`` inside one call and checks
+    cancellation before each provider call. An injected double is called once
+    per try. Nothing is published until the caller accepts the plan, so a
+    failed try does not become another final result.
     """
 
-    result = None
-    if settings is None:
-        return None, None
-    try:
-        configured = settings
-        if not bool(getattr(configured, "l2_planner_enabled", False)):
-            return None, None
-        if question_plan.route != "knowledge":
-            return None, None
+    from app.l2.planner import L2Planner, PlannerAborted
 
-        from app.l2.planner import L2Planner
-
-        preflight = preflight_query(query, object_ids, ontology_pack)
-        provider = planner or L2Planner(settings=configured)
+    preflight = preflight_query(query, object_ids, ontology_pack)
+    provider = planner or L2Planner(settings=settings)
+    if _provider_owns_attempt_budget(provider):
         try:
-            if hasattr(provider, "plan"):
-                result = provider.plan(
-                    query,
-                    question_plan,
-                    preflight,
-                    ontology_pack=ontology_pack,
-                )
-            else:
-                result = provider(query, question_plan, preflight)
+            result = _call_planner(
+                provider,
+                query,
+                question_plan,
+                preflight,
+                ontology_pack,
+                attempt_limit,
+                abort=lambda: _l2_aborted(reporter),
+            )
+        except PlannerAborted:
+            raise L2AttemptAborted("task is no longer working") from None
         except Exception:
             logger.warning("L2 Planner call failed, using the rule fallback", exc_info=True)
-            result = None
-        plan, fallback_reason = _coerce_l2_plan(result, question_plan, configured)
+            plan = _rule_plan_or_none(question_plan, settings, query, "planner_unavailable")
+            if plan is None:
+                return None
+            return plan, preflight, attempt_limit
+        used = max(1, int(getattr(result, "attempts_used", 1) or 1))
+        plan, reason = _coerce_l2_plan(result, question_plan, settings)
         if plan is None:
-            plan = _build_l2_fallback(question_plan, configured, query, fallback_reason)
-        bind = getattr(reporter, "bind_l2_plan", None)
-        if callable(bind):
-            bind(plan)
-        return plan, preflight
-    except Exception:
-        logger.warning(
-            "L2 planning or plan publication failed, continuing with the L1 answer path",
-            exc_info=True,
-        )
-    return None, None
+            plan = _rule_plan_or_none(question_plan, settings, query, reason)
+            if plan is None:
+                return None
+            return plan, preflight, attempt_limit
+        return plan, preflight, min(used, attempt_limit)
+
+    used = 0
+    last_reason = "planner_unavailable"
+    while used < attempt_limit:
+        _raise_if_l2_aborted(reporter)
+        try:
+            result = _call_planner(
+                provider,
+                query,
+                question_plan,
+                preflight,
+                ontology_pack,
+                None,
+            )
+        except Exception:
+            logger.warning("L2 Planner call failed, using the rule fallback", exc_info=True)
+            used += 1
+            last_reason = "planner_unavailable"
+            continue
+        used += max(1, int(getattr(result, "attempts_used", 1) or 1))
+        plan, reason = _coerce_l2_plan(result, question_plan, settings)
+        if plan is None:
+            last_reason = reason
+            continue
+        return plan, preflight, min(used, attempt_limit)
+    plan = _rule_plan_or_none(question_plan, settings, query, last_reason)
+    if plan is None:
+        return None
+    return plan, preflight, attempt_limit
 
 
 def _l2_executor_enabled(settings: Any) -> bool:
@@ -1233,10 +1492,64 @@ def _execute_l2_plan(
         result = getattr(outcome, "result", outcome)
         if isinstance(result, dict):
             return result
-        logger.warning("L2 executor returned no result, falling back to the L1 graph")
-    except Exception:
+        logger.warning("L2 executor returned no result")
+        raise RetryableL2Execution("executor returned no result")
+    except (RetryableL2Execution, L2AttemptAborted):
+        raise
+    except Exception as exc:
+        if _l2_aborted(l1):
+            raise L2AttemptAborted("task is no longer working") from exc
+        if _execution_failure_is_retryable(exc):
+            logger.warning("L2 executor failed with a retryable error", exc_info=True)
+            raise RetryableL2Execution(str(exc)) from exc
         logger.warning("L2 executor failed, falling back to the L1 graph", exc_info=True)
 
+    return _l1_after_executor_failure(
+        query,
+        question_plan,
+        limit=limit,
+        recall=recall,
+        keyword_search=keyword_search,
+        vector_search=vector_search,
+        ontology_client=ontology_client,
+        ontology_pack=ontology_pack,
+        object_ids=object_ids,
+        l1=l1,
+    )
+
+
+def _execution_failure_is_retryable(exc: BaseException) -> bool:
+    """Retry timeouts and explicit transient executor failures.
+
+    ``PlanExecutionError`` means the plan cannot be run as written. That stays
+    on the existing L1 graph and does not spend another L2 attempt.
+    """
+
+    from app.l2.executor import PlanExecutionError, RetryableExecutionError
+
+    if isinstance(exc, RetryableExecutionError):
+        return True
+    if isinstance(exc, PlanExecutionError):
+        return False
+    return isinstance(exc, (TimeoutError, OSError))
+
+
+def _l1_after_executor_failure(
+    query: str,
+    question_plan: Any,
+    *,
+    limit: int,
+    recall: int,
+    keyword_search: Any,
+    vector_search: Any,
+    ontology_client: Any,
+    ontology_pack: dict[str, Any] | None,
+    object_ids: list[str] | None,
+    l1: Any,
+) -> dict[str, Any]:
+    """Enter the existing L1 graph after the L2 executor cannot continue."""
+
+    _raise_if_l2_aborted(l1)
     if question_plan is not None and len(question_plan.demands) > 1:
         return _answer_compound(
             question_plan,
@@ -1283,7 +1596,7 @@ def _coerce_l2_plan(result: Any, question_plan: Any, settings: Any) -> tuple[Any
             max_steps_per_task=int(getattr(settings, "l2_max_steps_per_task", 16)),
             replan_budget=int(getattr(settings, "l2_replan_budget", 1)),
             retrieve_parallelism=int(getattr(settings, "l2_retrieve_parallelism", 2)),
-            planner_attempts=max(1, int(getattr(settings, "planner_attempts", 1))),
+            planner_attempts=max(1, int(getattr(settings, "planner_attempts", 2))),
         )
         return plan, "planner_unavailable"
     except Exception as exc:
@@ -1310,5 +1623,5 @@ def _build_l2_fallback(question_plan: Any, settings: Any, query: str, reason: st
         max_steps_per_task=int(getattr(settings, "l2_max_steps_per_task", 16)),
         replan_budget=int(getattr(settings, "l2_replan_budget", 1)),
         retrieve_parallelism=int(getattr(settings, "l2_retrieve_parallelism", 2)),
-        planner_attempts=max(1, int(getattr(settings, "planner_attempts", 1))),
+        planner_attempts=max(1, int(getattr(settings, "planner_attempts", 2))),
     )

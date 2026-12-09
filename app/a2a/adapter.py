@@ -79,18 +79,26 @@ def _l1_reporter_from_data(data: Mapping[str, Any]) -> Any:
         return None
     from app.l1.reporter import PublishingL1Reporter
 
-    return PublishingL1Reporter(publish)
+    reporter = PublishingL1Reporter(publish)
+    abort = _configurable_value(data, "l2_abort")
+    if callable(abort):
+        reporter.l2_abort = abort
+    return reporter
 
 
 def _l1_publish_from_data(data: Mapping[str, Any]) -> Publish | None:
+    publish = _configurable_value(data, "l1_publish")
+    return publish if callable(publish) else None
+
+
+def _configurable_value(data: Mapping[str, Any], key: str) -> Any:
     config = data.get("config")
     if not isinstance(config, dict):
         return None
     configurable = config.get("configurable")
     if not isinstance(configurable, dict):
         return None
-    publish = configurable.get("l1_publish")
-    return publish if callable(publish) else None
+    return configurable.get(key)
 
 
 def _l2_settings_from_data(data: Mapping[str, Any]) -> Any:

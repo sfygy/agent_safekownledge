@@ -53,9 +53,19 @@ CONTROL_ACTIONS = frozenset(
 
 
 class PlanExecutionError(RuntimeError):
-    """A plan cannot be executed as written."""
+    """A plan cannot be executed as written.
+
+    This is unrecoverable: the caller enters the existing L1 graph and does
+    not spend another L2 attempt on the same plan.
+    """
 
     code = "plan_execution_failed"
+
+
+class RetryableExecutionError(RuntimeError):
+    """A transient executor failure that may use one remaining L2 attempt."""
+
+    code = "retryable_execution_failed"
 
 
 class UnsupportedPlanStep(PlanExecutionError):

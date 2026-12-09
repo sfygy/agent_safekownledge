@@ -26,6 +26,10 @@ class PlannerUnavailable(RuntimeError):
     """The configured Planner provider cannot be reached or used."""
 
 
+class PlannerAborted(RuntimeError):
+    """The caller stopped this loop before another provider call."""
+
+
 class PlannerClient(Protocol):
     def complete(self, messages: list[dict[str, str]], *, timeout: int) -> Any: ...
 
@@ -36,6 +40,7 @@ class PlannerResult:
     source: str
     fallback_reason: str | None = None
     issues: tuple[ValidationIssue, ...] = ()
+    attempts_used: int = 1
 
     @property
     def plan_source(self) -> str:
@@ -47,7 +52,16 @@ class PlannerResult:
 
 
 class L2Planner:
-    """Call one provider attempt and always return an executable plan."""
+    """Call the provider up to ``planner_attempts`` times, then use a rule plan.
+
+    ``L2_PLANNER_ATTEMPTS`` is the total number of tries, not an extra count
+    piled on top of a hidden first call. The default 2 is the first try plus
+    one retry. Call exceptions, empty output, invalid JSON, and plan
+    validation failures all consume that budget. An ``abort`` callback that
+    returns true stops the loop before the next provider call and does not
+    build a rule plan. ``replan_budget`` is not this retry; it only
+    supplements a plan after evidence is short.
+    """
 
     def __init__(self, client: Any = None, *, settings: Settings | None = None) -> None:
         self.client = client
@@ -61,17 +75,25 @@ class L2Planner:
         *,
         ontology_pack: dict[str, Any] | None = None,
         prior_results: dict[str, Any] | None = None,
+        attempt_limit: int | None = None,
+        abort: Callable[[], bool] | None = None,
     ) -> PlannerResult:
         settings = self.settings
         max_steps_per_demand = int(getattr(settings, "l2_max_steps_per_demand", 8))
         max_steps_per_task = int(getattr(settings, "l2_max_steps_per_task", 16))
         replan_budget = int(getattr(settings, "l2_replan_budget", 1))
         retrieve_parallelism = int(getattr(settings, "l2_retrieve_parallelism", 2))
-        planner_attempts = max(1, int(getattr(settings, "planner_attempts", 1)))
+        configured_attempts = max(1, int(getattr(settings, "planner_attempts", 2)))
+        if attempt_limit is None:
+            planner_attempts = configured_attempts
+        else:
+            # attempt_limit is how many tries this call may still spend.
+            # The plan's own planner_attempts cap stays at the configured total.
+            planner_attempts = max(1, min(configured_attempts, int(attempt_limit)))
         if question_plan.route != "knowledge" or preflight.route != "knowledge":
-            return PlannerResult(None, "bypassed", "route_bypass")
+            return PlannerResult(None, "bypassed", "route_bypass", attempts_used=0)
         if not bool(getattr(settings, "l2_planner_enabled", False)):
-            return self._fallback(question_plan, "feature_disabled", query)
+            return self._fallback(question_plan, "feature_disabled", query, attempts_used=0)
 
         request = planner_request(
             query,
@@ -83,40 +105,57 @@ class L2Planner:
             max_steps_per_task=max_steps_per_task,
             replan_budget=replan_budget,
             retrieve_parallelism=retrieve_parallelism,
-            planner_attempts=planner_attempts,
+            planner_attempts=configured_attempts,
         )
         messages = planner_messages(request)
-        raw: Any = None
-        last_error: Exception | None = None
-        for _attempt in range(planner_attempts):
+        last_reason = "planner_unavailable"
+        last_issues: tuple[ValidationIssue, ...] = ()
+        for attempt in range(1, planner_attempts + 1):
+            if _abort_requested(abort):
+                raise PlannerAborted("planner retry stopped")
             try:
                 raw = self._complete(messages)
-                last_error = None
-                break
-            except Exception as exc:
-                last_error = exc
-        if last_error is not None:
-            return self._fallback(question_plan, "planner_unavailable", query)
-        try:
-            raw = _extract_content(raw)
-        except PlannerUnavailable:
-            return self._fallback(question_plan, "planner_unavailable", query)
-        if raw is None or raw == "":
-            return self._fallback(question_plan, "planner_invalid_json", query)
-        try:
-            parsed = parse_task_plan(
-                raw,
-                question_plan=question_plan,
-                max_steps_per_demand=max_steps_per_demand,
-                max_steps_per_task=max_steps_per_task,
-                replan_budget=replan_budget,
-                retrieve_parallelism=retrieve_parallelism,
-                planner_attempts=planner_attempts,
+            except Exception:
+                last_reason = "planner_unavailable"
+                last_issues = ()
+                continue
+            try:
+                raw = _extract_content(raw)
+            except PlannerUnavailable:
+                last_reason = "planner_unavailable"
+                last_issues = ()
+                continue
+            if _output_is_empty(raw):
+                last_reason = "planner_invalid_json"
+                last_issues = ()
+                continue
+            try:
+                parsed = parse_task_plan(
+                    raw,
+                    question_plan=question_plan,
+                    max_steps_per_demand=max_steps_per_demand,
+                    max_steps_per_task=max_steps_per_task,
+                    replan_budget=replan_budget,
+                    retrieve_parallelism=retrieve_parallelism,
+                    planner_attempts=configured_attempts,
+                )
+            except PlanValidationError as exc:
+                last_reason = _fallback_reason(exc)
+                last_issues = exc.issues
+                continue
+            return PlannerResult(
+                parsed,
+                parsed.plan_source.value,
+                issues=(),
+                attempts_used=attempt,
             )
-        except PlanValidationError as exc:
-            reason = _fallback_reason(exc)
-            return self._fallback(question_plan, reason, query, issues=exc.issues)
-        return PlannerResult(parsed, parsed.plan_source.value, issues=())
+        return self._fallback(
+            question_plan,
+            last_reason,
+            query,
+            issues=last_issues,
+            attempts_used=planner_attempts,
+        )
 
     def replan(
         self,
@@ -146,6 +185,7 @@ class L2Planner:
             plan.plan_source.value,
             result.fallback_reason,
             result.issues,
+            result.attempts_used,
         )
 
     def _complete(self, messages: list[dict[str, str]]) -> Any:
@@ -175,6 +215,7 @@ class L2Planner:
         query: str,
         *,
         issues: tuple[ValidationIssue, ...] = (),
+        attempts_used: int = 1,
     ) -> PlannerResult:
         plan = build_rule_fallback_plan(
             question_plan,
@@ -185,9 +226,15 @@ class L2Planner:
             max_steps_per_task=int(getattr(self.settings, "l2_max_steps_per_task", 16)),
             replan_budget=int(getattr(self.settings, "l2_replan_budget", 1)),
             retrieve_parallelism=int(getattr(self.settings, "l2_retrieve_parallelism", 2)),
-            planner_attempts=max(1, int(getattr(self.settings, "planner_attempts", 1))),
+            planner_attempts=max(1, int(getattr(self.settings, "planner_attempts", 2))),
         )
-        return PlannerResult(plan, PlanSource.RULE_FALLBACK.value, reason, issues)
+        return PlannerResult(
+            plan,
+            PlanSource.RULE_FALLBACK.value,
+            reason,
+            issues,
+            attempts_used,
+        )
 
 
 Planner = L2Planner
@@ -291,6 +338,18 @@ def _extract_content(value: Any) -> Any:
         if "plan" in value and isinstance(value["plan"], Mapping):
             return value["plan"]
     return value
+
+
+def _abort_requested(abort: Callable[[], bool] | None) -> bool:
+    return callable(abort) and bool(abort())
+
+
+def _output_is_empty(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str) and value.strip() == "":
+        return True
+    return False
 
 
 def _fallback_reason(error: PlanValidationError) -> str:

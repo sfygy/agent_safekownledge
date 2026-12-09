@@ -34,6 +34,7 @@ from app.l2.executor import (
     L2Executor,
     PlanExecutionError,
     PlanExecutor,
+    RetryableExecutionError,
     UnsupportedPlanStep,
 )
 from app.l2.observer import EvidenceObservation, EvidenceObserver, observe_evidence
@@ -68,6 +69,7 @@ __all__ = [
     "PlanCheck",
     "PlanExecutionError",
     "PlanExecutor",
+    "RetryableExecutionError",
     "PlanSource",
     "PlanStep",
     "PlanValidationError",

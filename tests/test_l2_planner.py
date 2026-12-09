@@ -7,7 +7,7 @@ import unittest
 from types import SimpleNamespace
 
 from app.l2.models import TASK_PLAN_SCHEMA
-from app.l2.planner import L2Planner
+from app.l2.planner import L2Planner, PlannerAborted
 from app.l2.prompts import PLANNER_PROMPT_VERSION
 from app.question_pipeline import understand_question
 from app.query import preflight_query
@@ -178,6 +178,155 @@ class L2PlannerTest(unittest.TestCase):
         self.assertEqual(result.fallback_reason, "route_bypass")
         self.assertIsNone(result.plan)
         self.assertEqual(calls, [])
+
+    def test_first_success_does_not_use_the_second_attempt(self) -> None:
+        calls: list[int] = []
+
+        def complete(_messages: list[dict[str, str]], *, timeout: int) -> str:
+            calls.append(timeout)
+            return json.dumps(_plan_for(self.question_plan), ensure_ascii=False)
+
+        result = L2Planner(complete, settings=_settings(planner_attempts=2)).plan(
+            self.question,
+            self.question_plan,
+            self.preflight,
+        )
+
+        self.assertEqual(result.source, "llm")
+        self.assertEqual(result.attempts_used, 1)
+        self.assertEqual(calls, [7])
+
+    def test_call_error_then_valid_plan_uses_one_retry(self) -> None:
+        calls: list[str] = []
+        raw_plan = json.dumps(_plan_for(self.question_plan), ensure_ascii=False)
+
+        def complete(_messages: list[dict[str, str]], *, timeout: int) -> str:
+            calls.append("call")
+            if len(calls) == 1:
+                raise TimeoutError("planner timeout")
+            return raw_plan
+
+        result = L2Planner(complete, settings=_settings(planner_attempts=2)).plan(
+            self.question,
+            self.question_plan,
+            self.preflight,
+        )
+
+        self.assertEqual(calls, ["call", "call"])
+        self.assertEqual(result.source, "llm")
+        self.assertEqual(result.attempts_used, 2)
+        self.assertFalse(result.used_fallback)
+
+    def test_empty_invalid_and_validation_failures_consume_attempts(self) -> None:
+        raw_plan = json.dumps(_plan_for(self.question_plan), ensure_ascii=False)
+        invalid_plan = {
+            "schema": "lng.local.task_plan/v1",
+            "plan_id": "bad",
+            "plan_source": "llm",
+            "goal": "LNG是什么",
+            "steps": [
+                {
+                    "step_id": "bad",
+                    "demand_index": 0,
+                    "step_type": "knowledge",
+                    "action": "run_sql",
+                    "path": "relation",
+                    "query": "LNG是什么",
+                }
+            ],
+            "constraints": {"required_paths": ["relation", "vector"]},
+        }
+        sequences = {
+            "empty": ["", raw_plan],
+            "invalid_json": ["这不是 JSON", raw_plan],
+            "validation": [json.dumps(invalid_plan, ensure_ascii=False), raw_plan],
+        }
+        for name, outputs in sequences.items():
+            with self.subTest(name=name):
+                cursor = {"index": 0}
+
+                def complete(_messages: list[dict[str, str]], *, timeout: int, outputs=outputs) -> str:
+                    value = outputs[cursor["index"]]
+                    cursor["index"] += 1
+                    return value
+
+                result = L2Planner(complete, settings=_settings(planner_attempts=2)).plan(
+                    self.question,
+                    self.question_plan,
+                    self.preflight,
+                )
+                self.assertEqual(cursor["index"], 2)
+                self.assertEqual(result.source, "llm")
+                self.assertEqual(result.attempts_used, 2)
+
+    def test_two_failed_attempts_return_one_rule_plan(self) -> None:
+        calls: list[str] = []
+
+        def complete(_messages: list[dict[str, str]], *, timeout: int) -> str:
+            calls.append("call")
+            return "这不是 JSON"
+
+        result = L2Planner(complete, settings=_settings(planner_attempts=2)).plan(
+            self.question,
+            self.question_plan,
+            self.preflight,
+        )
+
+        self.assertEqual(calls, ["call", "call"])
+        self.assertTrue(result.used_fallback)
+        self.assertEqual(result.attempts_used, 2)
+        self.assertEqual(result.fallback_reason, "planner_invalid_json")
+        self.assertEqual(result.plan.plan_source.value, "rule_fallback")
+
+    def test_abort_before_retry_skips_the_next_provider_call(self) -> None:
+        invalid_plan = {
+            "schema": "lng.local.task_plan/v1",
+            "plan_id": "bad",
+            "plan_source": "llm",
+            "goal": "LNG是什么",
+            "steps": [
+                {
+                    "step_id": "bad",
+                    "demand_index": 0,
+                    "step_type": "knowledge",
+                    "action": "run_sql",
+                    "path": "relation",
+                    "query": "LNG是什么",
+                }
+            ],
+            "constraints": {"required_paths": ["relation", "vector"]},
+        }
+        first_outputs = {
+            "call_error": TimeoutError("planner timeout"),
+            "empty": "",
+            "invalid_json": "这不是 JSON",
+            "validation": json.dumps(invalid_plan, ensure_ascii=False),
+        }
+        for name, first in first_outputs.items():
+            with self.subTest(name=name):
+                calls: list[str] = []
+                aborted = {"value": False}
+
+                def complete(
+                    _messages: list[dict[str, str]],
+                    *,
+                    timeout: int,
+                    first: object = first,
+                ) -> str:
+                    calls.append("call")
+                    aborted["value"] = True
+                    if isinstance(first, Exception):
+                        raise first
+                    return str(first)
+
+                with self.assertRaises(PlannerAborted):
+                    L2Planner(complete, settings=_settings(planner_attempts=2)).plan(
+                        self.question,
+                        self.question_plan,
+                        self.preflight,
+                        abort=lambda: aborted["value"],
+                    )
+                self.assertEqual(calls, ["call"])
 
 
 if __name__ == "__main__":

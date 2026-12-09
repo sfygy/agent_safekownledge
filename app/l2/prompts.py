@@ -47,7 +47,7 @@ def planner_request(
     max_steps_per_task: int = 16,
     replan_budget: int = 1,
     retrieve_parallelism: int = 2,
-    planner_attempts: int = 1,
+    planner_attempts: int = 2,
 ) -> dict[str, Any]:
     """Build the minimal deterministic context sent to a Planner provider."""
 

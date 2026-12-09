@@ -176,7 +176,13 @@ class TaskService:
         def publish(body: Mapping[str, Any]) -> None:
             self.store.append_working(task_id, dict(body))
 
-        run_data = _worker_data_with_l1(data, publish, self.settings)
+        def l2_abort() -> bool:
+            try:
+                return self._get(task_id).state is not TaskState.WORKING
+            except Exception:
+                return False
+
+        run_data = _worker_data_with_l1(data, publish, self.settings, l2_abort=l2_abort)
         try:
             adapted = self.executor(run_data)
         except Exception:
@@ -333,6 +339,7 @@ def _worker_data_with_l1(
     data: Mapping[str, Any],
     publish: Any,
     settings: Any = None,
+    l2_abort: Any = None,
 ) -> dict[str, Any]:
     body = dict(data)
     config = dict(body.get("config") or {})
@@ -340,6 +347,8 @@ def _worker_data_with_l1(
     configurable["l1_publish"] = publish
     if settings is not None:
         configurable["l2_settings"] = settings
+    if callable(l2_abort):
+        configurable["l2_abort"] = l2_abort
     config["configurable"] = configurable
     body["config"] = config
     return body
