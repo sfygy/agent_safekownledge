@@ -11,6 +11,7 @@ from __future__ import annotations
 import inspect
 import logging
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -87,6 +88,51 @@ _VECTOR_RECALL_ONLY = frozenset({"条款规定类", "数值参数类", "物料�
 
 _LOWER_BOUND = re.compile(r"不低于|不小于|大于等于|不少于|以上")
 _UPPER_BOUND = re.compile(r"不超过|不高于|不大于|小于等于|以下")
+
+# Chinese frequency / proportion expressions used by numeric-pool admission.
+# Bound-word branches require at least one Chinese digit (``+``), so bare
+# 「至少应当…」「最长停工…」 do not count as numeric expressions.
+_CN_NUMERIC_CHARS = "零一二三四五六七八九十百千万亿两点"
+_CN_NUMERIC = re.compile(
+    rf"每(?:天|日|周|月|季|年|小时|班|次|旬|半年|两年)"
+    rf"|百分之[{_CN_NUMERIC_CHARS}]+"
+    rf"|[{_CN_NUMERIC_CHARS}]+成"
+    rf"|(?:至少|不少于|不低于|不超过|不高于|不大于|不小于|不得少于|不得超过|不多于|最少|最多|最长|最短)"
+    rf"(?:[{_CN_NUMERIC_CHARS}]|\d)+"
+    rf"|[{_CN_NUMERIC_CHARS}]+(?:年|月|日|天|周|小时|分钟|次|级|批|船|倍|万元|元)"
+)
+_ARABIC_DIGIT = re.compile(r"\d")
+
+# Per-context snapshot written by ``select_citations`` for funnel logs.
+# A fresh dict is stored each call so concurrent threads cannot clear/update a
+# shared mutable module dict.
+_SELECT_DIAGNOSTICS: ContextVar[dict[str, Any] | None] = ContextVar(
+    "lng_select_diagnostics",
+    default=None,
+)
+
+
+def get_last_select_diagnostics() -> dict[str, Any]:
+    """Return a shallow copy of the current context's selection diagnostics."""
+
+    snapshot = _SELECT_DIAGNOSTICS.get()
+    if not snapshot:
+        return {}
+    copied = dict(snapshot)
+    fired = copied.get("fallback_fired")
+    if isinstance(fired, list):
+        copied["fallback_fired"] = list(fired)
+    chosen = copied.get("chosen_leaf_ids")
+    if isinstance(chosen, list):
+        copied["chosen_leaf_ids"] = list(chosen)
+    return copied
+
+
+def has_numeric_expression(text: str) -> bool:
+    """True when the leaf text carries Arabic digits or a Chinese numeric phrase."""
+
+    body = text or ""
+    return bool(_ARABIC_DIGIT.search(body) or _CN_NUMERIC.search(body))
 
 
 @dataclass(frozen=True)
@@ -383,36 +429,71 @@ def select_citations(
 ) -> list[dict[str, Any]]:
     """Choose leaves whose original text can be cited.
 
-    Definitions and cases do not fall back to other leaf types. Numeric
-    questions prefer leaves that already carry value, unit, and condition.
+    Exclusive definition/case pools, numeric expression pools, and negation
+    pools fall back when empty: constraints restore the pre-filter set;
+    negation prefers named ``shall_not``, then any ``shall_not``, then topic
+    mentions, then all candidates; exclusive types prefer definition/case,
+    then ``clause``, then all; numeric prefers complete limit fields, then
+    leaves with a numeric expression, then all.
     """
 
     from app.question_pipeline import leaf_matches_constraints, special_reading
 
     reading = special_reading(query) if query else None
     incoming = list(hits)
+    fallback_fired: list[str] = []
     if reading is not None and reading.constraints:
-        incoming = [hit for hit in incoming if leaf_matches_constraints(hit, reading.constraints)]
+        constrained = [hit for hit in incoming if leaf_matches_constraints(hit, reading.constraints)]
+        if constrained:
+            incoming = constrained
+        else:
+            fallback_fired.append("constraint")
+
     if reading is not None and reading.negation_topic:
         topic = reading.negation_topic
-        pool = [
-            hit
-            for hit in incoming
-            if hit.get("obligation") == "shall_not" and topic in _compact(str(hit.get("text") or ""))
-        ]
+        forbid = [hit for hit in incoming if hit.get("obligation") == "shall_not"]
+        named = [hit for hit in forbid if topic in _compact(str(hit.get("text") or ""))]
+        named_any = [hit for hit in incoming if topic in _compact(str(hit.get("text") or ""))]
+        if named:
+            pool = named
+        elif forbid:
+            pool = forbid
+            fallback_fired.append("negation_shall_not")
+        elif named_any:
+            pool = named_any
+            fallback_fired.append("negation_topic")
+        else:
+            pool = incoming
+            fallback_fired.append("negation_all")
     else:
         exclusive = _EXCLUSIVE_LEAF_TYPES.get(question_type)
         if exclusive is not None:
-            pool = [hit for hit in incoming if hit.get("leaf_type") in exclusive]
+            preferred = [hit for hit in incoming if hit.get("leaf_type") in exclusive]
             focus = _focus_text(query)
-            if question_type == "概念原理类" and len(focus) >= 2:
-                named = [hit for hit in pool if focus in _compact(hit.get("text") or "")]
-                if named:
-                    pool = named
+            if preferred:
+                pool = preferred
+                if question_type == "概念原理类" and len(focus) >= 2:
+                    named = [hit for hit in preferred if focus in _compact(hit.get("text") or "")]
+                    if named:
+                        pool = named
+            else:
+                related = [hit for hit in incoming if hit.get("leaf_type") == "clause"]
+                if related:
+                    pool = related
+                    fallback_fired.append("exclusive_clause")
+                else:
+                    pool = incoming
+                    fallback_fired.append("exclusive_all")
         elif question_type == "数值参数类":
             complete = [hit for hit in incoming if _complete_limit(hit)]
-            numbered = [hit for hit in incoming if re.search(r"\d", hit.get("text") or "")]
-            pool = complete or numbered
+            numbered = [hit for hit in incoming if has_numeric_expression(str(hit.get("text") or ""))]
+            if complete:
+                pool = complete
+            elif numbered:
+                pool = numbered
+            else:
+                pool = incoming
+                fallback_fired.append("numeric_all")
         else:
             pool = incoming
 
@@ -421,7 +502,16 @@ def select_citations(
     pool.sort(key=lambda hit: _rank_key(hit, boost), reverse=True)
     strong = [hit for hit in pool if float(hit.get("keyword_score") or 0) >= _STRONG_KEYWORD_SCORE]
     ranked = strong or pool
-    return ranked[: max(1, min(limit, MAX_CITATIONS))]
+    chosen = ranked[: max(1, min(limit, MAX_CITATIONS))]
+    _SELECT_DIAGNOSTICS.set(
+        {
+            "fallback_fired": list(fallback_fired),
+            "pool_size_after": len(pool),
+            "strong_hit_truncated": bool(strong) and len(strong) < len(pool),
+            "chosen_leaf_ids": [str(hit.get("leaf_id") or "") for hit in chosen],
+        }
+    )
+    return chosen
 
 
 def _chinese_number(value: str) -> int:
@@ -647,21 +737,24 @@ def answer_from_hits(
 ) -> dict[str, Any]:
     """Build the worker response from hits that already came from KingbaseES."""
 
-    from app.question_pipeline import special_reading
-
     intent = classify_query(query)
     if intent.scope != "knowledge_qa":
         return _out_of_scope(intent)
 
-    reading = special_reading(query)
     paths_used = ["keyword"]
     if vector_ok:
         paths_used.append("vector")
     merged = merge_hits(keyword_hits, vector_hits)
     chosen = select_citations(merged, intent.question_type or "条款规定类", limit, query)
+    # Copy into the result so callers outside this execution context (LangGraph
+    # worker threads, ThreadPoolExecutor) still see the snapshot.
+    selection_diagnostics = get_last_select_diagnostics()
     if not chosen:
         output = _empty_output(intent.question_type, paths_used, None)
-        speech = "库中没有该事项的禁止或豁免条款。" if reading.negation_topic else _not_found_speech(intent.question_type)
+        output["selection_diagnostics"] = selection_diagnostics
+        # Do not claim "no prohibition/exemption" when the pool had no shall_not;
+        # empty-pool fallback already restored ordinary leaves when possible.
+        speech = _not_found_speech(intent.question_type)
         return _completed(speech, output)
 
     conflicts = find_conflicts(chosen)
@@ -669,6 +762,7 @@ def answer_from_hits(
     quotes = [hit["text"] for hit in chosen]
     if unquoted_residue(speech, quotes):
         output = _empty_output(intent.question_type, paths_used, None)
+        output["selection_diagnostics"] = selection_diagnostics
         return _completed(_not_found_speech(intent.question_type), output)
 
     output = {
@@ -678,6 +772,7 @@ def answer_from_hits(
         "citations": [_citation(hit) for hit in chosen],
         "conflicts": conflicts,
         "suggest_intent": None,
+        "selection_diagnostics": selection_diagnostics,
     }
     return _completed(speech, output)
 
@@ -999,6 +1094,7 @@ def answer_question(
     query: str,
     *,
     limit: int = 5,
+    recall_limit: int | None = None,
     keyword_search: Any = None,
     vector_search: Any = None,
     ontology_client: Any = None,
@@ -1010,13 +1106,21 @@ def answer_question(
     l2_settings: Any = None,
     l2_executor: Any = None,
 ) -> dict[str, Any]:
-    """Run the six reading steps, then search only the demands that still need evidence."""
+    """Run the six reading steps, then search only the demands that still need evidence.
+
+    ``recall_limit`` overrides the internal keyword/vector recall size. The
+    default keeps ``max(min(limit, 5), _RECALL_FLOOR)``. Eval scripts pass
+    8/12/15 explicitly; production callers omit it.
+    """
 
     from app.l1.reporter import reporter_or_null
     from app.question_pipeline import understand_question
 
     bounded = max(1, min(limit, MAX_CITATIONS))
-    recall = max(bounded, _RECALL_FLOOR)
+    if recall_limit is None:
+        recall = max(bounded, _RECALL_FLOOR)
+    else:
+        recall = max(1, int(recall_limit))
     plan = understand_question(query, object_ids, ontology_pack)
     reporter = reporter_or_null(l1)
     l2_config = _resolve_l2_settings(l2_settings)
