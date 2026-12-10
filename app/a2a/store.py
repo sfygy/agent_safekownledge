@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.a2a.machine import (
     MachineError,
@@ -87,6 +87,8 @@ class TaskStore(Protocol):
 
     def get_by_message(self, message_id: str) -> TaskView: ...
 
+    def read_history(self, task_id: str) -> dict[str, Any]: ...
+
 
 @dataclass
 class _Stored:
@@ -124,6 +126,37 @@ def _cancel_message(task: _Task, message_id: str) -> dict:
         "contextId": task.context_id,
         "parts": [{"text": _CANCEL_TEXT}],
     }
+
+
+def _history_text(message: dict | None) -> str:
+    channel = _channel_data(message)
+    if channel is not None:
+        text = channel.get("text")
+        return text.strip() if isinstance(text, str) else ""
+    if not isinstance(message, dict):
+        return ""
+    parts = message.get("parts")
+    if isinstance(parts, list):
+        for part in parts:
+            if isinstance(part, dict):
+                text = part.get("text")
+                if isinstance(text, str) and text.strip():
+                    return text.strip()
+    return ""
+
+
+def _history_payload(artifact: dict) -> dict | None:
+    if not isinstance(artifact, dict):
+        return None
+    parts = artifact.get("parts")
+    if isinstance(parts, list):
+        for part in parts:
+            if isinstance(part, dict) and isinstance(part.get("data"), dict):
+                return part["data"]
+        return None
+    if isinstance(artifact.get("schema"), str) or isinstance(artifact.get("status"), str):
+        return artifact
+    return None
 
 
 def _channel_data(message: dict | None) -> dict | None:
@@ -289,6 +322,12 @@ class SqliteTaskStore:
     def get_by_message(self, message_id: str) -> TaskView:
         with self._lock:
             return self._transaction(lambda: self._load_message_view(message_id), write=False)
+
+    def read_history(self, task_id: str) -> dict[str, Any]:
+        """Return persisted user texts and artifact payloads without writing."""
+
+        with self._lock:
+            return self._transaction(lambda: self._read_history(task_id), write=False)
 
     def _recover_one(self, task_id: str, *, channel_only: bool) -> TaskView | None:
         with self._lock:
@@ -464,6 +503,32 @@ class SqliteTaskStore:
         stored.updated_at = _now()
         self._save_task(stored)
         return self._view(stored)
+
+    def _read_history(self, task_id: str) -> dict[str, Any]:
+        messages = []
+        rows = self._conn.execute(
+            "SELECT message_id, role, message_json FROM messages WHERE task_id = ? ORDER BY rowid",
+            (task_id,),
+        ).fetchall()
+        for row in rows:
+            body = json.loads(row["message_json"])
+            messages.append(
+                {
+                    "message_id": row["message_id"],
+                    "role": row["role"],
+                    "text": _history_text(body),
+                }
+            )
+        artifacts = []
+        stored = self._conn.execute(
+            "SELECT artifact_json FROM artifacts WHERE task_id = ? ORDER BY seq",
+            (task_id,),
+        ).fetchall()
+        for row in stored:
+            payload = _history_payload(json.loads(row["artifact_json"]))
+            if payload is not None:
+                artifacts.append(payload)
+        return {"messages": messages, "artifacts": artifacts}
 
     def _load_message_view(self, message_id: str) -> TaskView:
         message = self._message_row(message_id)

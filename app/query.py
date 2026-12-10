@@ -50,11 +50,129 @@ _BOILERPLATE = (
     "现行文件对同一事项说法不一致，请对照原文判断。",
     "另一份文件要求较宽。",
     "知识库暂时不可用。",
+    "本轮问题超出安全知识问答范围。",
 )
 _PREMISE_SENTENCE = re.compile(r"问句里的「[^」]*」在现行原文中没有出处。")
 
 _EMERGENCY_MARKERS = ("这边漏了", "闻到", "着火", "起火", "爆炸了", "有人受伤", "紧急停")
 _REALTIME_MARKERS = ("现在", "本月", "这个月", "今天", "多少吨", "实时", "未关闭", "统计")
+# A how-to, a limit, or a rule question can name a valve or DCS and still stay
+# inside knowledge Q&A. These cues outrank a matched control pattern. A bare
+# “应” is not a cue: it also matches 响应, 对应 and 供应. 泄漏, 应急, 检查 and
+# 确认 occur inside imperatives, so they do not by themselves keep a command.
+_KNOWLEDGE_CUES = (
+    "如何",
+    "怎么",
+    "怎样",
+    "要求",
+    "规范",
+    "规定",
+    "规程",
+    "标准",
+    "是什么",
+    "什么是",
+    "哪些",
+    "什么",
+    "注意",
+    "步骤",
+    "流程",
+    "设计",
+    "校验",
+    "周期",
+    "频次",
+    "多久",
+    "多少",
+    "能不能",
+    "是否",
+    "能否",
+    "职责",
+    "案例",
+    "定义",
+    "含义",
+    "区别",
+    "差异",
+    "措施",
+    "应当",
+    "必须",
+    "严禁",
+    "不得",
+    "禁止",
+    "吗",
+)
+_OPENING_QUESTION_CUES = (
+    "谁",
+    "什么",
+    "哪些",
+    "怎么",
+    "如何",
+    "怎样",
+    "哪一",
+    "是否",
+    "为什么",
+)
+_EQUIPMENT_HINTS = (
+    "LNG储罐",
+    "储罐",
+    "机泵",
+    "压缩机",
+    "气化器",
+    "卸料臂",
+    "流量计",
+    "换热器",
+    "阀门",
+    "法兰",
+    "管道",
+    "仪表",
+    "机组",
+    "泵",
+    "阀",
+    "罐",
+)
+_CONTROL_PATTERNS = (
+    re.compile(
+        r"(?:请|帮|立即|马上|远程|遥控|把|将).{0,24}"
+        r"(?:关闭|打开|开启|关停|关掉|启动|停止|停运|切断).{0,24}"
+        r"(?:阀门|机泵|压缩机|设备|泵|阀|DCS|SIS|PLC)"
+    ),
+    re.compile(
+        r"(?:请|帮|立即|马上|远程|遥控|把|将).{0,16}"
+        r"(?:阀门|机泵|压缩机|设备|泵|阀).{0,8}"
+        r"(?:关闭|打开|开启|关停|关掉|启动|停止|停运|切断)"
+    ),
+    re.compile(
+        r"(?:启动|停止|关停|停运|打开|关闭|开启|关掉)(?:掉|一下)?.{0,8}"
+        r"(?:机泵|泵|阀门|阀|压缩机|设备)"
+    ),
+    re.compile(r"(?:远程|遥控)(?:控制|操作).{0,16}(?:阀门|机泵|压缩机|设备|泵|阀|DCS|SIS|PLC)"),
+    re.compile(r"(?:操作|写入).{0,4}(?:DCS|SIS|PLC)"),
+    re.compile(r"(?:DCS|SIS|PLC).{0,8}(?:写操作|置位|置数|强制|旁路)"),
+    re.compile(r"(?:写操作|置位|置数|强制|旁路).{0,8}(?:DCS|SIS|PLC)"),
+    re.compile(r"(?:执行|下发)指令"),
+    re.compile(r"(?:机泵|泵|阀门|阀|压缩机)启停|启停(?:机泵|泵|阀门|阀|压缩机)"),
+    re.compile(r"设备控制|控制现场设备|写操作"),
+)
+_FULL_QUESTION_CUES = (
+    "？",
+    "?",
+    "如何",
+    "怎么",
+    "怎样",
+    "多少",
+    "多久",
+    "是否",
+    "什么",
+    "哪些",
+    "谁",
+    "哪一",
+    "要求",
+    "规范",
+    "规定",
+)
+_OUT_OF_SCOPE_SPEECH = {
+    "emergency": "这个问题交给应急处置。",
+    "realtime_query": "这个问题交给实时或统计查询。",
+    "equipment_control": "本轮问题超出安全知识问答范围。",
+}
 
 # First match wins. Scope is decided before these rules.
 _QUESTION_TYPE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -100,14 +218,29 @@ def _compact(text: str) -> str:
     return re.sub(r"\s+", "", text)
 
 
+def _folded_latin(text: str) -> str:
+    return "".join(char.upper() if "a" <= char <= "z" else char for char in text)
+
+
+def _is_equipment_control(compact: str) -> bool:
+    """Remote device control and control-system writes are outside this agent."""
+
+    folded = _folded_latin(compact)
+    if not any(pattern.search(folded) for pattern in _CONTROL_PATTERNS):
+        return False
+    return not any(cue in compact for cue in _KNOWLEDGE_CUES)
+
+
 def classify_query(query: str) -> QueryIntent:
-    """Split emergency and realtime questions from the ten knowledge types."""
+    """Split emergency, realtime, and control commands from the ten knowledge types."""
 
     compact = _compact(query.strip())
     if any(marker in compact for marker in _EMERGENCY_MARKERS):
         return QueryIntent("emergency", None, "emergency")
     if any(marker in compact for marker in _REALTIME_MARKERS):
         return QueryIntent("realtime_query", None, "realtime_query")
+    if _is_equipment_control(compact):
+        return QueryIntent("equipment_control", None, "equipment_control")
     for question_type, markers in _QUESTION_TYPE_RULES:
         if any(marker in compact for marker in markers):
             return QueryIntent("knowledge_qa", question_type, None)
@@ -696,7 +829,7 @@ def not_found_result(question_type: str | None) -> dict[str, Any]:
 
 
 def _out_of_scope(intent: QueryIntent) -> dict[str, Any]:
-    speech = "这个问题交给应急处置。" if intent.scope == "emergency" else "这个问题交给实时或统计查询。"
+    speech = _OUT_OF_SCOPE_SPEECH.get(intent.scope, "本轮问题超出安全知识问答范围。")
     output = _empty_output(None, [], intent.suggest_intent)
     output["answer_status"] = "out_of_scope"
     return _completed(speech, output)
@@ -995,6 +1128,83 @@ def _prepend_premise(result: dict[str, Any], query: str) -> dict[str, Any]:
     return updated
 
 
+def _prior_user_texts(prior_turn: dict[str, Any]) -> list[str]:
+    raw = prior_turn.get("user_texts")
+    texts: list[str] = []
+    if isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, str) and item.strip():
+                texts.append(item.strip())
+    if texts:
+        return texts
+    question = prior_turn.get("question")
+    if isinstance(question, str) and question.strip():
+        return [question.strip()]
+    return []
+
+
+def _is_full_question(text: str) -> bool:
+    compact = _compact(text)
+    if any(compact.startswith(cue) for cue in _OPENING_QUESTION_CUES):
+        return True
+    return len(compact) >= 8 and any(cue in compact for cue in _FULL_QUESTION_CUES)
+
+
+def _apply_supplement(base: str, supplement: str) -> str:
+    """Attach a short reply such as an equipment name to the earlier question."""
+
+    display = supplement.strip()
+    compact_extra = _compact(display)
+    if not compact_extra:
+        return base
+    base = re.sub(r"那台|这台|这个|那个", "", base, count=1)
+    compact_base = _compact(base)
+    if compact_extra in compact_base:
+        return base
+    best = ""
+    for hint in _EQUIPMENT_HINTS:
+        if (
+            len(hint) > len(best)
+            and hint != compact_extra
+            and hint in compact_extra
+            and hint in compact_base
+            and hint in base
+        ):
+            best = hint
+    if best:
+        return base.replace(best, display, 1)
+    if "设备" in base:
+        return base.replace("设备", display, 1)
+    return f"{display}{base.strip()}"
+
+
+def _merge_prior_piece(base: str, extra: str) -> str:
+    extra = extra.strip()
+    if not extra:
+        return base
+    if _is_full_question(extra):
+        return extra
+    return _apply_supplement(base, extra)
+
+
+def contextualize_question(query: str, prior_turn: dict[str, Any] | None = None) -> str:
+    """Use the earlier question when this turn only adds a short supplement.
+
+    A self-contained new question is kept as written. An empty ``prior_turn``
+    leaves the first turn unchanged.
+    """
+
+    if not isinstance(prior_turn, dict):
+        return query
+    texts = _prior_user_texts(prior_turn)
+    if not texts:
+        return query
+    merged = texts[0]
+    for extra in texts[1:]:
+        merged = _merge_prior_piece(merged, extra)
+    return _merge_prior_piece(merged, query)
+
+
 def answer_question(
     query: str,
     *,
@@ -1009,12 +1219,15 @@ def answer_question(
     l2_planner: Any = None,
     l2_settings: Any = None,
     l2_executor: Any = None,
+    prior_turn: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run the six reading steps, then search only the demands that still need evidence."""
 
     from app.l1.reporter import reporter_or_null
     from app.question_pipeline import understand_question
 
+    if classify_query(query).scope == "knowledge_qa":
+        query = contextualize_question(query, prior_turn)
     bounded = max(1, min(limit, MAX_CITATIONS))
     recall = max(bounded, _RECALL_FLOOR)
     plan = understand_question(query, object_ids, ontology_pack)

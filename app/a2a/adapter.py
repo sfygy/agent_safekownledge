@@ -60,6 +60,50 @@ def channel_to_worker(channel: ChannelInput, *, trace_id: str) -> dict[str, Any]
     }
 
 
+def prior_turn_from_history(
+    history: Mapping[str, Any],
+    *,
+    current_message_id: str,
+    delegate_text: str,
+    clarify_fallback: str = "请补充问题信息。",
+) -> dict[str, Any] | None:
+    """Read earlier user questions and the prompts that asked for them.
+
+    The message now being answered is omitted. A task with no earlier user
+    text returns None, so a newly created task does not gain a prior turn.
+    """
+
+    users: list[str] = []
+    for item in history.get("messages") or []:
+        if not isinstance(item, dict) or item.get("message_id") == current_message_id:
+            continue
+        role = str(item.get("role") or "ROLE_USER").upper()
+        if "USER" not in role:
+            continue
+        text = item.get("text")
+        if isinstance(text, str) and text.strip():
+            users.append(text.strip())
+    if not users:
+        return None
+    followups: list[str] = []
+    for payload in history.get("artifacts") or []:
+        if not isinstance(payload, dict):
+            continue
+        status = payload.get("status")
+        speech = payload.get("speech")
+        spoken = speech.strip() if isinstance(speech, str) else ""
+        if status == "need_delegate":
+            followups.append(delegate_text)
+        elif status == "need_clarify":
+            followups.append(spoken or clarify_fallback)
+    return {
+        "question": users[0],
+        "user_texts": users,
+        "followup": followups[-1] if followups else "",
+        "followups": followups,
+    }
+
+
 def validate_worker_input(data: Mapping[str, Any]) -> tuple[str | None, dict[str, Any]]:
     """Validate the internal inputs before storing a task."""
 
@@ -232,26 +276,32 @@ def _answer(
             conclude=configured_conclude(),
             l1=l1,
             l2_settings=l2_settings,
+            prior_turn=step.prior_turn,
         )
     kwargs: dict[str, Any] = {
         "ontology_pack": pack,
         "object_ids": object_ids,
         "l1": l1,
     }
-    if l2_settings is not None and _accepts_l2_settings(answer):
+    if step.prior_turn and _accepts_keyword(answer, "prior_turn"):
+        kwargs["prior_turn"] = step.prior_turn
+    if l2_settings is not None and _accepts_keyword(answer, "l2_settings"):
         kwargs["l2_settings"] = l2_settings
     return answer(step.question, **kwargs)
 
 
-def _accepts_l2_settings(answer: Any) -> bool:
+def _accepts_keyword(answer: Any, name: str) -> bool:
     try:
         signature = inspect.signature(answer)
     except (TypeError, ValueError):
         return False
-    return "l2_settings" in signature.parameters or any(
-        parameter.kind is inspect.Parameter.VAR_KEYWORD
-        for parameter in signature.parameters.values()
+    return name in signature.parameters or any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in signature.parameters.values()
     )
+
+
+def _accepts_l2_settings(answer: Any) -> bool:
+    return _accepts_keyword(answer, "l2_settings")
 
 
 def _adapt_result(result: Any) -> tuple[TaskState, dict[str, Any]]:

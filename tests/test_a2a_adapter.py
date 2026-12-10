@@ -50,6 +50,20 @@ class ChannelAdapterTest(unittest.TestCase):
             "text": "  什么是逸散性泄漏？  ",
         }
 
+    def test_forwards_prior_turn_and_keeps_the_current_question(self) -> None:
+        seen: dict[str, object] = {}
+
+        def answer(question: str, **kwargs: object) -> dict[str, object]:
+            seen["question"] = question
+            seen["prior_turn"] = kwargs.get("prior_turn")
+            return _completed({"answer_status": "answered"})
+
+        prior = {"question": "储罐安全阀校验周期是多久？", "user_texts": ["储罐安全阀校验周期是多久？"]}
+        result = adapt_worker(_data(question="LNG 储罐", prior_turn=prior), answer=answer)
+        self.assertEqual(result.task_outcome, TaskState.COMPLETED)
+        self.assertEqual(seen["question"], "LNG 储罐")
+        self.assertEqual(seen["prior_turn"], prior)
+
     def test_maps_current_text_and_actor_into_existing_worker(self) -> None:
         seen = []
 

@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import unittest
 
-from app.query import answer_from_hits, answer_question, filter_vector_hits, unquoted_residue
+from app.query import (
+    answer_from_hits,
+    answer_question,
+    classify_query,
+    contextualize_question,
+    filter_vector_hits,
+    unquoted_residue,
+)
 
 
 def leaf(**overrides: object) -> dict[str, object]:
@@ -372,6 +379,190 @@ class AnswerAssemblyTest(unittest.TestCase):
         self.assertEqual(result["output"]["question_type"], "流程步骤类")
         self.assertEqual(result["output"]["citations"][0]["leaf_id"], "disposal")
         self.assertIn("应当立即采取防范控制和应急处置措施", result["speech"])
+
+
+class _L1Only:
+    l2_planner_enabled = False
+
+
+class PriorTurnAndControlScopeTest(unittest.TestCase):
+    def test_control_commands_skip_search_and_knowledge_questions_do_not(self) -> None:
+        calls: list[str] = []
+
+        def keyword_search(query: str, limit: int = 5) -> list[dict[str, object]]:
+            calls.append(query)
+            return [
+                leaf(
+                    text="隔离阀门前应泄压并上锁挂牌。",
+                    leaf_type="limit",
+                    obligation="shall",
+                    limit_name="隔离确认",
+                    limit_value="1",
+                    limit_unit="次",
+                    limit_condition="隔离阀门",
+                )
+            ]
+
+        def forbidden(*_args: object, **_kwargs: object) -> list[dict[str, object]]:
+            raise AssertionError("control command must not search")
+
+        for command in (
+            "请远程关闭接收站的阀门并操作 DCS",
+            "请启动机泵",
+            "远程停止卸料泵",
+            "对DCS执行写操作",
+            "请在SIS上旁路",
+        ):
+            with self.subTest(command=command):
+                intent = classify_query(command)
+                self.assertEqual(intent.scope, "equipment_control")
+                result = answer_question(
+                    command,
+                    keyword_search=forbidden,
+                    vector_search=forbidden,
+                    l2_settings=_L1Only(),
+                )
+                self.assertEqual(result["output"]["answer_status"], "out_of_scope")
+                self.assertEqual(result["output"]["suggest_intent"], "equipment_control")
+                self.assertEqual(result["output"]["citations"], [])
+                self.assertEqual(result["cards"], [])
+
+        knowledge_questions = (
+            "如何安全隔离阀门？",
+            "阀门泄漏后应急处置要求是什么？",
+            "DCS 系统安全联锁设计规范有哪些？",
+            "机泵启动前应检查什么？",
+            "储罐安全阀校验周期是多久？",
+        )
+        for question in ("泄漏后应如何关闭阀门？", "阀门应当关闭吗？"):
+            with self.subTest(question=question):
+                self.assertEqual(classify_query(question).scope, "knowledge_qa")
+        for question in knowledge_questions:
+            with self.subTest(question=question):
+                self.assertEqual(classify_query(question).scope, "knowledge_qa")
+                before = len(calls)
+                result = answer_question(
+                    question,
+                    keyword_search=keyword_search,
+                    vector_search=lambda _query, limit: [],
+                    l2_settings=_L1Only(),
+                )
+                self.assertEqual(calls[before:], [question])
+                self.assertEqual(result["output"]["answer_status"], "answered")
+                self.assertNotEqual(result["output"]["answer_status"], "out_of_scope")
+
+    def test_prior_turn_supplement_retrieves_the_original_topic(self) -> None:
+        question = "那台储罐的安全阀校验周期是多久？"
+        supplement = "LNG 储罐"
+        merged = contextualize_question(
+            supplement,
+            {"question": question, "user_texts": [question], "followup": "请补充设备类型。"},
+        )
+        self.assertEqual(merged, "LNG 储罐的安全阀校验周期是多久？")
+        self.assertNotIn("那台", merged)
+
+        seen: list[str] = []
+
+        def keyword_search(query: str, limit: int = 5) -> list[dict[str, object]]:
+            seen.append(query)
+            compact = query.replace(" ", "")
+            if "LNG" in compact and "安全阀" in compact and "校验" in compact:
+                return [
+                    leaf(
+                        leaf_id="valve-cycle",
+                        leaf_type="limit",
+                        locator="第1条",
+                        text="LNG储罐安全阀的校验周期不超过1年。",
+                        obligation="shall",
+                        limit_name="校验周期",
+                        limit_value="1",
+                        limit_unit="年",
+                        limit_condition="LNG储罐",
+                        score=20,
+                    )
+                ]
+            return []
+
+        result = answer_question(
+            supplement,
+            prior_turn={
+                "question": question,
+                "user_texts": [question],
+                "followup": "无法确定所指的储罐，请补充位号或设备类型。",
+                "followups": ["无法确定所指的储罐，请补充位号或设备类型。"],
+            },
+            keyword_search=keyword_search,
+            vector_search=lambda _query, limit: [],
+            l2_settings=_L1Only(),
+        )
+        self.assertEqual(seen, [merged])
+        self.assertEqual(result["output"]["answer_status"], "answered")
+        self.assertEqual(result["output"]["question_type"], "数值参数类")
+        self.assertIn("校验周期不超过1年", result["speech"])
+
+        first_seen: list[str] = []
+        answer_question(
+            "储罐安全阀校验周期是多久？",
+            keyword_search=lambda query, limit: first_seen.append(query) or [],
+            vector_search=lambda _query, limit: [],
+            l2_settings=_L1Only(),
+        )
+        self.assertEqual(first_seen, ["储罐安全阀校验周期是多久？"])
+
+    def test_control_intent_is_decided_before_history_is_joined(self) -> None:
+        prior = {"user_texts": ["阀门泄漏后应急处置要求是什么？"]}
+        commands = (
+            "请远程关闭阀门",
+            "DCS 响应异常，请立即关闭进料阀",
+            "泵出口泄漏，请立即关闭阀门",
+        )
+
+        def forbidden(*_args: object, **_kwargs: object) -> list[dict[str, object]]:
+            raise AssertionError("control command must not search")
+
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertEqual(classify_query(command).scope, "equipment_control")
+                result = answer_question(
+                    command,
+                    prior_turn=prior,
+                    keyword_search=forbidden,
+                    vector_search=forbidden,
+                    l2_settings=_L1Only(),
+                )
+                self.assertEqual(result["output"]["answer_status"], "out_of_scope")
+                self.assertEqual(result["output"]["suggest_intent"], "equipment_control")
+                self.assertEqual(result["speech"], "本轮问题超出安全知识问答范围。")
+                self.assertEqual(result["cards"], [])
+                self.assertEqual(unquoted_residue(result["speech"], []), "")
+                for instruction in ("请关闭", "请打开", "操作步骤", "远程关闭"):
+                    self.assertNotIn(instruction, result["speech"])
+
+    def test_demonstrative_and_short_question_followups(self) -> None:
+        tagged = contextualize_question(
+            "TK-201",
+            {"user_texts": ["那台储罐的安全阀校验周期是多久？"]},
+        )
+        self.assertEqual(tagged, "TK-201储罐的安全阀校验周期是多久？")
+        self.assertNotIn("那台", tagged)
+
+        named = contextualize_question(
+            "气化器",
+            {"user_texts": ["那台设备的安全阀校验周期是多久？"]},
+        )
+        self.assertEqual(named, "气化器的安全阀校验周期是多久？")
+        self.assertNotIn("设备", named)
+        tagged_device = contextualize_question(
+            "TK-201",
+            {"user_texts": ["那台设备的安全阀校验周期是多久？"]},
+        )
+        self.assertEqual(tagged_device, "TK-201的安全阀校验周期是多久？")
+
+        standalone = contextualize_question(
+            "谁负责审批",
+            {"user_texts": ["LNG储罐的安全阀校验周期是多久？"]},
+        )
+        self.assertEqual(standalone, "谁负责审批")
 
 
 if __name__ == "__main__":

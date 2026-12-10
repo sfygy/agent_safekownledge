@@ -26,6 +26,7 @@ from app.a2a.adapter import (
     adapt_worker,
     channel_answer,
     channel_to_worker,
+    prior_turn_from_history,
     validate_worker_input,
     worker_progress_text,
 )
@@ -163,6 +164,14 @@ class TaskService:
         elif step.effect == "continued":
             execute = view.state is TaskState.WORKING
             reason = step.effect
+            if execute:
+                prior = prior_turn_from_history(
+                    self.store.read_history(view.id),
+                    current_message_id=message.messageId,
+                    delegate_text=DELEGATE_TEXT,
+                )
+                if prior is not None:
+                    data["step_input"]["prior_turn"] = prior
         elif step.effect == "replayed":
             reason = step.effect
         else:

@@ -69,6 +69,21 @@ class A2APageTest(unittest.TestCase):
             self.assertEqual(_meta_config(page), {"a2aBase": expected})
             self.assertNotIn("<!-- a2a-ui-config -->", page)
 
+    def test_workbench_script_keeps_safe_display_and_repairs_known_faults(self) -> None:
+        self.assertIn("payload.append === true || payload.lastChunk === false", _HTML)
+        self.assertNotIn('"append" in payload', _HTML)
+        self.assertIn("round.task = null", _HTML)
+        self.assertIn("round.events = []", _HTML)
+        self.assertIn("SSE 读取中断：", _HTML)
+        self.assertIn("SSE 超过 90 秒没有新数据，已中断。", _HTML)
+        self.assertIn("readStream(response, started, renewLease)", _HTML)
+        self.assertIn('if (typeof onActivity === "function") onActivity();', _HTML)
+        self.assertIn("(round.input?.task_id ?? null) !== null", _HTML)
+        self.assertIn("card.json().catch", _HTML)
+        self.assertIn("业务任务视图等待登记模板。", _HTML)
+        self.assertIn("function a2aUrl(path)", _HTML)
+        self.assertIn("element.textContent = text", _HTML)
+
 
 def _snapshot(state: str, artifacts: list[dict], status: dict | None = None) -> dict:
     return {
@@ -128,6 +143,7 @@ class WorkbenchBrowserTest(unittest.TestCase):
         *,
         a2a_base: str = "",
         seen: list[str] | None = None,
+        card_body: str | None = None,
     ) -> None:
         def record(path: str) -> None:
             if seen is not None:
@@ -142,7 +158,10 @@ class WorkbenchBrowserTest(unittest.TestCase):
                 route.fulfill(json={"status": "ok"})
             elif path == a2a_base + "/.well-known/agent-card.json":
                 record(path)
-                route.fulfill(json={"name": "本地测试名片"})
+                if card_body is None:
+                    route.fulfill(json={"name": "本地测试名片"})
+                else:
+                    route.fulfill(status=200, content_type="application/json", body=card_body)
             else:
                 record(path)
                 handle_a2a(route, path)
@@ -391,4 +410,103 @@ class WorkbenchBrowserTest(unittest.TestCase):
             [base + "/message:stream", base + "/message:send", base + "/tasks/a2a-local-task"],
         )
         self.assertNotIn("/message:send", paths)
+
+    def test_expired_handle_drops_the_old_snapshot(self) -> None:
+        answer = "过期答复不应继续显示"
+
+        def handle(route, path: str) -> None:
+            if route.request.method == "GET":
+                route.fulfill(status=404, json={"error": {"message": "task missing"}})
+                return
+            frame = {"task": _snapshot("TASK_STATE_COMPLETED", [_artifact("old-1", text_output(answer))])}
+            route.fulfill(content_type="text/event-stream", body=_sse([frame]))
+
+        self._open(handle)
+        self.page.locator("#send-request").click()
+        expect(self.page.locator("[data-artifact-id='old-1'] .speech")).to_have_text(answer)
+        self.page.locator("#get-task").click()
+        expect(self.page.locator("#response-note")).to_have_text("原 Task 句柄已失效。")
+        expect(self.page.locator("#task-state")).to_have_text("无 Task 快照")
+        expect(self.page.locator("#http-status")).to_have_text("HTTP 404")
+        expect(self.page.locator("#business-output")).not_to_contain_text(answer)
+        expect(self.page.locator("#process-output")).not_to_contain_text(answer)
+        expect(self.page.locator("#get-task")).to_be_disabled()
+
+    def test_append_false_keeps_the_whole_artifact(self) -> None:
+        methods: list[str] = []
+
+        def handle(route, path: str) -> None:
+            methods.append(route.request.method)
+            if route.request.method == "GET":
+                route.fulfill(status=500, json={"error": {"message": "should not query"}})
+                return
+            frames = [
+                {"task": _snapshot("TASK_STATE_WORKING", [])},
+                {"artifactUpdate": {
+                    **_IDENTITY,
+                    "append": False,
+                    "lastChunk": True,
+                    "artifact": _artifact("whole-1", text_output("完整产物")),
+                }},
+                {"statusUpdate": {**_IDENTITY, "status": {"state": "TASK_STATE_COMPLETED"}}},
+            ]
+            route.fulfill(content_type="text/event-stream", body=_sse(frames))
+
+        self._open(handle)
+        self.page.locator("#send-request").click()
+        expect(self.page.locator("#task-state")).to_have_text("TASK_STATE_COMPLETED")
+        expect(self.page.locator("[data-artifact-id='whole-1'] .speech")).to_have_text("完整产物")
+        expect(self.page.locator("#response-note")).not_to_contain_text("SSE 必须发送完整 Artifact")
+        self.assertEqual(methods, ["POST"])
+
+    def test_protocol_error_is_not_reported_as_a_bare_disconnect(self) -> None:
+        def handle(route, path: str) -> None:
+            if route.request.method == "GET":
+                route.fulfill(json=_snapshot("TASK_STATE_WORKING", []))
+                return
+            frames = [
+                {"task": _snapshot("TASK_STATE_WORKING", [])},
+                {"artifactUpdate": {
+                    **_IDENTITY,
+                    "append": True,
+                    "artifact": _artifact("part-1", text_output("增量")),
+                }},
+            ]
+            route.fulfill(content_type="text/event-stream", body=_sse(frames))
+
+        self._open(handle)
+        self.page.locator("#send-request").click()
+        expect(self.page.locator("#response-note")).to_contain_text("SSE 读取中断：SSE 必须发送完整 Artifact。")
+        expect(self.page.locator("#business-output")).not_to_contain_text("增量")
+
+    def test_omitted_task_id_still_falls_back_to_send(self) -> None:
+        paths: list[str] = []
+
+        def handle(route, path: str) -> None:
+            paths.append(path)
+            if path == "/message:stream":
+                route.fulfill(status=405, json={"error": {"message": "stream unavailable"}})
+            elif path == "/message:send":
+                route.fulfill(json={"task": _snapshot(
+                    "TASK_STATE_COMPLETED",
+                    [_artifact("send-1", text_output("回退答复"))],
+                )})
+            else:
+                route.fulfill(json=_snapshot(
+                    "TASK_STATE_COMPLETED",
+                    [_artifact("send-1", text_output("回退答复"))],
+                ))
+
+        self._open(handle)
+        body = json.loads(self.page.locator("#request-json").input_value())
+        del body["message"]["parts"][0]["data"]["task_id"]
+        self.page.locator("#request-json").fill(json.dumps(body))
+        self.page.locator("#send-request").click()
+        expect(self.page.locator("[data-artifact-id='send-1'] .speech")).to_have_text("回退答复")
+        self.assertEqual(paths[:2], ["/message:stream", "/message:send"])
+
+    def test_unreadable_card_leaves_the_health_pill_alone(self) -> None:
+        self._open(lambda route, path: route.fulfill(status=404), card_body="{")
+        expect(self.page.locator("#service-pill")).to_have_text("服务在线")
+        expect(self.page.locator("#agent-name")).to_have_text("Agent Card 读取失败")
 

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from app.a2a.machine import MachineError, TaskState
-from app.a2a.store import SqliteTaskStore
+from app.a2a.store import SqliteTaskStore, TaskStore
 
 
 def _ids(*values: str):
@@ -80,6 +80,36 @@ class SqliteTaskStoreTest(unittest.TestCase):
         finally:
             connection.close()
         self.assertEqual(mode[0].lower(), "wal")
+
+    def test_read_history_is_on_the_store_contract(self) -> None:
+        self.assertTrue(callable(getattr(TaskStore, "read_history", None)))
+        message = {
+            "messageId": "msg-1",
+            "role": "ROLE_USER",
+            "parts": [{
+                "mediaType": "application/json",
+                "data": {
+                    "schema": "lng.station.channel.input/v1",
+                    "session_id": "",
+                    "task_id": None,
+                    "user_id": "brain-sim",
+                    "text": "那台储罐的安全阀校验周期是多久？",
+                    "file": [],
+                },
+            }],
+        }
+        with SqliteTaskStore(self.path, ids=_ids("task-1", "ctx-1")) as store:
+            store.begin("msg-1", message=message)
+            history = store.read_history("task-1")
+        self.assertEqual(
+            history["messages"],
+            [{
+                "message_id": "msg-1",
+                "role": "ROLE_USER",
+                "text": "那台储罐的安全阀校验周期是多久？",
+            }],
+        )
+        self.assertEqual(history["artifacts"], [])
 
     def test_same_message_does_not_open_a_second_task(self) -> None:
         with SqliteTaskStore(self.path, ids=_ids("task-1", "ctx-1")) as store:

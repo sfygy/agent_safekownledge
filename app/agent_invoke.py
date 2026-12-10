@@ -8,6 +8,7 @@ cards, and remote. Task identifiers are echoed so the brain can log the call.
 
 from __future__ import annotations
 
+import inspect
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -47,6 +48,16 @@ class AgentInvokeRequest(BaseModel):
     step_input: StepInput
 
 
+def _accepts_keyword(func: Any, name: str) -> bool:
+    try:
+        signature = inspect.signature(func)
+    except (TypeError, ValueError):
+        return False
+    return name in signature.parameters or any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in signature.parameters.values()
+    )
+
+
 def invoke_agent(request: AgentInvokeRequest, *, answer: Any = None) -> dict[str, Any]:
     """Answer the current step and return the worker envelope.
 
@@ -66,9 +77,13 @@ def invoke_agent(request: AgentInvokeRequest, *, answer: Any = None) -> dict[str
             ontology_pack=pack,
             object_ids=object_ids,
             conclude=configured_conclude(),
+            prior_turn=step.prior_turn,
         )
     else:
-        result = answer(step.question, ontology_pack=pack, object_ids=object_ids)
+        kwargs: dict[str, Any] = {"ontology_pack": pack, "object_ids": object_ids}
+        if step.prior_turn and _accepts_keyword(answer, "prior_turn"):
+            kwargs["prior_turn"] = step.prior_turn
+        result = answer(step.question, **kwargs)
     output = result.get("output")
     cards = result.get("cards")
     status = result.get("status")

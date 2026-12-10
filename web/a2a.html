@@ -777,7 +777,7 @@
           if (typeof payload.status?.state !== "string") throw new Error("SSE 状态更新缺少 state。");
           round.task.status = payload.status;
         } else {
-          if ("append" in payload || "lastChunk" in payload) throw new Error("SSE 必须发送完整 Artifact。");
+          if (payload.append === true || payload.lastChunk === false) throw new Error("SSE 必须发送完整 Artifact。");
           round.task.artifacts = mergeArtifacts(round.task.artifacts, [payload.artifact]);
         }
       }
@@ -965,7 +965,7 @@
       return { lines, rest: buffer.slice(start) };
     }
 
-    async function readStream(response, started) {
+    async function readStream(response, started, onActivity) {
       const mediaType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
       if (mediaType !== "text/event-stream" || !response.body) throw new Error("未收到 SSE 响应。");
       const reader = response.body.getReader();
@@ -993,6 +993,7 @@
       try {
         while (true) {
           const part = await reader.read();
+          if (typeof onActivity === "function") onActivity();
           if (part.done) {
             reachedEnd = true;
             return takeFrames(true);
@@ -1030,8 +1031,10 @@
         if (!response.ok) {
           const error = await errorBody(response);
           if (response.status === 404) {
+            round.task = null;
             round.taskId = null;
             round.contextId = null;
+            round.events = [];
             responseNoteEl.textContent = "原 Task 句柄已失效。";
           } else {
             responseNoteEl.textContent = notice + " 查询失败，可再次查询原 Task。";
@@ -1078,7 +1081,17 @@
       const headers = taskHeaders();
       const postHeaders = { ...headers, "Content-Type": "application/json" };
       const controller = new AbortController();
-      const lease = window.setTimeout(() => controller.abort(), STREAM_LEASE_MS);
+      let leaseTimer = 0;
+      let leaseExpired = false;
+      const renewLease = () => {
+        window.clearTimeout(leaseTimer);
+        leaseTimer = window.setTimeout(() => {
+          leaseExpired = true;
+          controller.abort();
+        }, STREAM_LEASE_MS);
+      };
+      const clearLease = () => window.clearTimeout(leaseTimer);
+      renewLease();
       let notice;
       try {
         try {
@@ -1089,15 +1102,16 @@
             body: JSON.stringify(streamBody),
             signal: controller.signal
           });
+          renewLease();
           if (response.ok) {
-            if (await readStream(response, started)) return;
+            if (await readStream(response, started, renewLease)) return;
             if (!round.taskId) throw new Error("流结束前没有收到 Task 句柄。");
             notice = "SSE 已结束，本轮状态仍可查询。";
           } else {
             const error = await errorBody(response);
             const unsupported = response.status === 405 || (response.status === 400 &&
               error?.error?.details?.some?.(item => item?.reason === "UNSUPPORTED_OPERATION"));
-            if (!unsupported || round.input?.task_id !== null) {
+            if (!unsupported || (round.input?.task_id ?? null) !== null) {
               renderResponse(response.status, started, error);
               return;
             }
@@ -1115,13 +1129,16 @@
             notice = "流式操作不可用，已通过 Send 提交。";
           }
         } catch (error) {
+          const message = leaseExpired
+            ? "SSE 超过 90 秒没有新数据，已中断。"
+            : (error?.message || "连接中断");
           if (!round.taskId) {
-            renderResponse(0, started, { error: { message: error.message || "连接中断" } });
+            renderResponse(0, started, { error: { message } });
             return;
           }
-          notice = "SSE 读取中断。";
+          notice = leaseExpired ? message : "SSE 读取中断：" + message;
         } finally {
-          window.clearTimeout(lease);
+          clearLease();
         }
         await queryTask(headers, started, notice);
       } finally {
@@ -1136,8 +1153,9 @@
           fetch(a2aUrl("/health")),
           fetch(a2aUrl("/.well-known/agent-card.json"), { cache: "no-store", headers: { "Cache-Control": "no-store" } })
         ]);
+        const cardBody = card.ok ? await card.json().catch(() => null) : null;
         setPill(servicePillEl, health.ok ? "服务在线" : "服务异常", health.ok ? "ok" : "bad");
-        agentNameEl.textContent = card.ok ? "Agent Card · " + (await card.json()).name : "Agent Card 读取失败";
+        agentNameEl.textContent = cardBody?.name ? "Agent Card · " + cardBody.name : "Agent Card 读取失败";
       } catch (error) {
         setPill(servicePillEl, "服务不可达", "bad");
         agentNameEl.textContent = "Agent Card 读取失败";
