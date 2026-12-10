@@ -182,7 +182,7 @@ Message 使用 `ROLE_USER`，`parts` 恰好一项，该项为 `{"mediaType":"app
 | 待执行项 | 核验口径 | 本地现状 |
 | --- | --- | --- |
 | Task/Context/message ID 关联与冲突校验 | 新建返回 `task.id`/`contextId`；续跑 `message.taskId` 对应原 `task.id`，`contextId` 必须一致，`messageId` 每轮新值；同 `messageId` 重试返回同一 Task；跨 Task 绑定、上下文不一致、终态或忙碌续跑按约定拒绝。 | 状态机已有绑定及 `context_mismatch`/`busy`/`closed` 拒绝；对外错误体待目标联调确认（P1-13）。 |
-| 上下文持久化与重启后 Get/续跑 | `INPUT_REQUIRED` 任务重启后仍可 Get 状态与 `artifacts[]`，并能用原 `taskId`/`contextId`、新 `messageId` 继续；`SUBMITTED`/`WORKING` 按现有收尾标记失败。 | 任务、消息和 Artifact 已入库；PostgreSQL 迁移与重启演练待执行（见文末任务存储调整）。 |
+| 上下文持久化与重启后 Get/续跑 | `INPUT_REQUIRED` 任务重启后仍可 Get 状态与 `artifacts[]`，并能用原 `taskId`/`contextId`、新 `messageId` 继续；`SUBMITTED`/`WORKING` 按现有收尾标记失败。 | 本地 `lng-postgres` 已完成跨进程演练：`INPUT_REQUIRED` 重启后可 Get 并续跑到 `COMPLETED`，`WORKING` 重启后为 `FAILED`。目标环境仍待验收（见文末任务存储调整）。 |
 | `INPUT_REQUIRED` 纯文字等待与回传 | `need_clarify`/`need_delegate` 只写 `status.message.data.text`，无卡片、`options`、`template`；窗口只显示文字；用户补充按同 Task 续跑，不改为 session-only 请求。 | 服务端与工作台已实现并有用例；目标窗口回传待联调。 |
 | 同 Task 多 Artifact 的 Get 与节点 7 展示 | 同一 Task 累计多份完整 Artifact，SSE 与 Get 按 `artifactId` 归并、不丢历史；节点 7 按序展示并保留引用文字。 | 本地夹具覆盖归并；多份产物的展示与顺序口径待大脑组确认（P1-7）。 |
 | 真实节点 6/7 联调 | 目标环境登记 Card，节点 6 下发、智能体回传、节点 7 验收与窗口展示，含一次 `INPUT_REQUIRED` 纯文字追问和续跑、一次 Get 恢复。 | 仅有本地模拟与探针，目标环境证据待补。 |
@@ -216,10 +216,12 @@ Message 使用 `ROLE_USER`，`parts` 恰好一项，该项为 `{"mediaType":"app
 
 ## 任务存储调整（2026-12-10）
 
-负责人决定：A2A 任务持久化不再使用 SQLite，改为 PostgreSQL。
+负责人决定：A2A 任务持久化改为 PostgreSQL。SQLite 保留给无库单测和显式切回。
 
-- 替换当前 `A2A_SQLITE_PATH` 和 `data/a2a_tasks.sqlite` 承担的任务、消息和 Artifact 存储。
-- 查询任务、取消任务，以及同一 Task 进入 `INPUT_REQUIRED` 后的续跑，仍依赖这份持久化。
+- 表为 `a2a_tasks`、`a2a_messages`、`a2a_artifacts`。`a2a_messages.seq` 是 `BIGINT GENERATED ALWAYS AS IDENTITY`，查询按 `seq` 排序。`a2a_artifacts` 的主键是 `(task_id, seq)`。
+- 配置为 `A2A_POSTGRES_DSN` 与 `A2A_STORE_BACKEND`。后端留空时，DSN 非空用 PostgreSQL，否则用 SQLite。显式 `postgres` 要求 DSN 非空；显式 `sqlite` 使用 `A2A_SQLITE_PATH`。口令不写入仓库。
+- 存储使用单个 `psycopg` 连接，不引入连接池。写事务对已有任务行加 `FOR UPDATE`。进程关闭时释放自己打开的连接。
+- 查询、取消，以及同一 Task 进入 `INPUT_REQUIRED` 后的续跑，仍依赖这份持久化。`recover_interrupted(channel_only=True)` 只把 channel 上的 `SUBMITTED`/`WORKING` 标为失败。
 - KingbaseES 继续保存知识叶子和原文。Milvus 继续保存向量。这两项不在本次调整内。
-- PostgreSQL 的地址、库名和账号尚未指定。
-- 本次只记录决定。不修改 `app/a2a/store.py` 及其他代码，不提交、不推送。
+- 本地容器是 `lng-postgres`（`postgres:16.15`，`127.0.0.1:5432`，库 `lng_kb`）。建表前该库 `public` 下没有用户表。
+- 跨进程实测：澄清问题停在 `INPUT_REQUIRED`。重启后 `GET` 仍是该状态和原文；用原 `taskId`/`contextId`、新 `messageId` 补充后进入 `COMPLETED`（`reason=continued`）。另一条停在 `WORKING` 的任务重启后为 `FAILED`，文案是「任务因服务重启中断」。测试行已删除，表结构保留。目标环境验收仍待开展。

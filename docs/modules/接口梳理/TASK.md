@@ -44,7 +44,7 @@
 | L2 | 工作台接受 `lastChunk: true`，客户端仍拒绝任一键 | `web/a2a.html:780`、`app/a2a/client.py:144` |
 | L3 | `format-response` 对响应文本 JSON.parse 无 try/catch | `web/a2a.html:1191-1194` |
 | L4 | 页眉写死 POST /message:stream，不显示前缀 | `web/a2a.html` |
-| L5 | 任务一开始就写入 WORKING_TEXT，控制拒绝前也会显示 | `app/a2a/store.py:45` |
+| L5 | 任务一开始就写入 WORKING_TEXT，控制拒绝前也会显示 | `app/a2a/store.py:48` |
 | L6 | read_history 对不存在 task_id 返回空，不抛 not_found | `app/a2a/store.py` |
 | N1 | historyLength 异常可变成非 Status 的 500 | `app/a2a/router.py:237-244` |
 | N2 | SSE 缺少 Cache-Control / X-Accel-Buffering | `app/a2a/router.py:117` |
@@ -60,17 +60,17 @@
 
 ## 3. 下一步待办
 
-### 3.1 LNG-025：PostgreSQL 任务存储改造
+### 3.1 LNG-025：PostgreSQL 任务存储 — 已实现并完成本机 `lng-postgres` 重启实测（待合入 main 前总复审）
 
-将 A2A 任务、消息、Artifact 存储从 SQLite 迁移至本地 PostgreSQL。
+A2A 任务、消息和 Artifact 可写入本地 PostgreSQL。`SqliteTaskStore` 仍保留，供无库单测和显式切回。
 
-| 项 | 约定 |
+| 项 | 结果 |
 | --- | --- |
-| 容器 | `lng-postgres`（Docker） |
-| 镜像 | `postgres:16.15` |
-| 地址 | `127.0.0.1:5432` |
-| 数据库 | `lng_kb` |
-| 凭据 | 通过本地 `.env` 或环境变量传入，不在文档中写明文凭据 |
+| 表 | `a2a_tasks`、`a2a_messages`（`seq BIGINT GENERATED ALWAYS AS IDENTITY`，按 `seq` 保序）、`a2a_artifacts`（主键 `(task_id, seq)`） |
+| 配置 | `.env.example` 里 `A2A_POSTGRES_DSN` 与 `A2A_STORE_BACKEND` 保持空值。后端留空时，DSN 非空走 PostgreSQL，否则走 SQLite；显式 `postgres` 要求 DSN 非空；显式 `sqlite` 始终走 `A2A_SQLITE_PATH`。口令只放本地环境，不入库。 |
+| 连接 | 单连接，不使用 `psycopg_pool`。写操作在事务内完成，已有任务行使用 `SELECT ... FOR UPDATE`。 |
+| 容器 | `lng-postgres`，`postgres:16.15`，`127.0.0.1:5432`，库 `lng_kb`。建表前 `public` 下没有用户表。 |
+| 重启实测 | 临时进程 `127.0.0.1:18765`。`那台泵的校验周期是多久？` 停在 `INPUT_REQUIRED`，状态文案为「无法确定所指的泵，请补充位号或设备类型。」。进程停止后另有一条 channel `WORKING` 任务。第二个进程启动并执行 `recover_interrupted(channel_only=True)` 后，`GET` 仍返回原 `INPUT_REQUIRED` 与原文；`WORKING` 变为 `FAILED`，文案为「任务因服务重启中断」。用原 `taskId`/`contextId` 与新 `messageId` 补充「LNG储罐」后，同一任务进入 `COMPLETED`，日志为 `reason=continued`，消息按 `seq` 保留原问句和补充。测试行已删除，三张表保留。 |
 
 ### 3.2 大脑联调阻塞
 
@@ -113,8 +113,10 @@ $env:MILVUS_URI = "http://127.0.0.1:9"
 定向 pytest（`-B` 不写 .pyc，`-p no:cacheprovider` 不写缓存目录）：
 
 ```powershell
-G:\实习工作\lng_fastapi\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider tests/test_query.py tests/test_a2a_prior_and_scope.py tests/test_a2a_store.py tests/test_a2a_adapter.py tests/test_agent_invoke.py tests/test_a2a_page.py
+G:\实习工作\lng_fastapi\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider tests/test_query.py tests/test_a2a_prior_and_scope.py tests/test_a2a_store.py tests/test_a2a_postgres_store.py tests/test_a2a_postgres_integration.py tests/test_a2a_adapter.py tests/test_agent_invoke.py tests/test_a2a_page.py tests/test_a2a_routes.py tests/test_a2a_service.py
 ```
+
+未设置 `A2A_POSTGRES_TEST_DSN` 时，`tests/test_a2a_postgres_integration.py` 会跳过，不连接数据库。复测本机 `lng-postgres` 时，只在当前进程设置 `A2A_POSTGRES_TEST_DSN`（主机 `127.0.0.1`，端口 `5432`，库 `lng_kb`），不要把口令写入仓库，然后单独执行该文件。检索若会连到 Kingbase，给该进程加上 `PGOPTIONS=-c default_transaction_read_only=on`；A2A 这条 PostgreSQL 连接会在会话内关掉只读。
 
 提交前自检：
 

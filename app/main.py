@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -37,7 +38,23 @@ def a2a_console_html(public_url: str) -> str:
 
 
 settings = load_settings()
-app = FastAPI(title="LNG 安全经验知识库", version="0.1.0")
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    """Close the task store this process opened.
+
+    A store passed into ``mount_a2a(..., store=)`` is not recorded here, so
+    tests keep that connection after the app shuts down.
+    """
+
+    yield
+    owned = getattr(application.state, "a2a_owned_store", None)
+    if owned is not None:
+        owned.close()
+
+
+app = FastAPI(title="LNG 安全经验知识库", version="0.1.0", lifespan=lifespan)
 # 一期只跑一个进程。多个 worker 共用这个库时，启动回收会把对方正在执行的任务写成失败。
 mount_a2a(app, settings)
 

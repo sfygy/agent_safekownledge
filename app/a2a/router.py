@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Mapping
+from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 
 import anyio
@@ -32,8 +33,8 @@ from app.a2a.service import (
     TaskService,
     knowledge_executor,
 )
-from app.a2a.store import SqliteTaskStore, TaskStore
-from app.config import Settings
+from app.a2a.store import PostgresTaskStore, SqliteTaskStore, TaskStore
+from app.config import Settings, resolve_a2a_store_backend
 
 logger = logging.getLogger("app.a2a")
 
@@ -53,6 +54,30 @@ def mount_prefix(public_url: str) -> str:
     return path.rstrip("/")
 
 
+def build_store(settings: Settings) -> TaskStore:
+    """Open SQLite, or PostgreSQL when the backend switch and DSN say so."""
+
+    if resolve_a2a_store_backend(settings) == "postgres":
+        return PostgresTaskStore(settings.a2a_postgres_dsn)
+    return SqliteTaskStore(settings.a2a_sqlite_path)
+
+
+def _close_store_when_app_stops(app: FastAPI, store: TaskStore) -> None:
+    """Close a store this process opened. An injected store is left to its caller."""
+
+    previous = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        async with previous(app):
+            try:
+                yield
+            finally:
+                store.close()
+
+    app.router.lifespan_context = lifespan
+
+
 def mount_a2a(
     app: FastAPI,
     settings: Settings,
@@ -62,7 +87,11 @@ def mount_a2a(
 ) -> TaskService:
     """Open the task store, recover interrupted tasks, and mount the five routes."""
 
-    opened = store or SqliteTaskStore(settings.a2a_sqlite_path)
+    owns_store = store is None
+    opened = store if store is not None else build_store(settings)
+    if owns_store:
+        app.state.a2a_owned_store = opened
+        _close_store_when_app_stops(app, opened)
     opened.recover_interrupted(channel_only=True)
     service = TaskService(
         opened,
