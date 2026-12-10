@@ -9,12 +9,74 @@ from __future__ import annotations
 import base64
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, model_validator
 
 from app.a2a.machine import TaskState
 
 _CONTENT_FIELDS = ("text", "raw", "url", "data")
 _RAW_LIMIT = 2 * 1024 * 1024
+JSON_MEDIA_TYPE = "application/json"
+CHANNEL_INPUT_SCHEMA = "lng.station.channel.input/v1"
+CHANNEL_OUTPUT_SCHEMA = "lng.station.channel.output/v1"
+
+
+class ChannelFile(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    url: AnyHttpUrl
+    mediaType: str = Field(min_length=1)
+    filename: str = Field(min_length=1)
+
+
+class ChannelInput(BaseModel):
+    """The scene-independent data carried by the station's inbound Part."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    schema_id: Literal["lng.station.channel.input/v1"] = Field(alias="schema")
+    session_id: str
+    task_id: str | None = Field(min_length=1)
+    user_id: str = Field(min_length=1)
+    text: str | None = None
+    file: list[ChannelFile] = Field(default_factory=list)
+
+
+class TextStep(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    content: str
+    risk: bool
+
+
+class TextBlock(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    type: Literal["text"]
+    style: Literal["body", "bullets", "numbered", "emphasis"]
+    content: str = Field(min_length=1)
+    steps: list[TextStep] | None = None
+
+    @model_validator(mode="after")
+    def numbered_steps(self) -> TextBlock:
+        if (self.style == "numbered") != (self.steps is not None):
+            raise ValueError("steps 只用于 numbered 文字块")
+        return self
+
+
+class ChannelOutput(BaseModel):
+    """Text results for the session Q&A profile with no registered task-view template."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    schema_id: Literal["lng.station.channel.output/v1"] = Field(alias="schema")
+    task_id: None
+    text: str | None = None
+    blocks: list[TextBlock] = Field(min_length=1)
+
+    def wire(self) -> dict[str, Any]:
+        data = self.model_dump(mode="json", by_alias=True, exclude_none=True)
+        data["task_id"] = self.task_id
+        return data
 
 
 class Part(BaseModel):
@@ -38,6 +100,19 @@ class Part(BaseModel):
         return self
 
 
+def _one_json_data_part(parts: list[Part]) -> dict[str, Any]:
+    if len(parts) != 1:
+        raise ValueError("必须恰好包含一个 data Part")
+    part = parts[0]
+    if (
+        part.data is None
+        or part.mediaType != JSON_MEDIA_TYPE
+        or part.model_fields_set.intersection({"text", "raw", "url"})
+    ):
+        raise ValueError("Part 只接受 data，且 mediaType 为 application/json")
+    return part.data
+
+
 class Message(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -45,7 +120,7 @@ class Message(BaseModel):
     role: Literal["ROLE_USER", "ROLE_AGENT"]
     parts: list[Part] = Field(min_length=1)
     taskId: str | None = None
-    contextId: str | None = None
+    contextId: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="before")
     @classmethod
@@ -55,18 +130,19 @@ class Message(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def agent_message_is_one_text_part(self) -> Message:
+    def agent_message_has_status_text(self) -> Message:
         if self.role != "ROLE_AGENT":
             return self
         if not self.taskId or not self.contextId:
             raise ValueError("服务端消息必须带 taskId 和 contextId")
-        if len(self.parts) != 1 or self.parts[0].text is None:
-            raise ValueError("服务端消息恰好包含一个 text Part")
+        data = _one_json_data_part(self.parts)
+        if not isinstance(data.get("text"), str):
+            raise ValueError("服务端状态消息必须包含 data.text")
         return self
 
 
 class InboundMessage(Message):
-    """A client message. ``card_reply`` is rejected before a task is created."""
+    """The station Profile accepts one JSON data Part from the client."""
 
     role: Literal["ROLE_USER"]
 
@@ -79,11 +155,7 @@ class InboundMessage(Message):
 
     @model_validator(mode="after")
     def require_json_data_part(self) -> InboundMessage:
-        matched = any(
-            part.data is not None and part.mediaType == "application/json" for part in self.parts
-        )
-        if not matched:
-            raise ValueError("入站消息至少一个 data Part，且 mediaType 为 application/json")
+        _one_json_data_part(self.parts)
         return self
 
 
@@ -119,6 +191,11 @@ class Artifact(BaseModel):
 
     artifactId: str = Field(min_length=1)
     parts: list[Part] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def require_channel_output(self) -> Artifact:
+        ChannelOutput.model_validate(_one_json_data_part(self.parts))
+        return self
 
 
 class Task(BaseModel):
@@ -248,7 +325,7 @@ def status_message(*, message_id: str, task_id: str, context_id: str, text: str)
         role="ROLE_AGENT",
         taskId=task_id,
         contextId=context_id,
-        parts=[Part(text=text)],
+        parts=[Part(data={"text": text}, mediaType=JSON_MEDIA_TYPE)],
     )
 
 

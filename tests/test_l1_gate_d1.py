@@ -12,6 +12,7 @@ from app.a2a.machine import TaskState
 from app.a2a.models import SendMessageRequest
 from app.a2a.service import TaskService
 from app.a2a.store import SqliteTaskStore
+from tests.a2a_fixtures import channel_message
 
 _LEAF = {
     "leaf_id": "leaf-1",
@@ -25,30 +26,7 @@ _LEAF = {
 
 
 def _request(question: str = "什么是逸散性泄漏？") -> SendMessageRequest:
-    return SendMessageRequest.model_validate(
-        {
-            "message": {
-                "messageId": "msg-d1",
-                "role": "ROLE_USER",
-                "parts": [
-                    {
-                        "mediaType": "application/json",
-                        "data": {
-                            "schema": "lng.station.worker.input/v1",
-                            "trace_id": "trace-d1",
-                            "actor": {"user_id": "user-001"},
-                            "contract": {"intent": "knowledge_qa"},
-                            "step_input": {
-                                "mode": "answer",
-                                "question": question,
-                                "question_type": "概念原理类",
-                            },
-                        },
-                    }
-                ],
-            }
-        }
-    )
+    return SendMessageRequest.model_validate({"message": channel_message("msg-d1", question)})
 
 
 def _artifact_payload(artifact: dict) -> dict:
@@ -154,7 +132,7 @@ class GateD1TaskPathVisibilityTest(unittest.TestCase):
         release.set()
         final = service.wait_for(task_id)
         self.assertEqual(final.state, TaskState.COMPLETED)
-        self.assertEqual(_schemas(final)[-1], "lng.station.worker.output/v1")
+        self.assertEqual(_schemas(final)[-1], "lng.station.channel.output/v1")
 
 
 if __name__ == "__main__":

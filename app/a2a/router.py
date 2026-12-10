@@ -63,7 +63,7 @@ def mount_a2a(
     """Open the task store, recover interrupted tasks, and mount the five routes."""
 
     opened = store or SqliteTaskStore(settings.a2a_sqlite_path)
-    opened.recover_interrupted()
+    opened.recover_interrupted(channel_only=True)
     service = TaskService(
         opened,
         executor=executor or knowledge_executor,
@@ -75,7 +75,19 @@ def mount_a2a(
 
 
 def build_router(service: TaskService, settings: Settings) -> APIRouter:
-    router = APIRouter(prefix=mount_prefix(settings.a2a_public_url))
+    prefix = mount_prefix(settings.a2a_public_url)
+    router = APIRouter(prefix=prefix)
+
+    if prefix:
+        @router.get("/health", include_in_schema=False)
+        def prefixed_health() -> dict[str, str]:
+            """Mirror the site health check under the deployment prefix.
+
+            The workbench is served at ``/a2a`` and builds its status request
+            from the same prefix as the five A2A routes.
+            """
+
+            return {"status": "ok", "service": settings.app_name}
 
     @router.get("/.well-known/agent-card.json")
     def agent_card() -> JSONResponse:
@@ -244,9 +256,13 @@ def _failure(exc: ServiceError) -> JSONResponse:
         return _json(task_not_cancelable(exc.task_id or ""))
     if exc.code in {"busy", "closed"}:
         return _json(unsupported_operation())
+    if exc.code == "business_template_required":
+        return _json(unsupported_operation("This business task requires a registered task-view template"))
+    if exc.code == "content_type_not_supported":
+        return _json(content_type_not_supported())
     if exc.code == "deadline":
         return _json(deadline_exceeded())
-    if exc.code in {"context_mismatch", "invalid_argument"}:
+    if exc.code in {"context_mismatch", "message_conflict", "business_task_mismatch", "invalid_argument"}:
         return _json(invalid_argument())
     return _json(internal_error())
 

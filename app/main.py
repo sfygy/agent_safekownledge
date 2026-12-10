@@ -2,16 +2,38 @@
 
 from __future__ import annotations
 
+import html
+import json
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.a2a.router import mount_a2a
+from app.a2a.router import mount_a2a, mount_prefix
 from app.agent_invoke import AgentInvokeRequest, invoke_agent
 from app.config import load_settings
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+_CONSOLE_CONFIG_MARKER = "<!-- a2a-ui-config -->"
+
+
+def a2a_console_html(public_url: str) -> str:
+    """Render the workbench with the A2A mount prefix it must call.
+
+    The page is served from the site root, while the five A2A routes live under
+    the path in ``A2A_PUBLIC_URL``. Injecting the prefix keeps the card, the
+    health check, Send, Stream, and Get on the same deployment base.
+    """
+
+    config = html.escape(
+        json.dumps({"a2aBase": mount_prefix(public_url)}, ensure_ascii=False),
+        quote=True,
+    )
+    meta = f'<meta name="a2a-ui-config" content="{config}">'
+    template = (WEB_DIR / "a2a.html").read_text(encoding="utf-8")
+    return template.replace(_CONSOLE_CONFIG_MARKER, meta)
 
 
 settings = load_settings()
@@ -191,14 +213,11 @@ class BrainPages(StaticFiles):
         return await super().get_response(path, scope)
 
 
-WEB_DIR = Path(__file__).resolve().parent.parent / "web"
-
-
 @app.get("/a2a")
-def a2a_console() -> FileResponse:
+def a2a_console() -> HTMLResponse:
     """Serve the A2A request and response workbench."""
 
-    return FileResponse(WEB_DIR / "a2a.html")
+    return HTMLResponse(a2a_console_html(settings.a2a_public_url))
 
 
 app.mount("/brain", BrainPages(directory=str(WEB_DIR), html=True), name="brain")

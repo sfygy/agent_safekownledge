@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -15,12 +16,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.a2a.machine import MachineError, TaskState
-from app.a2a.models import SendMessageRequest
+from app.a2a.models import ChannelOutput, SendMessageRequest
 from app.a2a.router import mount_a2a
-from app.a2a.service import WORKING_TEXT, fake_executor
-from app.a2a.store import SqliteTaskStore
+from app.a2a.service import DELEGATE_TEXT, fake_executor
+from app.a2a.store import WORKING_TEXT, SqliteTaskStore
 from app.config import Settings
 from app.main import app
+from tests.a2a_fixtures import channel_message, disconnect_stream, text_output
 
 
 def _settings(**overrides: object) -> Settings:
@@ -48,33 +50,16 @@ def _payload(
     *,
     task_id: str | None = None,
     context_id: str | None = None,
+    business_task_id: str | None = None,
+    session_id: str = "session-001",
+    user_id: str = "user-001",
     question: str = "泄漏风险等级分为几级？分别叫什么？",
     return_immediately: bool | None = None,
 ) -> dict[str, object]:
-    message: dict[str, object] = {
-        "messageId": message_id,
-        "role": "ROLE_USER",
-        "parts": [
-            {
-                "mediaType": "application/json",
-                "data": {
-                    "schema": "lng.station.worker.input/v1",
-                    "trace_id": "trace-001",
-                    "actor": {"user_id": "user-001", "role": "main_operator"},
-                    "contract": {"intent": "knowledge_qa"},
-                    "step_input": {
-                        "mode": "answer",
-                        "question": question,
-                        "question_type": "条款规定类",
-                    },
-                },
-            }
-        ],
-    }
-    if task_id is not None:
-        message["taskId"] = task_id
-    if context_id is not None:
-        message["contextId"] = context_id
+    message = channel_message(
+        message_id, question, task_id=task_id, context_id=context_id,
+        business_task_id=business_task_id, session_id=session_id, user_id=user_id,
+    )
     body: dict[str, object] = {"message": message}
     if return_immediately is not None:
         body["configuration"] = {"returnImmediately": return_immediately}
@@ -94,6 +79,10 @@ def _frames(text: str) -> list[dict[str, object]]:
         if line.startswith("data: "):
             found.append(json.loads(line.removeprefix("data: ")))
     return found
+
+
+def _process_part(text: str) -> dict:
+    return {"mediaType": "application/json", "data": {"text": text}}
 
 
 class A2ARouteTest(unittest.TestCase):
@@ -138,42 +127,56 @@ class A2ARouteTest(unittest.TestCase):
         self.assertNotIn("missing", denied.text)
 
     def test_stream_commits_the_working_task_before_the_terminal_frames(self) -> None:
-        client = self._client(executor=fake_executor)
+        first_output = text_output("已核对定义。")
+
+        def executor(data):
+            view = self.store.get_by_message("msg-1")
+            self.store.append_working(view.id, ChannelOutput.model_validate(first_output))
+            return fake_executor(data)
+
+        client = self._client(executor=executor)
         with self.assertLogs("app.a2a", level="INFO") as captured:
             response = client.post("/message:stream", json=_payload(), headers=_headers())
         self.assertEqual(response.status_code, 200)
         self.assertIn("text/event-stream", response.headers["content-type"])
         frames = _frames(response.text)
-        self.assertEqual([set(frame) for frame in frames], [{"task"}, {"artifactUpdate"}, {"statusUpdate"}])
+        self.assertEqual(
+            [set(frame) for frame in frames],
+            [{"task"}, {"artifactUpdate"}, {"artifactUpdate"}, {"statusUpdate"}],
+        )
         task = frames[0]["task"]
         self.assertTrue(task["id"])
         self.assertTrue(task["contextId"])
         self.assertEqual(task["status"]["state"], "TASK_STATE_WORKING")
         self.assertTrue(task["status"]["message"]["messageId"])
         self.assertEqual(task["status"]["message"]["role"], "ROLE_AGENT")
-        self.assertEqual(task["status"]["message"]["parts"], [{"text": WORKING_TEXT}])
-        artifact = frames[1]["artifactUpdate"]
-        self.assertEqual(artifact["taskId"], task["id"])
-        self.assertEqual(artifact["contextId"], task["contextId"])
-        self.assertEqual(artifact["artifact"]["parts"][0]["mediaType"], "application/json")
-        self.assertEqual(artifact["artifact"]["parts"][0]["data"]["status"], "completed")
-        status = frames[2]["statusUpdate"]
+        self.assertEqual(task["status"]["message"]["parts"], [_process_part(WORKING_TEXT)])
+        artifacts = []
+        for frame, expected in zip(frames[1:3], [first_output, text_output("按原文回答。")], strict=True):
+            update = frame["artifactUpdate"]
+            self.assertEqual(update["taskId"], task["id"])
+            self.assertEqual(update["contextId"], task["contextId"])
+            self.assertEqual(update["artifact"]["parts"], [{"mediaType": "application/json", "data": expected}])
+            self.assertEqual(set(update), {"taskId", "contextId", "artifact"})
+            artifacts.append(update["artifact"])
+        self.assertEqual(len({artifact["artifactId"] for artifact in artifacts}), 2)
+        status = frames[-1]["statusUpdate"]
         self.assertEqual(status["taskId"], task["id"])
         self.assertEqual(status["contextId"], task["contextId"])
         self.assertEqual(status["status"]["state"], "TASK_STATE_COMPLETED")
-        self.assertTrue(status["status"]["message"]["messageId"])
-        self.assertEqual(status["status"]["message"]["parts"], [{"text": "按原文回答。"}])
         log = "\n".join(captured.output)
         self.assertIn("agent_id=safety_experience_kb", log)
         self.assertIn("messageId=msg-1", log)
         self.assertIn(f"task.id={task['id']}", log)
-        self.assertIn("trace_id=trace-001", log)
+        self.assertIn(f"trace_id={self.store.get(task['id']).trace_id}", log)
+        self.assertIn("session_id='session-001'", log)
         self.assertIn("state=TASK_STATE_COMPLETED", log)
 
         fetched = client.get(f"/tasks/{task['id']}", headers=_headers())
         self.assertEqual(fetched.status_code, 200)
         self.assertNotIn("history", fetched.json())
-        self.assertEqual(fetched.json()["artifacts"][-1]["artifactId"], artifact["artifact"]["artifactId"])
+        self.assertEqual(fetched.json()["artifacts"], artifacts)
+        self.assertEqual(fetched.json()["status"], status["status"])
         hidden = client.get(f"/tasks/{task['id']}?historyLength=0", headers=_headers())
         self.assertNotIn("history", hidden.json())
 
@@ -207,19 +210,29 @@ class A2ARouteTest(unittest.TestCase):
         task = first.json()["task"]
         self.assertEqual(set(first.json()), {"task"})
         self.assertEqual(task["status"]["state"], "TASK_STATE_INPUT_REQUIRED")
-        self.assertEqual(task["artifacts"][-1]["parts"][0]["data"]["status"], "need_clarify")
+        self.assertEqual(task["status"]["message"]["parts"], [_process_part("请说明是哪一台泵。")])
+        self.assertEqual(task["artifacts"], [])
         replay = client.post("/message:send", json=_payload(question="那台泵检修要注意什么？"), headers=_headers())
         self.assertEqual(replay.json()["task"]["id"], task["id"])
         self.assertEqual(calls["count"], 1)
 
         continued = client.post(
             "/message:send",
-            json=_payload("msg-2", task_id=task["id"], context_id=task["contextId"]),
+            json=_payload("msg-2", task_id=task["id"], session_id="session-002", user_id="user-002"),
             headers=_headers(),
         )
         self.assertEqual(continued.status_code, 200)
         self.assertEqual(continued.json()["task"]["id"], task["id"])
+        self.assertEqual(continued.json()["task"]["contextId"], task["contextId"])
         self.assertEqual(continued.json()["task"]["status"]["state"], "TASK_STATE_COMPLETED")
+        self.assertEqual(calls["count"], 2)
+        changed_binding = client.post(
+            "/message:send",
+            json=_payload("msg-2", session_id="session-002", user_id="user-002"),
+            headers=_headers(),
+        )
+        self.assertEqual(changed_binding.status_code, 400)
+        self.assertEqual(changed_binding.json()["error"]["details"][0]["reason"], "INVALID_ARGUMENT")
         self.assertEqual(calls["count"], 2)
 
         mismatch = client.post(
@@ -236,6 +249,40 @@ class A2ARouteTest(unittest.TestCase):
         )
         self.assertEqual(closed.status_code, 400)
         self.assertEqual(closed.json()["error"]["details"][0]["reason"], "UNSUPPORTED_OPERATION")
+
+    def test_concurrent_replay_keeps_one_execution_and_checks_message_binding(self) -> None:
+        calls = []
+        release = threading.Event()
+        requests = threading.Barrier(2)
+
+        def executor(data):
+            calls.append(data["step_input"]["question"])
+            self.assertTrue(release.wait(5))
+            return fake_executor(data)
+
+        client = self._client(executor=executor)
+
+        def send():
+            requests.wait(5)
+            return client.post("/message:send", json=_payload(return_immediately=True), headers=_headers())
+
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                responses = [pool.submit(send) for _ in range(2)]
+                tasks = [response.result(timeout=5).json()["task"] for response in responses]
+            task_id = tasks[0]["id"]
+            self.assertEqual(tasks[1]["id"], task_id)
+            for payload in (_payload(question="另一条问题"), _payload(task_id="another-a2a-task")):
+                response = client.post("/message:send", json=payload, headers=_headers())
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"]["details"][0]["reason"], "INVALID_ARGUMENT")
+        finally:
+            release.set()
+
+        self.assertEqual(self.service.wait_for(task_id).state, TaskState.COMPLETED)
+        replay = client.post("/message:stream", json=_payload(), headers=_headers())
+        self.assertEqual(_frames(replay.text), [{"task": self.service.as_task(self.store.get(task_id)).wire()}])
+        self.assertEqual(len(calls), 1)
 
     def test_immediate_send_returns_working_and_cancel_drops_the_later_result(self) -> None:
         entered = threading.Event()
@@ -261,16 +308,19 @@ class A2ARouteTest(unittest.TestCase):
         task = started.json()["task"]
         self.assertEqual(task["status"]["state"], "TASK_STATE_WORKING")
         self.assertTrue(entered.wait(2))
+        self.store.append_working(task["id"], ChannelOutput.model_validate(text_output("已核对定义。")))
+        before_cancel = client.get(f"/tasks/{task['id']}", headers=_headers()).json()
+        self.assertEqual(len(before_cancel["artifacts"]), 1)
         canceled = client.post(f"/tasks/{task['id']}:cancel", headers=_headers())
         self.assertEqual(canceled.status_code, 200)
         self.assertEqual(canceled.json()["status"]["state"], "TASK_STATE_CANCELED")
-        self.assertEqual(canceled.json()["status"]["message"]["parts"], [{"text": "任务已取消"}])
+        self.assertEqual(canceled.json()["status"]["message"]["parts"], [_process_part("任务已取消")])
         release.set()
         self.assertTrue(finished.wait(2))
         threading.Event().wait(0.05)
         current = client.get(f"/tasks/{task['id']}", headers=_headers()).json()
         self.assertEqual(current["status"]["state"], "TASK_STATE_CANCELED")
-        self.assertEqual(current["artifacts"], [])
+        self.assertEqual(current["artifacts"], before_cancel["artifacts"])
         again = client.post(f"/tasks/{task['id']}:cancel", headers=_headers())
         self.assertEqual(again.status_code, 200)
         self.assertEqual(again.json()["status"]["message"]["messageId"], canceled.json()["status"]["message"]["messageId"])
@@ -321,6 +371,37 @@ class A2ARouteTest(unittest.TestCase):
             "The specified task ID does not exist or is not accessible",
         )
 
+    def test_channel_payload_errors_and_unregistered_business_template(self) -> None:
+        client = self._client(executor=fake_executor)
+        legacy = _payload("legacy")
+        legacy["message"]["parts"][0]["data"]["schema"] = "lng.station.worker.input/v1"
+        no_business_key = _payload("missing-key")
+        del no_business_key["message"]["parts"][0]["data"]["task_id"]
+        mixed_parts = _payload("mixed-parts")
+        mixed_parts["message"]["parts"].append({"text": "多余的文字"})
+        attachment = _payload("attachment")
+        attachment["message"]["parts"][0]["data"]["file"] = [
+            {"url": "https://files.example/brief.pdf?signature=sample", "mediaType": "application/pdf", "filename": "brief.pdf"}
+        ]
+
+        for payload, reason in (
+            (legacy, "INVALID_ARGUMENT"),
+            (no_business_key, "INVALID_ARGUMENT"),
+            (mixed_parts, "INVALID_ARGUMENT"),
+            (_payload("blank", question="  "), "INVALID_ARGUMENT"),
+            (attachment, "CONTENT_TYPE_NOT_SUPPORTED"),
+            (_payload("business", business_task_id="business-1"), "UNSUPPORTED_OPERATION"),
+        ):
+            msg_id = payload["message"]["messageId"]
+            with self.subTest(msg_id=msg_id):
+                response = client.post("/message:stream", json=payload, headers=_headers())
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"]["details"][0]["reason"], reason)
+                if msg_id == "business":
+                    self.assertIn("registered task-view template", response.json()["error"]["message"])
+                with self.assertRaises(MachineError):
+                    self.store.get_by_message(msg_id)
+
     def test_stream_ignores_return_immediately_and_stops_after_input_required(self) -> None:
         def executor(data: dict) -> object:
             completed = fake_executor(data)
@@ -339,7 +420,12 @@ class A2ARouteTest(unittest.TestCase):
         )
         frames = _frames(response.text)
         self.assertEqual(frames[-1]["statusUpdate"]["status"]["state"], "TASK_STATE_INPUT_REQUIRED")
-        self.assertEqual(len(frames), 3)
+        self.assertEqual(len(frames), 2)
+        status = frames[-1]["statusUpdate"]["status"]
+        self.assertEqual(status["message"]["parts"], [_process_part("请补充设备。")])
+        task = client.get(f"/tasks/{frames[0]['task']['id']}", headers=_headers()).json()
+        self.assertEqual(task["status"], status)
+        self.assertEqual(task["artifacts"], [])
 
     def test_mount_prefix_follows_the_public_url_path(self) -> None:
         application = FastAPI()
@@ -347,25 +433,66 @@ class A2ARouteTest(unittest.TestCase):
             application,
             _settings(a2a_public_url="https://station.local/services/safety-kb"),
             store=self.store,
+            executor=fake_executor,
         )
-        response = TestClient(application).get("/services/safety-kb/.well-known/agent-card.json")
+        client = TestClient(application)
+        base = "/services/safety-kb"
+        response = client.get(f"{base}/.well-known/agent-card.json")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             response.json()["supportedInterfaces"][0]["url"],
             "https://station.local/services/safety-kb",
         )
+        health = client.get(f"{base}/health")
+        self.assertEqual(health.status_code, 200)
+        self.assertEqual(health.json(), {"status": "ok", "service": "lng-safety-kb"})
+        self.assertEqual(client.get("/health").status_code, 404)
+
+        streamed = client.post(
+            f"{base}/message:stream",
+            json=_payload("msg-prefix-stream"),
+            headers=_headers(),
+        )
+        self.assertEqual(streamed.status_code, 200)
+        self.assertIn("text/event-stream", streamed.headers["content-type"])
+        self.assertTrue(streamed.text.startswith("data:"))
+
+        sent = client.post(
+            f"{base}/message:send",
+            json=_payload("msg-prefix-send"),
+            headers=_headers(),
+        )
+        self.assertEqual(sent.status_code, 200)
+        task_id = sent.json()["task"]["id"]
+        fetched = client.get(f"{base}/tasks/{task_id}", headers=_headers())
+        self.assertEqual(fetched.status_code, 200)
+        self.assertEqual(fetched.json()["id"], task_id)
 
     def test_process_start_fails_a_task_left_working(self) -> None:
-        created = self.store.begin("msg-restart", trace_id="trace-001", agent_id="safety_experience_kb")
+        created = self.store.begin("msg-restart", message=_payload("msg-restart")["message"])
         self.store.start(created.task.id)
-        application = FastAPI()
-        mount_a2a(application, _settings(), store=self.store)
+        client = self._client()
         view = self.store.get(created.task.id)
         self.assertEqual(view.state, TaskState.FAILED)
         self.assertEqual(
             view.artifacts[-1]["parts"][0]["data"]["output"]["error"],
             "interrupted_by_restart",
         )
+        task = client.get(f"/tasks/{view.id}", headers=_headers()).json()
+        self.assertEqual(task["status"]["message"]["parts"], [_process_part("任务因服务重启中断")])
+        self.assertEqual(task["artifacts"], [])
+
+    def test_legacy_handle_is_left_for_its_own_profile(self) -> None:
+        created = self.store.begin("legacy-message")
+        before = self.store.start(created.task.id).task
+        client = self._client()
+        for response in (
+            client.get(f"/tasks/{before.id}", headers=_headers()),
+            client.post(f"/tasks/{before.id}:cancel", headers=_headers()),
+            client.post("/message:send", json=_payload("new-message", task_id=before.id), headers=_headers()),
+        ):
+            self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.store.get(before.id), before)
 
     def test_default_execution_uses_the_knowledge_adapter(self) -> None:
         import app.query as query
@@ -394,7 +521,7 @@ class A2ARouteTest(unittest.TestCase):
                 }
             return {
                 "status": "completed",
-                "speech": "分为三级。",
+                "speech": "分为三级。\n出处：《安全细则》第 1 条。",
                 "output": {
                     "answer_status": "answered",
                     "citations": [{"leaf_id": "leaf-1"}],
@@ -428,21 +555,19 @@ class A2ARouteTest(unittest.TestCase):
         answered_task = answered.json()["task"]
         self.assertEqual(answered.status_code, 200)
         self.assertEqual(answered_task["status"]["state"], "TASK_STATE_COMPLETED")
-        self.assertEqual(answered_task["artifacts"][-1]["parts"][0]["data"]["status"], "completed")
-        self.assertEqual(answered_task["status"]["message"]["parts"], [{"text": "分为三级。"}])
+        self.assertEqual(answered_task["artifacts"][-1]["parts"][0]["data"],
+                         text_output("分为三级。\n出处：《安全细则》第 1 条。"))
 
-        delegated_data = delegated.json()["task"]["artifacts"][-1]["parts"][0]["data"]
-        self.assertEqual(delegated.json()["task"]["status"]["state"], "TASK_STATE_COMPLETED")
-        self.assertEqual(delegated_data["status"], "need_delegate")
-        self.assertEqual(delegated_data["delegate_to"], "emergency")
+        deferred_task = delegated.json()["task"]
+        self.assertEqual(deferred_task["status"]["state"], "TASK_STATE_INPUT_REQUIRED")
+        self.assertEqual(deferred_task["status"]["message"]["parts"], [_process_part(DELEGATE_TEXT)])
+        self.assertEqual(deferred_task["artifacts"], [])
+        self.assertEqual(client.get(f"/tasks/{deferred_task['id']}", headers=_headers()).json(), deferred_task)
 
         clarified_task = clarified.json()["task"]
         self.assertEqual(clarified_task["status"]["state"], "TASK_STATE_INPUT_REQUIRED")
-        self.assertEqual(clarified_task["artifacts"][-1]["parts"][0]["data"]["status"], "need_clarify")
-        self.assertEqual(
-            clarified_task["artifacts"][-1]["parts"][0]["data"]["options"],
-            [{"id": "pump-a", "label": "泵 A"}],
-        )
+        self.assertEqual(clarified_task["status"]["message"]["parts"], [_process_part("请说明是哪一台泵。")])
+        self.assertEqual(clarified_task["artifacts"], [])
 
     def test_closing_the_stream_does_not_stop_the_task(self) -> None:
         entered = threading.Event()
@@ -450,33 +575,21 @@ class A2ARouteTest(unittest.TestCase):
 
         def executor(data: dict) -> object:
             entered.set()
-            self.assertTrue(release.wait(2))
+            self.assertTrue(release.wait(5))
             return fake_executor(data)
 
         client = self._client(executor=executor)
-
-        def read_first_frame() -> None:
-            with client.stream("POST", "/message:stream", json=_payload(), headers=_headers()) as response:
-                self.assertEqual(response.status_code, 200)
-                for chunk in response.iter_text():
-                    if "TASK_STATE_WORKING" in chunk:
-                        break
-
-        reader = threading.Thread(target=read_first_frame)
-        reader.start()
-        self.assertTrue(entered.wait(2))
-        reader.join(2)
-        self.assertFalse(reader.is_alive())
-        self.assertEqual(self.store.get_by_message("msg-1").state, TaskState.WORKING)
-        release.set()
-        settled = self.store.get_by_message("msg-1")
-        for _ in range(50):
-            settled = self.store.get_by_message("msg-1")
-            if settled.state is TaskState.COMPLETED and settled.artifacts:
-                break
-            threading.Event().wait(0.02)
+        try:
+            frames = disconnect_stream(client.app, _payload(), after=lambda frame: "task" in frame)
+            task_id = frames[0]["task"]["id"]
+            self.assertTrue(entered.wait(2))
+            self.assertEqual(self.store.get_by_message("msg-1").state, TaskState.WORKING)
+        finally:
+            release.set()
+        settled = self.service.wait_for(task_id)
         self.assertEqual(settled.state, TaskState.COMPLETED)
-        self.assertTrue(settled.artifacts)
+        fetched = client.get(f"/tasks/{task_id}", headers=_headers()).json()
+        self.assertEqual(fetched["artifacts"], self.service.as_task(settled).wire()["artifacts"])
 
     def test_send_wait_does_not_block_health(self) -> None:
         def executor(data: dict) -> object:
@@ -518,4 +631,4 @@ class A2ARouteTest(unittest.TestCase):
 class RouteRequestShapeTest(unittest.TestCase):
     def test_send_request_model_accepts_the_route_payload(self) -> None:
         parsed = SendMessageRequest.model_validate(_payload())
-        self.assertEqual(parsed.message.parts[0].data["trace_id"], "trace-001")
+        self.assertEqual(parsed.message.parts[0].data["session_id"], "session-001")

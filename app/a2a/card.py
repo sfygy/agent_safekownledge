@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.a2a.models import AgentCapabilities, AgentCard, AgentInterface, AgentSkill
+from app.a2a.models import JSON_MEDIA_TYPE, AgentCapabilities, AgentCard, AgentInterface, AgentSkill
 from app.config import Settings
 
 CARD_CACHE_CONTROL = "no-store"
@@ -13,22 +13,26 @@ def build_agent_card(settings: Settings) -> AgentCard:
     url = settings.a2a_public_url.strip().rstrip("/") or _DEFAULT_PUBLIC_URL
     card = AgentCard(
         name="安全经验知识库",
-        description="检索安全经验知识，核对证据并回答知识问题",
+        description=(
+            "回答 LNG 接收站的安全作业规定、风险概念和事故案例，提供原文及出处。"
+            "用户问动火审批、受限空间、能量隔离、逸散性泄漏、风险分级或设备检修规定时，交给它。"
+            "能力限于安全知识问答，现场应急办理、实时数据查询、设备控制和 DCS 写入由场站流程负责。"
+        ),
         version="0.1.0",
         supportedInterfaces=[
             AgentInterface(url=url, protocolBinding="HTTP+JSON", protocolVersion="1.0")
         ],
         capabilities=AgentCapabilities(),
-        defaultInputModes=["application/json"],
-        defaultOutputModes=["application/json"],
+        defaultInputModes=[JSON_MEDIA_TYPE],
+        defaultOutputModes=[JSON_MEDIA_TYPE],
         skills=[
             AgentSkill(
                 id="safety_experience_kb",
                 name="安全经验知识问答",
-                description="根据问句检索现行安全条款、案例和定义，核对原文后返回答案和出处",
+                description="供大脑探活，能力为安全知识文字问答",
                 tags=["knowledge_qa", "safety"],
-                inputModes=["application/json"],
-                outputModes=["application/json"],
+                inputModes=[JSON_MEDIA_TYPE],
+                outputModes=[JSON_MEDIA_TYPE],
             )
         ],
     )

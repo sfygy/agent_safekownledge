@@ -13,8 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
-from contextlib import redirect_stdout
-from itertools import chain, repeat
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -30,7 +29,7 @@ from app.config import Settings
 from app.l2.models import PlanConstraints, PlanSource, PlanStep, StepType, TaskPlan
 from app.question_pipeline import clarify_result, understand_question
 from app.query import out_of_scope_result
-from scripts import run_brain_a2a
+from scripts import run_brain_a2a, run_gate_d2_sse_verify, verify_brain_a2a
 
 
 TOKEN = "phase1-bearer-token"
@@ -96,7 +95,7 @@ def _executor(data: dict[str, Any]) -> Any:
             return out_of_scope_result(question)
         return {
             "status": "completed",
-            "speech": "突发性泄漏是一种突然发生的泄漏。",
+            "speech": "突发性泄漏是一种\u2028突然发生的泄漏。\n出处：《测试规程》1.1。",
             "output": {
                 "answer_status": "answered",
                 "question_type": "概念原理类",
@@ -169,140 +168,126 @@ class BrainA2ASmokeTest(unittest.TestCase):
         self.assertNotIn("import app", source)
         self.assertNotIn("from app", source)
 
-    def test_worker_message_matches_brain_contract(self) -> None:
-        message = run_brain_a2a.build_worker_message("brain-qa-001", "什么是突发性泄漏？", user_id="operator-001")
-        self.assertNotIn("card_reply", json.dumps(message))
-        data = message["parts"][0]["data"]
-        self.assertEqual(data["schema"], "lng.station.worker.input/v1")
-        self.assertEqual(data["step_input"], {"mode": "answer", "question": "什么是突发性泄漏？"})
-        self.assertEqual(message["role"], "ROLE_USER")
+    def test_channel_message_matches_brain_contract(self) -> None:
+        message = run_brain_a2a.build_channel_message("brain-qa-001", "什么是突发性泄漏？", user_id="operator-001")
+        self.assertEqual(message, {
+            "messageId": "brain-qa-001",
+            "role": "ROLE_USER",
+            "parts": [{
+                "mediaType": "application/json",
+                "data": {
+                    "schema": "lng.station.channel.input/v1",
+                    "session_id": "",
+                    "task_id": None,
+                    "user_id": "operator-001",
+                    "text": "什么是突发性泄漏？",
+                    "file": [],
+                },
+            }],
+        })
 
-    def test_completed_worker_is_not_a_plan(self) -> None:
-        self.assertFalse(
-            run_brain_a2a.is_plan(
-                {"schema": run_brain_a2a.OUTPUT_SCHEMA, "status": "completed", "output": {"kind": "task_plan"}}
-            )
-        )
-        with self.assertRaises(Exception) as caught:
-            run_brain_a2a.assess_l2_plans(
-                "T08",
-                [
-                    {
-                        "schema": run_brain_a2a.OUTPUT_SCHEMA,
-                        "status": "task_path",
-                        "output": {
-                            "schema": "lng.local.task_plan/v1",
-                            "kind": "task_plan",
-                            "plan_source": "rule_fallback",
-                            "fallback_reason": "planner_unavailable",
-                            "steps": [{"step_id": "kw", "action": "search_keywords"}],
-                        },
-                    }
-                ],
-                require_llm_plan=True,
-            )
-        self.assertIn("规则降级", str(caught.exception))
-
-    def test_live_http_smoke_passes(self) -> None:
-        buffer = io.StringIO()
-        with redirect_stdout(buffer):
-            code = run_brain_a2a.main(
-                [
-                    "--base-url",
-                    self.base_url,
-                    "--token",
-                    TOKEN,
-                    "--expect-status",
-                    "completed",
-                    "--require-llm-plan",
-                    "--timeout",
-                    "10",
-                ]
-            )
-        payload = json.loads(buffer.getvalue())
-        self.assertEqual(code, 0, buffer.getvalue())
-        self.assertTrue(payload["ok"])
-        self.assertEqual(payload["checks"]["T02"]["rejected"], 401)
-        self.assertEqual(payload["checks"]["T04"]["answer_status"], "answered")
-        self.assertEqual(payload["checks"]["T05"]["frames"] >= 3, True)
-        self.assertEqual(payload["checks"]["T08"]["stream"]["plan_source"], "llm")
-        self.assertFalse(payload["checks"]["T08"]["stream"]["executor_proven"])
-        self.assertEqual(payload["checks"]["B01"]["continued_state"], "TASK_STATE_COMPLETED")
-        self.assertEqual(payload["checks"]["B02"]["delegate_to"], "emergency")
-        self.assertEqual(payload["checks"]["B03"]["completed_cancel"], 400)
-        self.assertTrue(any("节点 6" in item for item in payload["limits"]))
-
-    def test_live_http_smoke_passes_when_primary_task_needs_clarification(self) -> None:
+    def _run_independent(self, *extra: str) -> tuple[int, dict[str, Any], str]:
         with redirect_stdout(io.StringIO()) as output:
-            code = run_brain_a2a.main(
-                [
-                    "--base-url", self.base_url,
-                    "--token", TOKEN,
-                    "--timeout", "10",
-                    "--question", "那台泵检修要注意什么？",
-                    "--expect-status", "need_clarify",
-                ]
-            )
-        payload = json.loads(output.getvalue())
-        self.assertEqual(code, 0, output.getvalue())
-        self.assertEqual(payload["checks"]["T04"]["state"], "TASK_STATE_INPUT_REQUIRED")
-        self.assertFalse(payload["checks"]["T08"]["applicable"])
-        self.assertEqual(payload["checks"]["B03"]["completed_cancel"], 400)
-
-    def _run_with_plan_sources(self, sources: list[str], *extra: str) -> tuple[int, dict[str, Any], str]:
-        plans: list[TaskPlan] = []
-        for source in sources:
-            plan = _plan("什么是突发性泄漏？")
-            if source == "rule_fallback":
-                plan = plan.model_copy(
-                    update={
-                        "plan_source": PlanSource.RULE_FALLBACK,
-                        "fallback_reason": "planner_unavailable",
-                    }
-                )
-            plans.append(plan)
-        buffer = io.StringIO()
-        with patch(f"{__name__}._plan", side_effect=chain(plans, repeat(plans[-1]))):
-            with redirect_stdout(buffer):
-                code = run_brain_a2a.main(
-                    ["--base-url", self.base_url, "--token", TOKEN, "--timeout", "10", *extra]
-                )
-        text = buffer.getvalue()
+            code = run_brain_a2a.main(["--base-url", self.base_url, "--token", TOKEN, "--timeout", "10", *extra])
+        text = output.getvalue()
         return code, json.loads(text), text
 
-    def test_default_accepts_mixed_plan_sources_and_continues(self) -> None:
-        code, payload, text = self._run_with_plan_sources(["llm", "rule_fallback"])
+    def test_live_independent_http_smoke_passes(self) -> None:
+        code, payload, text = self._run_independent("--expect-status", "completed")
         self.assertEqual(code, 0, text)
         self.assertTrue(payload["ok"])
-        self.assertNotEqual(payload["checks"]["T04"]["task_id"], payload["checks"]["T05"]["task_id"])
-        self.assertEqual(payload["checks"]["T06"]["state"], "TASK_STATE_COMPLETED")
-        send_plan = payload["checks"]["T08"]["send"]
-        stream_plan = payload["checks"]["T08"]["stream"]
-        self.assertEqual(send_plan["plan_source"], "llm")
-        self.assertIsNone(send_plan["fallback_reason"])
-        self.assertEqual(stream_plan["plan_source"], "rule_fallback")
-        self.assertEqual(stream_plan["fallback_reason"], "planner_unavailable")
-        self.assertFalse(send_plan["executor_proven"])
-        self.assertFalse(stream_plan["executor_proven"])
-        self.assertEqual(payload["checks"]["B01"]["continued_state"], "TASK_STATE_COMPLETED")
-        self.assertEqual(payload["checks"]["B02"]["delegate_to"], "emergency")
-        self.assertEqual(payload["checks"]["B03"]["completed_cancel"], 400)
+        checks = payload["checks"]
+        self.assertEqual(checks["T02"]["rejected"], 401)
+        self.assertEqual(checks["E01"]["invalid_channel_input"], 400)
+        self.assertEqual(checks["E04"]["business_template_required"], 400)
+        self.assertEqual(checks["T04"]["artifacts"], 1)
+        self.assertGreater(checks["T05"]["progress_messages"], 0)
+        self.assertNotEqual(checks["T04"]["task_id"], checks["T05"]["task_id"])
+        self.assertEqual(checks["T06"]["task_id"], checks["T05"]["task_id"])
+        self.assertEqual(checks["T07"]["task_id"], checks["T04"]["task_id"])
+        self.assertEqual(checks["T09"]["state"], "TASK_STATE_COMPLETED")
+        self.assertEqual(checks["T09"]["artifacts"], 1)
+        self.assertEqual(checks["B01"]["continued_state"], "TASK_STATE_COMPLETED")
+        self.assertEqual(checks["B02"]["observed_state"], "TASK_STATE_INPUT_REQUIRED")
+        self.assertIn("超出", checks["B02"]["reason"])
+        self.assertEqual(checks["B03"]["completed_cancel"], 400)
+        self.assertTrue(any("节点 6/7" in item for item in payload["limits"]))
+        self.assertNotIn(TOKEN, text)
+        self.assertNotIn("plan_source", text)
 
-    def test_require_llm_plan_rejects_each_task_independently(self) -> None:
-        cases = (
-            ["llm", "rule_fallback"],
-            ["rule_fallback", "llm"],
-        )
-        for sources in cases:
-            with self.subTest(sources=sources):
-                code, payload, text = self._run_with_plan_sources(sources, "--require-llm-plan")
-                self.assertEqual(code, 1, text)
-                self.assertFalse(payload["ok"])
-                self.assertEqual(payload["failed_check"], "T08")
-                self.assertIn("规则降级", payload["error"])
-                self.assertIn("planner_unavailable", payload["error"])
-                self.assertEqual(payload["checks"]["T06"]["state"], "TASK_STATE_COMPLETED")
-                self.assertNotIn("T08", payload["checks"])
-                self.assertNotIn("B01", payload["checks"])
-                self.assertNotIn("B02", payload["checks"])
-                self.assertNotIn("B03", payload["checks"])
+    def test_live_independent_smoke_accepts_plain_text_clarification(self) -> None:
+        code, payload, text = self._run_independent("--question", "那台泵检修要注意什么？", "--expect-status", "need_clarify")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(payload["checks"]["T04"]["state"], "TASK_STATE_INPUT_REQUIRED")
+        self.assertEqual(payload["checks"]["T04"]["artifacts"], 0)
+        self.assertEqual(payload["checks"]["T06"]["state"], "TASK_STATE_INPUT_REQUIRED")
+
+    def test_live_repository_client_smoke_passes(self) -> None:
+        with patch.dict("os.environ", {"A2A_BEARER_TOKEN": TOKEN}):
+            with redirect_stdout(io.StringIO()) as output:
+                code = verify_brain_a2a.main(["--base-url", self.base_url, "--timeout", "10"])
+        payload = json.loads(output.getvalue())
+        self.assertEqual(code, 0, output.getvalue())
+        self.assertEqual(payload["checks"]["stream_and_get"]["source_lines"], 1)
+        pending = payload["checks"]["clarify_and_replay"]
+        continued = payload["checks"]["continue_task"]
+        self.assertEqual(pending["task_id"], continued["task_id"])
+        self.assertEqual(continued["state"], "TASK_STATE_COMPLETED")
+
+    def test_live_gate_d2_verifier_compares_get_and_sse(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, patch.dict("os.environ", {"A2A_BEARER_TOKEN": TOKEN}):
+            capture = Path(temporary) / "capture.json"
+            with redirect_stdout(io.StringIO()) as output:
+                code = run_gate_d2_sse_verify.main(["--base-url", self.base_url, "--capture", str(capture)])
+            payload = json.loads(output.getvalue())
+            self.assertEqual(code, 0, output.getvalue())
+            self.assertTrue(payload["ok"])
+            self.assertGreaterEqual(payload["progress_messages"], 2)
+            evidence = json.loads(capture.read_text(encoding="utf-8"))
+            self.assertEqual(evidence["frame_count"], len(evidence["frames"]))
+            self.assertNotIn(TOKEN, capture.read_text(encoding="utf-8"))
+
+    def test_old_plan_options_explain_wire_limit_before_connecting(self) -> None:
+        cases = [
+            (run_brain_a2a.main, "--require-llm-plan"),
+            (verify_brain_a2a.main, "--expect-l2-plan"),
+        ]
+        for run, flag in cases:
+            with self.subTest(flag=flag), redirect_stderr(io.StringIO()) as error:
+                with self.assertRaises(SystemExit) as caught:
+                    run(["--base-url", self.base_url, flag])
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn("channel.output/v1", error.getvalue())
+
+
+class _TextChunks:
+    def __init__(self, chunks: list[str]) -> None:
+        self._chunks = chunks
+
+    def iter_text(self):
+        yield from self._chunks
+
+
+class SseFramingTest(unittest.TestCase):
+    def test_parse_sse_accepts_lf_crlf_and_bare_cr(self) -> None:
+        frame = {"task": {"id": "t-1", "contextId": "c-1"}, "text": "读取\u2028依据"}
+        encoded = json.dumps(frame, ensure_ascii=False)
+        for name, separator in (("lf", "\n"), ("crlf", "\r\n"), ("cr", "\r")):
+            with self.subTest(separator=name):
+                body = f": ping{separator}{separator}data: {encoded}{separator}{separator}"
+                parsed = list(run_brain_a2a.parse_sse(_TextChunks([body]), ""))
+                self.assertEqual(parsed, [frame])
+
+    def test_bare_cr_and_crlf_survive_chunk_boundaries(self) -> None:
+        frame = {"ok": True}
+        encoded = json.dumps(frame)
+        cases = {
+            "cr": [f"data: {encoded}\r", "\r"],
+            "crlf": [f"data: {encoded}\r", "\n\r\n"],
+        }
+        for name, chunks in cases.items():
+            with self.subTest(separator=name):
+                self.assertEqual(list(run_brain_a2a.parse_sse(_TextChunks(chunks), "")), [frame])
+
+    def test_unterminated_cr_line_is_not_a_frame(self) -> None:
+        self.assertEqual(list(run_brain_a2a.parse_sse(_TextChunks(['data: {"n": 1}\r']), "")), [])

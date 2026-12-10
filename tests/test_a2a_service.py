@@ -9,35 +9,15 @@ from pathlib import Path
 
 from app.a2a.adapter import WorkerAdaptation
 from app.a2a.machine import TaskState
-from app.a2a.models import SendMessageRequest
+from app.a2a.models import ChannelOutput, SendMessageRequest, wire_dump
 from app.a2a.service import TaskService, fake_executor
 from app.a2a.store import SqliteTaskStore
+from tests.a2a_fixtures import channel_message, text_output
 
 
 def _request(message_id: str = "msg-1") -> SendMessageRequest:
     return SendMessageRequest.model_validate(
-        {
-            "message": {
-                "messageId": message_id,
-                "role": "ROLE_USER",
-                "parts": [
-                    {
-                        "mediaType": "application/json",
-                        "data": {
-                            "schema": "lng.station.worker.input/v1",
-                            "trace_id": "trace-001",
-                            "actor": {"user_id": "user-001"},
-                            "contract": {"intent": "knowledge_qa"},
-                            "step_input": {
-                                "mode": "answer",
-                                "question": "什么是逸散性泄漏？",
-                                "question_type": "概念原理类",
-                            },
-                        },
-                    }
-                ],
-            }
-        }
+        {"message": channel_message(message_id, "什么是逸散性泄漏？")}
     )
 
 
@@ -86,8 +66,40 @@ class TaskServiceTest(unittest.TestCase):
                 break
             threading.Event().wait(0.02)
         self.assertEqual(stored.state, TaskState.COMPLETED)
-        self.assertEqual(stored.artifacts[-1]["parts"][0]["data"]["status"], "completed")
+        self.assertEqual(stored.artifacts[-1]["parts"][0]["data"], text_output("按原文回答。"))
         self.assertEqual(self.calls, 1)
+
+    def test_multiple_full_artifacts_are_committed_before_delivery(self) -> None:
+        submission = self.service.submit(_request())
+        task_id = submission.view.id
+        reader = SqliteTaskStore(self.path)
+        self.addCleanup(reader.close)
+        events = self.service.iter_events(submission)
+        self.addCleanup(events.close)
+        opened = wire_dump(next(events))["task"]
+        self.assertEqual(opened, self.service.as_task(reader.get(task_id)).wire())
+
+        expected = []
+        for text in ("第一份答复。", "第二份答复。"):
+            data = text_output(text)
+            self.store.append_working(task_id, ChannelOutput.model_validate(data))
+            update = wire_dump(next(events))["artifactUpdate"]
+            artifact = update["artifact"]
+            self.assertEqual(update["taskId"], task_id)
+            self.assertEqual(update["contextId"], opened["contextId"])
+            self.assertEqual(artifact["parts"], [{"mediaType": "application/json", "data": data}])
+            expected.append(artifact)
+            committed = reader.get(task_id)
+            self.assertEqual(committed.state, TaskState.WORKING)
+            self.assertEqual(self.service.as_task(committed).wire()["artifacts"], expected)
+
+        self.service.run(task_id, submission.data)
+        final = [wire_dump(event) for event in events]
+        expected.append(final[0]["artifactUpdate"]["artifact"])
+        snapshot = self.service.as_task(reader.get(task_id)).wire()
+        self.assertEqual(snapshot["artifacts"], expected)
+        self.assertEqual(len({artifact["artifactId"] for artifact in expected}), 3)
+        self.assertEqual(final[-1]["statusUpdate"]["status"], snapshot["status"])
 
     def test_rejected_artifact_still_fails_the_task(self) -> None:
         def executor(data: dict) -> WorkerAdaptation:
@@ -109,4 +121,5 @@ class TaskServiceTest(unittest.TestCase):
         self.assertEqual(data["output"], {"error": "worker_failed"})
         self.assertEqual(data["speech"], "这一步没有完成。")
         self.assertNotIn("secret", str(view.artifacts))
-        self.assertEqual(service.as_task(view).status.message.parts[0].text, "这一步没有完成。")
+        self.assertEqual(service.as_task(view).status.message.parts[0].data, {"text": "这一步没有完成。"})
+        self.assertEqual(service.as_task(view).artifacts, [])

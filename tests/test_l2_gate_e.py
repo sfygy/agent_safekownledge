@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import unittest
-import json
 import tempfile
 from dataclasses import replace
 from pathlib import Path
@@ -14,6 +13,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.a2a.adapter import adapt_worker
+from app.a2a.client import A2AClient, channel_message
+from app.a2a.models import CHANNEL_OUTPUT_SCHEMA
 from app.a2a.router import mount_a2a
 from app.a2a.store import SqliteTaskStore
 from app.config import load_settings
@@ -546,7 +547,7 @@ class GateETest(unittest.TestCase):
         self.assertEqual(states[-1], "done")
         self.assertEqual(states.count("running"), states.count("done"))
 
-    def test_simulated_brain_stream_publishes_plan_before_terminal_result(self) -> None:
+    def test_simulated_brain_stream_reports_progress_before_text_result(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         store = SqliteTaskStore(Path(temporary.name) / "gate_e.sqlite")
@@ -576,59 +577,32 @@ class GateETest(unittest.TestCase):
 
         application = FastAPI()
         mount_a2a(application, settings, store=store, executor=executor)
-        client = TestClient(application)
-        response = client.post(
-            "/message:stream",
-            json={
-                "message": {
-                    "messageId": "gate-e-stream",
-                    "role": "ROLE_USER",
-                    "parts": [
-                        {
-                            "mediaType": "application/json",
-                            "data": {
-                                "schema": "lng.station.worker.input/v1",
-                                "actor": {"user_id": "simulated-brain"},
-                                "contract": {"intent": "knowledge_qa"},
-                                "step_input": {"mode": "answer", "question": "LNG是什么"},
-                            },
-                        }
-                    ],
-                }
-            },
-            headers={"A2A-Version": "1.0"},
-        )
+        with TestClient(application) as http:
+            client = A2AClient(http=http, token=settings.a2a_bearer_token)
+            received = client.stream_task(channel_message("gate-e-stream", "LNG是什么", user_id="simulated-brain"))
+        self.assertIsNone(received.recovery_error)
+        self.assertFalse(received.recovered)
+        task = received.task
+        assert task is not None
+        self.assertEqual(task["status"]["state"], "TASK_STATE_COMPLETED")
+        self.assertEqual(len(task["artifacts"]), 1)
+        output = task["artifacts"][0]["parts"][0]["data"]
+        self.assertEqual(output["schema"], CHANNEL_OUTPUT_SCHEMA)
+        self.assertIsNone(output["task_id"])
+        self.assertIn("LNG是液化天然气。", output["blocks"][0]["content"])
+        result_index = next(index for index, frame in enumerate(received.frames) if "artifactUpdate" in frame)
+        progress = [
+            frame["statusUpdate"]["status"]["message"]["parts"][0]["data"]["text"]
+            for frame in received.frames[1:result_index]
+            if "statusUpdate" in frame and frame["statusUpdate"]["status"].get("message")
+        ]
+        self.assertTrue(progress)
+        self.assertTrue(all(progress))
 
-        frames = [
-            json.loads(line.removeprefix("data: "))
-            for line in response.text.splitlines()
-            if line.startswith("data: ")
-        ]
-        artifacts = [
-            frame["artifactUpdate"]["artifact"]
-            for frame in frames
-            if isinstance(frame.get("artifactUpdate"), dict)
-        ]
-        payloads = [artifact["parts"][0]["data"] for artifact in artifacts]
-        schemas = [payload.get("schema") for payload in payloads]
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("lng.station.worker.output/v1", schemas)
-        plan_index = next(
-            index
-            for index, payload in enumerate(payloads)
-            if payload.get("output", {}).get("kind") == "task_plan"
-        )
-        progress_index = next(
-            index for index, payload in enumerate(payloads) if payload.get("schema") == "lng.local.task_progress/v0"
-        )
-        terminal_index = next(
-            index
-            for index, payload in enumerate(payloads)
-            if payload.get("status") == "completed"
-        )
+        internal = [item["parts"][0]["data"] for item in store.get(task["id"]).artifacts]
+        plan_index = next(i for i, data in enumerate(internal) if data.get("output", {}).get("kind") == "task_plan")
+        progress_index = next(i for i, data in enumerate(internal) if data["schema"] == "lng.local.task_progress/v0")
         self.assertLess(plan_index, progress_index)
-        self.assertLess(progress_index, terminal_index)
-        self.assertEqual(frames[-1]["statusUpdate"]["status"]["state"], "TASK_STATE_COMPLETED")
 
 
 if __name__ == "__main__":

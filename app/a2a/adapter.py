@@ -1,8 +1,7 @@
-"""Map a station worker payload onto one knowledge-base answer.
+"""Adapt the station channel to the knowledge-base worker.
 
-The A2A envelope and task identifiers stay outside this module. Callers pass
-the worker ``data`` object and receive worker output plus the A2A 1.0 task
-state that output enters.
+The worker still receives its own data object and returns worker output plus
+the task state. The A2A service owns the envelope and task identifiers.
 """
 
 from __future__ import annotations
@@ -15,6 +14,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.a2a.machine import TaskState
+from app.a2a.models import CHANNEL_OUTPUT_SCHEMA, ChannelInput, ChannelOutput, TextBlock
 from app.agent_invoke import StepInput
 
 
@@ -28,6 +28,10 @@ class WorkerInputError(ValueError):
     """The worker payload cannot be executed."""
 
 
+class ChannelFileNotSupported(WorkerInputError):
+    """The knowledge-base endpoint has no attachment consumer."""
+
+
 @dataclass(frozen=True)
 class WorkerAdaptation:
     """One finished worker step and the A2A 1.0 task state it enters."""
@@ -38,11 +42,54 @@ class WorkerAdaptation:
     actor: dict[str, Any]
 
 
+def channel_to_worker(channel: ChannelInput, *, trace_id: str) -> dict[str, Any]:
+    """Translate only the current user's supported input to the worker."""
+
+    if channel.file:
+        raise ChannelFileNotSupported("安全经验知识问答不支持附件")
+    if channel.text is None or not channel.text.strip():
+        raise WorkerInputError("text 必须包含问句")
+    if not channel.user_id.strip() or (channel.task_id is not None and not channel.task_id.strip()):
+        raise WorkerInputError("user_id 和非空 task_id 必须包含有效字符")
+    return {
+        "schema": INPUT_SCHEMA,
+        "trace_id": trace_id,
+        "actor": {"user_id": channel.user_id},
+        "contract": {},
+        "step_input": {"mode": "answer", "question": channel.text},
+    }
+
+
 def validate_worker_input(data: Mapping[str, Any]) -> tuple[str | None, dict[str, Any]]:
-    """Raise ``WorkerInputError`` before a task is stored. This does not answer."""
+    """Validate the internal inputs before storing a task."""
 
     _step, trace_id, actor = _validated_input(data)
     return trace_id, actor
+
+
+def channel_answer(worker: Mapping[str, Any], *, business_task_id: str | None) -> ChannelOutput:
+    """Use the worker's rendered answer, including its verified source lines."""
+
+    if business_task_id is not None:
+        raise ValueError("办理业务任务需要登记任务视图模板")
+    return ChannelOutput(
+        schema=CHANNEL_OUTPUT_SCHEMA,
+        task_id=business_task_id,
+        blocks=[TextBlock(type="text", style="body", content=worker["speech"])],
+    )
+
+
+def worker_progress_text(data: Mapping[str, Any]) -> str | None:
+    """Use existing progress milestones for process messages."""
+
+    schema = data.get("schema")
+    if schema != "lng.local.task_progress/v0" and (
+        schema != OUTPUT_SCHEMA or data.get("status") not in ("task_path", "progress")
+    ):
+        return None
+    progress = data.get("progress")
+    milestone = progress.get("milestone") if isinstance(progress, dict) else None
+    return milestone if isinstance(milestone, str) and milestone.strip() else None
 
 
 Publish = Callable[[dict[str, Any]], None]
@@ -220,7 +267,7 @@ def _adapt_result(result: Any) -> tuple[TaskState, dict[str, Any]]:
         if output.get("answer_status") == "out_of_scope":
             delegate = output.get("suggest_intent")
             delegate_to = delegate if isinstance(delegate, str) and delegate else None
-            return TaskState.COMPLETED, _artifact("need_delegate", output, speech, options, delegate_to)
+            return TaskState.INPUT_REQUIRED, _artifact("need_delegate", output, speech, options, delegate_to)
         return TaskState.COMPLETED, _artifact("completed", output, speech, options, None)
     if status == "need_clarify":
         clarify_output = output if isinstance(output, dict) else {}

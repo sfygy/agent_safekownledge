@@ -32,9 +32,17 @@ from app.a2a.machine import (
     mark_started,
     new_submitted_task,
 )
+from app.a2a.models import (
+    CHANNEL_INPUT_SCHEMA,
+    JSON_MEDIA_TYPE,
+    ChannelOutput,
+    status_message,
+    wire_dump,
+)
 
 _SECRET_KEYS = {"authorization", "bearer"}
 _CANCEL_TEXT = "任务已取消"
+WORKING_TEXT = "正在检索安全经验知识。"
 
 
 class TaskStore(Protocol):
@@ -53,13 +61,27 @@ class TaskStore(Protocol):
 
     def start(self, task_id: str) -> Step: ...
 
-    def finish(self, task_id: str, outcome: TaskState, artifact: dict) -> Step: ...
+    def finish(
+        self,
+        task_id: str,
+        outcome: TaskState,
+        artifact: dict,
+        *,
+        channel_output: ChannelOutput | None = None,
+        status_text: str | None = None,
+    ) -> Step: ...
 
-    def append_working(self, task_id: str, artifact: dict) -> Step: ...
+    def append_working(
+        self,
+        task_id: str,
+        artifact: dict | ChannelOutput,
+        *,
+        status_text: str | None = None,
+    ) -> Step: ...
 
     def cancel(self, task_id: str) -> Step: ...
 
-    def recover_interrupted(self) -> tuple[TaskView, ...]: ...
+    def recover_interrupted(self, *, channel_only: bool = False) -> tuple[TaskView, ...]: ...
 
     def get(self, task_id: str) -> TaskView: ...
 
@@ -76,6 +98,7 @@ class _Stored:
     error_code: str | None
     created_at: str
     updated_at: str
+    channel: dict | None = None
 
 
 def _now() -> str:
@@ -101,6 +124,18 @@ def _cancel_message(task: _Task, message_id: str) -> dict:
         "contextId": task.context_id,
         "parts": [{"text": _CANCEL_TEXT}],
     }
+
+
+def _channel_data(message: dict | None) -> dict | None:
+    if message is None:
+        return None
+    parts = message.get("parts")
+    if not isinstance(parts, list) or len(parts) != 1 or not isinstance(parts[0], dict):
+        return None
+    data = parts[0].get("data")
+    if isinstance(data, dict) and data.get("schema") == CHANNEL_INPUT_SCHEMA:
+        return data
+    return None
 
 
 class SqliteTaskStore:
@@ -190,30 +225,50 @@ class SqliteTaskStore:
                     write=True,
                 )
             except sqlite3.IntegrityError:
-                winner = self._message_task_id(message_id)
+                winner = self._message_row(message_id)
                 if winner is None:
                     raise
-                return Step("replayed", self._load_view(winner))
+                return self._replay(winner, task_id, context_id, message)
 
     def start(self, task_id: str) -> Step:
         with self._lock:
             return self._transaction(lambda: self._start(task_id), write=True)
 
-    def finish(self, task_id: str, outcome: TaskState, artifact: dict) -> Step:
+    def finish(
+        self,
+        task_id: str,
+        outcome: TaskState,
+        artifact: dict,
+        *,
+        channel_output: ChannelOutput | None = None,
+        status_text: str | None = None,
+    ) -> Step:
         _reject_secrets(artifact)
         with self._lock:
-            return self._transaction(lambda: self._finish(task_id, outcome, artifact), write=True)
+            return self._transaction(
+                lambda: self._finish(task_id, outcome, artifact, channel_output, status_text),
+                write=True,
+            )
 
-    def append_working(self, task_id: str, artifact: dict) -> Step:
-        _reject_secrets(artifact)
+    def append_working(
+        self,
+        task_id: str,
+        artifact: dict | ChannelOutput,
+        *,
+        status_text: str | None = None,
+    ) -> Step:
+        if isinstance(artifact, dict):
+            _reject_secrets(artifact)
         with self._lock:
-            return self._transaction(lambda: self._append_working(task_id, artifact), write=True)
+            return self._transaction(
+                lambda: self._append_working(task_id, artifact, status_text), write=True
+            )
 
     def cancel(self, task_id: str) -> Step:
         with self._lock:
             return self._transaction(lambda: self._cancel(task_id), write=True)
 
-    def recover_interrupted(self) -> tuple[TaskView, ...]:
+    def recover_interrupted(self, *, channel_only: bool = False) -> tuple[TaskView, ...]:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT id FROM tasks WHERE state IN (?, ?) ORDER BY created_at, id",
@@ -222,7 +277,7 @@ class SqliteTaskStore:
             task_ids = [row["id"] for row in rows]
         changed: list[TaskView] = []
         for task_id in task_ids:
-            view = self._recover_one(task_id)
+            view = self._recover_one(task_id, channel_only=channel_only)
             if view is not None:
                 changed.append(view)
         return tuple(changed)
@@ -235,9 +290,9 @@ class SqliteTaskStore:
         with self._lock:
             return self._transaction(lambda: self._load_message_view(message_id), write=False)
 
-    def _recover_one(self, task_id: str) -> TaskView | None:
+    def _recover_one(self, task_id: str, *, channel_only: bool) -> TaskView | None:
         with self._lock:
-            return self._transaction(lambda: self._recover(task_id), write=True)
+            return self._transaction(lambda: self._recover(task_id, channel_only), write=True)
 
     def _transaction(self, work: Callable[[], Step | TaskView | None], *, write: bool):
         self._conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
@@ -259,71 +314,150 @@ class SqliteTaskStore:
         trace_id: str | None,
         message: dict | None,
     ) -> Step:
-        existing = self._message_task_id(message_id)
+        existing = self._message_row(message_id)
         if existing is not None:
-            return Step("replayed", self._load_view(existing))
+            return self._replay(existing, task_id, context_id, message)
+        channel = _channel_data(message)
         if not task_id:
             task = new_submitted_task(self._ids, message_id, context_id)
             now = _now()
             self._insert_task(task, agent_id, trace_id, now)
             self._insert_message(task, message_id, message)
-            stored = _Stored(task, None, agent_id, trace_id, False, None, now, now)
+            stored = _Stored(task, None, agent_id, trace_id, False, None, now, now, channel)
             return Step("created", self._view(stored))
         stored = self._load(task_id)
         if stored is None:
             raise MachineError("not_found")
+        if channel is not None:
+            if stored.channel is None:
+                raise MachineError("not_found")
+            if channel["task_id"] != stored.channel["task_id"]:
+                raise MachineError("business_task_mismatch")
         effect = bind_message(stored.task, message_id, context_id)
+        if stored.channel is not None:
+            self._set_channel_status(stored, WORKING_TEXT)
         stored.updated_at = _now()
         self._save_task(stored)
         self._insert_message(stored.task, message_id, message)
         return Step(effect, self._view(stored))
 
+    def _replay(
+        self,
+        existing: sqlite3.Row,
+        task_id: str | None,
+        context_id: str | None,
+        message: dict | None,
+    ) -> Step:
+        stored = self._required(existing["task_id"])
+        if _channel_data(message) is not None:
+            _, body = _message_body(stored.task, existing["message_id"], message)
+            if (
+                (task_id is not None and task_id != stored.task.id)
+                or (context_id is not None and context_id != stored.task.context_id)
+                or body != json.loads(existing["message_json"])
+            ):
+                raise MachineError("message_conflict")
+        return Step("replayed", self._view(stored))
+
     def _start(self, task_id: str) -> Step:
         stored = self._required(task_id)
         mark_started(stored.task)
+        if stored.channel is not None:
+            self._set_channel_status(stored, WORKING_TEXT)
         stored.updated_at = _now()
         self._save_task(stored)
         return Step("started", self._view(stored))
 
-    def _finish(self, task_id: str, outcome: TaskState, artifact: dict) -> Step:
+    def _finish(
+        self,
+        task_id: str,
+        outcome: TaskState,
+        artifact: dict,
+        channel_output: ChannelOutput | None,
+        status_text: str | None,
+    ) -> Step:
         stored = self._required(task_id)
         before = len(stored.task.artifacts)
         effect = apply_finish(stored.task, outcome, artifact)
         if effect == "finished":
+            if stored.channel is not None and outcome is TaskState.COMPLETED and (
+                channel_output is None or artifact.get("status") != "completed"
+            ):
+                raise MachineError("invalid_state")
+            if channel_output is not None:
+                self._require_channel_output(stored, channel_output)
+                if outcome is not TaskState.COMPLETED:
+                    raise MachineError("invalid_state")
+                stored.task.artifacts.append(channel_output.wire())
             stored.task.artifacts[before:] = [
                 self._insert_artifact(stored.task.id, item) for item in stored.task.artifacts[before:]
             ]
+            if stored.channel is not None:
+                stored.status_message = None
+                if status_text is not None:
+                    self._set_channel_status(stored, status_text)
             stored.updated_at = _now()
             self._save_task(stored)
         return Step(effect, self._view(stored))
 
-    def _append_working(self, task_id: str, artifact: dict) -> Step:
+    def _append_working(
+        self, task_id: str, artifact: dict | ChannelOutput, status_text: str | None
+    ) -> Step:
         stored = self._required(task_id)
+        is_output = isinstance(artifact, ChannelOutput)
+        if is_output:
+            self._require_channel_output(stored, artifact)
+            artifact = artifact.wire()
         before = len(stored.task.artifacts)
-        effect = apply_append(stored.task, artifact)
+        effect = apply_append(stored.task, artifact, channel_output=is_output)
         if effect == "appended":
             stored.task.artifacts[before:] = [
                 self._insert_artifact(stored.task.id, item) for item in stored.task.artifacts[before:]
             ]
+            if stored.channel is not None and status_text is not None:
+                message_id = stored.task.artifacts[-1]["artifactId"]
+                self._set_channel_status(stored, status_text, message_id=message_id)
             stored.updated_at = _now()
             self._save_task(stored)
         return Step(effect, self._view(stored))
+
+    @staticmethod
+    def _require_channel_output(stored: _Stored, output: ChannelOutput) -> None:
+        if stored.channel is None or stored.channel["task_id"] != output.task_id:
+            raise MachineError("invalid_state")
+
+    def _set_channel_status(
+        self, stored: _Stored, text: str, *, message_id: str | None = None
+    ) -> None:
+        stored.status_message = wire_dump(status_message(
+            message_id=message_id or self._ids(),
+            task_id=stored.task.id,
+            context_id=stored.task.context_id,
+            text=text,
+        ))
 
     def _cancel(self, task_id: str) -> Step:
         stored = self._required(task_id)
         effect = apply_cancel(stored.task)
         if effect == "canceled":
             stored.cancel_requested = True
-            stored.status_message = _cancel_message(stored.task, self._ids())
+            if stored.channel is not None:
+                self._set_channel_status(stored, _CANCEL_TEXT)
+            else:
+                stored.status_message = _cancel_message(stored.task, self._ids())
             stored.updated_at = _now()
             self._save_task(stored)
         return Step(effect, self._view(stored))
 
-    def _recover(self, task_id: str) -> TaskView | None:
+    def _recover(self, task_id: str, channel_only: bool) -> TaskView | None:
         stored = self._load(task_id)
-        if stored is None or not fail_if_interrupted(stored.task):
+        if stored is None or (channel_only and stored.channel is None):
+            return None
+        if not fail_if_interrupted(stored.task):
             return None
         before = len(stored.task.artifacts) - 1
+        if stored.channel is not None:
+            self._set_channel_status(stored, stored.task.artifacts[-1]["speech"])
         stored.task.artifacts[before:] = [
             self._insert_artifact(stored.task.id, item) for item in stored.task.artifacts[before:]
         ]
@@ -332,10 +466,10 @@ class SqliteTaskStore:
         return self._view(stored)
 
     def _load_message_view(self, message_id: str) -> TaskView:
-        task_id = self._message_task_id(message_id)
-        if task_id is None:
+        message = self._message_row(message_id)
+        if message is None:
             raise MachineError("not_found")
-        return self._load_view(task_id)
+        return self._load_view(message["task_id"])
 
     def _required(self, task_id: str) -> _Stored:
         stored = self._load(task_id)
@@ -351,13 +485,11 @@ class SqliteTaskStore:
         row = self._conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if row is None:
             return None
-        message_ids = [
-            item["message_id"]
-            for item in self._conn.execute(
-                "SELECT message_id FROM messages WHERE task_id = ? ORDER BY rowid",
-                (task_id,),
-            )
-        ]
+        messages = self._conn.execute(
+            "SELECT message_id, message_json FROM messages WHERE task_id = ? ORDER BY rowid",
+            (task_id,),
+        ).fetchall()
+        first_message = json.loads(messages[0]["message_json"]) if messages else None
         artifacts = [
             json.loads(item["artifact_json"])
             for item in self._conn.execute(
@@ -371,7 +503,7 @@ class SqliteTaskStore:
                 id=row["id"],
                 context_id=row["context_id"],
                 state=TaskState(row["state"]),
-                message_ids=message_ids,
+                message_ids=[item["message_id"] for item in messages],
                 artifacts=artifacts,
             ),
             status_message=json.loads(status_json) if status_json else None,
@@ -381,6 +513,7 @@ class SqliteTaskStore:
             error_code=row["error_code"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
+            channel=_channel_data(first_message),
         )
 
     def _view(self, stored: _Stored) -> TaskView:
@@ -395,16 +528,15 @@ class SqliteTaskStore:
             trace_id=stored.trace_id,
             cancel_requested=stored.cancel_requested,
             error_code=stored.error_code,
+            is_channel=stored.channel is not None,
+            business_task_id=stored.channel["task_id"] if stored.channel is not None else None,
         )
 
-    def _message_task_id(self, message_id: str) -> str | None:
-        row = self._conn.execute(
-            "SELECT task_id FROM messages WHERE message_id = ?",
+    def _message_row(self, message_id: str) -> sqlite3.Row | None:
+        return self._conn.execute(
+            "SELECT message_id, task_id, message_json FROM messages WHERE message_id = ?",
             (message_id,),
         ).fetchone()
-        if row is None:
-            return None
-        return row["task_id"]
 
     def _insert_task(self, task: _Task, agent_id: str | None, trace_id: str | None, now: str) -> None:
         self._conn.execute(
@@ -456,7 +588,7 @@ class SqliteTaskStore:
             artifact_id = self._ids()
             stored = {
                 "artifactId": artifact_id,
-                "parts": [{"data": copy.deepcopy(body), "mediaType": "application/json"}],
+                "parts": [{"data": copy.deepcopy(body), "mediaType": JSON_MEDIA_TYPE}],
             }
         seq = self._conn.execute(
             "SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM artifacts WHERE task_id = ?",
@@ -486,7 +618,8 @@ def _message_body(task: _Task, message_id: str, message: dict | None) -> tuple[s
         if "messageId" in body and body["messageId"] != message_id:
             raise MachineError("invalid_state")
         body["messageId"] = message_id
-        body.setdefault("taskId", task.id)
+        if _channel_data(body) is None:
+            body.setdefault("taskId", task.id)
         body.setdefault("contextId", task.context_id)
     role = body.get("role")
     if not isinstance(role, str) or role == "":

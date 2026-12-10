@@ -6,9 +6,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from app.a2a.client import worker_message
 from app.a2a.machine import TaskMachine, TaskState
-from app.a2a.models import SendMessageRequest
+from app.a2a.models import SendMessageRequest, wire_dump
 from app.a2a.service import TaskService
 from app.a2a.store import SqliteTaskStore
 from app.l1.reporter import PublishingL1Reporter
@@ -24,6 +23,7 @@ from app.l2.models import (
 from app.l2.validator import build_rule_fallback_plan
 from app.question_pipeline import understand_question
 from app.query import _invoke_graph, answer_question
+from tests.a2a_fixtures import channel_message, text_output
 
 
 def _settings(*, executor_enabled: bool = False, attempts: int = 1) -> SimpleNamespace:
@@ -302,7 +302,7 @@ class L2FallbackServiceTest(unittest.TestCase):
         self.l1_graph = self.enterContext(patch("app.query._invoke_graph", wraps=_invoke_graph))
 
     def _run_question(self) -> dict:
-        message = worker_message("fallback-message", self.question, question_type="概念原理类")
+        message = channel_message("fallback-message", self.question)
         request = SendMessageRequest.model_validate({"message": message})
         submitted = self.service.submit(request)
         self.assertEqual(submitted.view.state, TaskState.WORKING)
@@ -318,7 +318,7 @@ class L2FallbackServiceTest(unittest.TestCase):
         self.assertEqual(artifacts[1]["route"], "knowledge")
         self.assertEqual(artifacts[2]["schema"], "lng.local.task_progress/v0")
 
-        result = artifacts[-1]
+        result = artifacts[-2]
         self.assertEqual(result["status"], "completed")
         self.assertEqual(result["progress"]["percent"], 100)
         self.assertEqual(result["output"]["answer_status"], "answered")
@@ -328,6 +328,13 @@ class L2FallbackServiceTest(unittest.TestCase):
         self.assertEqual(citations[0]["leaf_id"], self.leaf["leaf_id"])
         self.assertEqual(citations[0]["quote"], self.leaf["text"])
         self.assertEqual(citations[0]["locator"], self.leaf["locator"])
+        frames = [wire_dump(event) for event in self.service.iter_events(submitted)]
+        self.assertEqual(frames[1]["statusUpdate"]["status"]["message"]["parts"][0]["data"],
+                         {"text": artifacts[0]["progress"]["milestone"]})
+        updates = [frame["artifactUpdate"]["artifact"] for frame in frames if "artifactUpdate" in frame]
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates, self.service.as_task(finished).wire()["artifacts"])
+        self.assertEqual(updates[0]["parts"][0]["data"], text_output(result["speech"]))
         self.keyword.assert_called_once()
         self.vector.assert_called_once()
         return plan
@@ -422,7 +429,7 @@ class L2RetryDeliveryTest(unittest.TestCase):
         self.enterContext(patch("app.retrieval.search_vectors", return_value=[]))
 
     def _run(self, question: str | None = None, message_id: str = "retry-message") -> tuple[object, list[dict]]:
-        message = worker_message(message_id, question or self.question)
+        message = channel_message(message_id, question or self.question)
         request = SendMessageRequest.model_validate({"message": message})
         submitted = self.service.submit(request)
         self.assertEqual(submitted.view.state, TaskState.WORKING)
@@ -577,7 +584,7 @@ class L2RetryDeliveryTest(unittest.TestCase):
     def test_clarify_and_delegate_do_not_retry_or_degrade(self) -> None:
         cases = (
             ("那台泵检修要注意什么？", TaskState.INPUT_REQUIRED, "need_clarify"),
-            ("这边漏了，紧急停", TaskState.COMPLETED, "need_delegate"),
+            ("这边漏了，紧急停", TaskState.INPUT_REQUIRED, "need_delegate"),
         )
         for index, (question, state, status) in enumerate(cases):
             with self.subTest(question=question):
@@ -591,7 +598,7 @@ class L2RetryDeliveryTest(unittest.TestCase):
                 self.assertEqual(terminals[0]["status"], status)
 
     def test_cancel_does_not_retry_or_degrade(self) -> None:
-        message = worker_message("cancel-message", self.question)
+        message = channel_message("cancel-message", self.question)
         request = SendMessageRequest.model_validate({"message": message})
         submitted = self.service.submit(request)
         task_id = submitted.view.id
@@ -616,7 +623,7 @@ class L2RetryDeliveryTest(unittest.TestCase):
         self.assertEqual(_terminals(parts), [])
 
     def test_cancel_during_first_planner_failure_does_not_retry(self) -> None:
-        message = worker_message("cancel-planner-message", self.question)
+        message = channel_message("cancel-planner-message", self.question)
         request = SendMessageRequest.model_validate({"message": message})
         submitted = self.service.submit(request)
         task_id = submitted.view.id

@@ -23,6 +23,7 @@ from app.a2a.machine import TaskState
 from app.a2a.models import (
     AgentCard,
     Artifact,
+    ChannelInput,
     InboundMessage,
     Message,
     Part,
@@ -34,6 +35,7 @@ from app.a2a.models import (
     wire_dump,
 )
 from app.config import Settings
+from tests.a2a_fixtures import text_output
 
 
 def _settings(**overrides: object) -> Settings:
@@ -66,6 +68,16 @@ def _user_message() -> dict[str, object]:
                 "mediaType": "application/json",
             }
         ],
+    }
+
+
+def _channel_data() -> dict[str, object]:
+    return {
+        "schema": "lng.station.channel.input/v1",
+        "session_id": "",
+        "task_id": None,
+        "user_id": "operator",
+        "text": "什么是逸散性泄漏？",
     }
 
 
@@ -116,6 +128,50 @@ class ProtocolModelTest(unittest.TestCase):
         with self.assertRaises(ValidationError):
             InboundMessage.model_validate(replied)
 
+    def test_inbound_message_has_exactly_one_json_data_part(self) -> None:
+        part = {"data": _channel_data(), "mediaType": "application/json"}
+        self.assertEqual(len(InboundMessage.model_validate({**_user_message(), "parts": [part]}).parts), 1)
+        invalid_parts = [
+            [],
+            [part, part],
+            [part, {"text": "多余的文字"}],
+            [{"text": "只有文字", "mediaType": "application/json"}],
+            [{**part, "url": None}],
+            [{**part, "mediaType": "text/plain"}],
+        ]
+        for parts in invalid_parts:
+            with self.subTest(parts=parts), self.assertRaises(ValidationError):
+                InboundMessage.model_validate({**_user_message(), "parts": parts})
+
+    def test_channel_input_requires_a_business_task_key_and_accepts_null(self) -> None:
+        data = _channel_data()
+        session = ChannelInput.model_validate(data)
+        self.assertIsNone(session.task_id)
+        self.assertEqual(session.session_id, "")
+        self.assertEqual(session.file, [])
+        business = ChannelInput.model_validate({**data, "task_id": "business-1"})
+        self.assertEqual(business.task_id, "business-1")
+
+        del data["task_id"]
+        with self.assertRaises(ValidationError):
+            ChannelInput.model_validate(data)
+
+    def test_channel_input_rejects_legacy_and_invalid_fields(self) -> None:
+        for changes in (
+            {"schema": "lng.station.worker.input/v1"},
+            {"task_id": ""},
+            {"task_id": 42},
+            {"user_id": ""},
+            {"session_id": None},
+            {"text": 42},
+            {"file": None},
+            {"file": [{"url": "https://files.example/brief.pdf"}]},
+            {"step_input": {"mode": "answer"}},
+            {"card": {}},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValidationError):
+                ChannelInput.model_validate({**_channel_data(), **changes})
+
     def test_absent_return_immediately_stays_absent(self) -> None:
         request = SendMessageRequest.model_validate({"message": _user_message()})
         self.assertIsNone(request.configuration)
@@ -124,7 +180,7 @@ class ProtocolModelTest(unittest.TestCase):
         )
         self.assertIs(explicit.configuration.returnImmediately, True)
 
-    def test_server_message_is_one_text_part(self) -> None:
+    def test_server_message_has_one_data_part_with_process_text(self) -> None:
         message = status_message(
             message_id="status-1",
             task_id="task-1",
@@ -132,13 +188,23 @@ class ProtocolModelTest(unittest.TestCase):
             text="正在检索安全经验知识。",
         )
         self.assertEqual(message.role, "ROLE_AGENT")
-        self.assertEqual(wire_dump(message)["parts"], [{"text": "正在检索安全经验知识。"}])
+        self.assertEqual(wire_dump(message)["parts"], [
+            {"data": {"text": "正在检索安全经验知识。"}, "mediaType": "application/json"}
+        ])
         with self.assertRaises(ValidationError):
             Message(
                 messageId="status-1",
                 role="ROLE_AGENT",
                 taskId="task-1",
-                parts=[Part(text="缺上下文")],
+                parts=[Part(data={"text": "缺上下文"}, mediaType="application/json")],
+            )
+        with self.assertRaises(ValidationError):
+            Message(
+                messageId="status-1",
+                role="ROLE_AGENT",
+                taskId="task-1",
+                contextId="ctx-1",
+                parts=[Part(text="旧文字 Part")],
             )
 
     def test_task_hides_history_unless_requested(self) -> None:
@@ -202,7 +268,7 @@ class ProtocolModelTest(unittest.TestCase):
                             "role": "ROLE_AGENT",
                             "taskId": "task-1",
                             "contextId": "ctx-1",
-                            "parts": [{"text": "按原文回答。"}],
+                            "parts": [{"data": {"text": "正在核对原文。"}, "mediaType": "application/json"}],
                         },
                     },
                 }
@@ -223,7 +289,7 @@ class ProtocolModelTest(unittest.TestCase):
                     "artifact": {
                         "artifactId": "art-1",
                         "parts": [
-                            {"data": {"status": "completed"}, "mediaType": "application/json"}
+                            {"data": text_output("按原文回答。"), "mediaType": "application/json"}
                         ],
                     },
                 }
@@ -245,12 +311,30 @@ class ProtocolModelTest(unittest.TestCase):
                 "artifactId": "art-1",
                 "append": True,
                 "lastChunk": True,
-                "parts": [{"data": {"status": "completed"}, "mediaType": "application/json"}],
+                "parts": [{"data": text_output("按原文回答。"), "mediaType": "application/json"}],
             }
         )
         dumped = wire_dump(artifact)
         self.assertEqual(set(dumped), {"artifactId", "parts"})
-        self.assertEqual(dumped["parts"][0]["data"]["status"], "completed")
+        self.assertEqual(dumped["parts"][0]["data"], text_output("按原文回答。"))
+
+    def test_artifact_enforces_one_full_text_only_channel_output(self) -> None:
+        data = text_output("按原文回答。")
+        part = {"data": data, "mediaType": "application/json"}
+        invalid_parts = [
+            [],
+            [part, part],
+            [{"text": "旧文字 Part"}],
+            [{**part, "mediaType": "text/plain"}],
+            [{**part, "data": {**data, "schema": "lng.station.worker.output/v1"}}],
+            [{**part, "data": {**data, "blocks": [{"type": "confirm", "content": "旧选项"}]}}],
+            [{**part, "data": {**data, "blocks": [{"style": "body", "content": "缺少 type"}]}}],
+            [{**part, "data": {**data, "task_id": "business-1"}}],
+            [{**part, "data": {"schema": data["schema"], "blocks": data["blocks"]}}],
+        ]
+        for parts in invalid_parts:
+            with self.subTest(parts=parts), self.assertRaises(ValidationError):
+                Artifact.model_validate({"artifactId": "art-1", "parts": parts})
 
 
 class AgentCardTest(unittest.TestCase):

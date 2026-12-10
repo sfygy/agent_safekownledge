@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 import threading
 import unittest
@@ -12,10 +13,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.a2a.adapter import adapt_worker
-from app.a2a.client import A2AClient, worker_message
+from app.a2a.client import A2AClient, channel_message
 from app.a2a.router import mount_a2a
 from app.a2a.store import SqliteTaskStore
 from app.config import Settings
+from tests.a2a_fixtures import text_output
 
 TOKEN = "phase1-bearer-token"
 ANSWERED = "泄漏风险等级分为几级？分别叫什么？"
@@ -126,7 +128,7 @@ class A2AClientAcceptanceTest(unittest.TestCase):
 
     def test_stream_opens_on_the_task_and_send_blocks_until_it_settles(self) -> None:
         client = self._client()
-        message = worker_message("msg-stream", ANSWERED)
+        message = channel_message("msg-stream", ANSWERED)
         with self.assertLogs("app.a2a", level="INFO") as captured:
             with client.open_stream(message) as response:
                 self.assertEqual(response.status_code, 200)
@@ -141,12 +143,12 @@ class A2AClientAcceptanceTest(unittest.TestCase):
         self.assertEqual(frames[1]["artifactUpdate"]["contextId"], task["contextId"])
         self.assertEqual(frames[2]["statusUpdate"]["status"]["state"], "TASK_STATE_COMPLETED")
         streamed = frames[1]["artifactUpdate"]["artifact"]
-        self.assertEqual(streamed["parts"][0]["data"]["status"], "completed")
+        self.assertEqual(streamed["parts"][0]["data"], text_output("分为三级。"))
 
         fetched = client.get_task(task["id"])
         self.assertEqual(fetched.status_code, 200)
         self.assertNotIn("history", fetched.json())
-        self.assertEqual(fetched.json()["artifacts"][-1]["artifactId"], streamed["artifactId"])
+        self.assertEqual(fetched.json()["artifacts"], [streamed])
         hidden = client.get_task(task["id"], history_length=0)
         self.assertNotIn("history", hidden.json())
 
@@ -154,16 +156,16 @@ class A2AClientAcceptanceTest(unittest.TestCase):
         self.assertIn("agent_id=safety_experience_kb", log)
         self.assertIn("messageId=msg-stream", log)
         self.assertIn(f"task.id={task['id']}", log)
-        self.assertIn("trace_id=trace-001", log)
+        self.assertIn(f"trace_id={self.store.get(task['id']).trace_id}", log)
         self.assertIn("state=TASK_STATE_COMPLETED", log)
         self.assertIn("reason=", log)
         self.assertNotIn(TOKEN, log)
 
-        waited = client.send(worker_message("msg-wait", ANSWERED))
+        waited = client.send(channel_message("msg-wait", ANSWERED))
         self.assertEqual(waited.status_code, 200)
         self.assertEqual(set(waited.json()), {"task"})
         self.assertEqual(waited.json()["task"]["status"]["state"], "TASK_STATE_COMPLETED")
-        self.assertEqual(_artifact(waited.json()["task"])["status"], "completed")
+        self.assertEqual(_artifact(waited.json()["task"]), text_output("分为三级。"))
 
     def test_return_immediately_hands_back_the_working_task(self) -> None:
         entered = threading.Event()
@@ -176,7 +178,7 @@ class A2AClientAcceptanceTest(unittest.TestCase):
 
         client = self._client(executor)
         try:
-            response = client.send(worker_message("msg-now", ANSWERED), return_immediately=True)
+            response = client.send(channel_message("msg-now", ANSWERED), return_immediately=True)
             self.assertEqual(response.status_code, 200)
             task = response.json()["task"]
             self.assertEqual(task["status"]["state"], "TASK_STATE_WORKING")
@@ -188,62 +190,28 @@ class A2AClientAcceptanceTest(unittest.TestCase):
 
         settled = self._wait(client, task["id"], "TASK_STATE_COMPLETED")
         self.assertEqual(settled.json()["status"]["state"], "TASK_STATE_COMPLETED")
-        self.assertEqual(_artifact(settled.json())["status"], "completed")
+        self.assertEqual(_artifact(settled.json()), text_output("分为三级。"))
 
-    def test_closing_the_stream_leaves_a_task_that_get_can_read(self) -> None:
-        entered = threading.Event()
-        release = threading.Event()
-        seen: list[dict] = []
-        errors: list[BaseException] = []
+    def test_non_null_business_id_requires_a_template(self) -> None:
+        client = self._client()
+        message = channel_message("business-message", ANSWERED, business_task_id="business-001")
+        self.assertNotIn("taskId", message)
+        self.assertEqual(message["parts"][0]["data"]["task_id"], "business-001")
+        with client.open_stream(message) as response:
+            self.assertEqual(response.status_code, 400)
+            response.read()
+            self.assertEqual(response.json()["error"]["details"][0]["reason"], "UNSUPPORTED_OPERATION")
 
-        def executor(data: dict) -> object:
-            entered.set()
-            release.wait(2)
-            return _executor(data)
-
-        client = self._client(executor)
-
-        def read_first() -> None:
-            try:
-                with client.open_stream(worker_message("msg-drop", ANSWERED)) as response:
-                    self.assertEqual(response.status_code, 200)
-                    for frame in A2AClient.iter_frames(response):
-                        seen.append(frame)
-                        if "task" in frame:
-                            break
-            except BaseException as exc:
-                errors.append(exc)
-
-        reader = threading.Thread(target=read_first)
-        reader.start()
-        try:
-            self.assertTrue(entered.wait(2))
-            reader.join(2)
-            self.assertFalse(reader.is_alive())
-            self.assertEqual(errors, [])
-            task = seen[0]["task"]
-            working = client.get_task(task["id"])
-            self.assertEqual(working.json()["status"]["state"], "TASK_STATE_WORKING")
-        finally:
-            release.set()
-            reader.join(2)
-
-        settled = self._wait(client, seen[0]["task"]["id"], "TASK_STATE_COMPLETED")
-        self.assertEqual(_artifact(settled.json())["status"], "completed")
-
-        with client.open_stream(worker_message("msg-artifact", ANSWERED)) as response:
+    def test_get_recovers_the_task_when_the_client_stops_reading_frames(self) -> None:
+        client = self._client()
+        with client.open_stream(channel_message("msg-artifact", ANSWERED)) as response:
             self.assertEqual(response.status_code, 200)
-            artifact_id = ""
-            task_id = ""
-            for frame in A2AClient.iter_frames(response):
-                if "task" in frame:
-                    task_id = frame["task"]["id"]
-                if "artifactUpdate" in frame:
-                    artifact_id = frame["artifactUpdate"]["artifact"]["artifactId"]
-                    break
-        fetched = client.get_task(task_id)
-        self.assertEqual(fetched.json()["artifacts"][-1]["artifactId"], artifact_id)
-        self.assertEqual(_artifact(fetched.json())["status"], "completed")
+            frames = A2AClient.iter_frames(response)
+            opened = next(frames)["task"]
+            artifact = next(frames)["artifactUpdate"]["artifact"]
+        fetched = client.get_task(opened["id"])
+        self.assertEqual(fetched.json()["artifacts"], [artifact])
+        self.assertEqual(_artifact(fetched.json()), text_output("分为三级。"))
 
     def test_one_message_id_does_not_open_a_second_task_and_clarify_can_continue(self) -> None:
         calls: list[str] = []
@@ -256,36 +224,41 @@ class A2AClientAcceptanceTest(unittest.TestCase):
             return adapt_worker(data, answer=answer)
 
         client = self._client(executor)
-        with client.open_stream(worker_message("msg-clarify", CLARIFY)) as response:
+        with client.open_stream(channel_message("msg-clarify", CLARIFY)) as response:
             self.assertEqual(response.status_code, 200)
             frames = list(A2AClient.iter_frames(response))
-        self.assertEqual([_event_keys(frame) for frame in frames], [{"task"}, {"artifactUpdate"}, {"statusUpdate"}])
+        self.assertEqual([_event_keys(frame) for frame in frames], [{"task"}, {"statusUpdate"}])
         task = frames[0]["task"]
         self.assertEqual(frames[-1]["statusUpdate"]["status"]["state"], "TASK_STATE_INPUT_REQUIRED")
-        data = frames[1]["artifactUpdate"]["artifact"]["parts"][0]["data"]
-        self.assertEqual(data["status"], "need_clarify")
-        self.assertEqual(data["options"][0]["id"], "pump-a")
+        data = frames[1]["statusUpdate"]["status"]["message"]["parts"][0]["data"]
+        self.assertEqual(data, {"text": "请说明是哪一台泵。"})
 
-        replay = client.send(worker_message("msg-clarify", CLARIFY))
+        replay = client.send(channel_message("msg-clarify", CLARIFY))
         self.assertEqual(replay.json()["task"]["id"], task["id"])
         self.assertEqual(calls, [CLARIFY])
 
         continued = client.send(
-            worker_message("msg-continue", ANSWERED, task_id=task["id"], context_id=task["contextId"])
+            channel_message("msg-continue", ANSWERED, task_id=task["id"], context_id=task["contextId"])
         )
         self.assertEqual(continued.status_code, 200)
         self.assertEqual(continued.json()["task"]["id"], task["id"])
         self.assertEqual(continued.json()["task"]["status"]["state"], "TASK_STATE_COMPLETED")
         self.assertEqual(calls, [CLARIFY, ANSWERED])
 
-    def test_out_of_scope_completes_with_need_delegate(self) -> None:
+    def test_out_of_scope_waits_with_plain_text_without_publishing_a_result(self) -> None:
         client = self._client()
-        response = client.send(worker_message("msg-scope", OUT_OF_SCOPE))
-        task = response.json()["task"]
-        self.assertEqual(task["status"]["state"], "TASK_STATE_COMPLETED")
-        data = _artifact(task)
-        self.assertEqual(data["status"], "need_delegate")
-        self.assertEqual(data["delegate_to"], "emergency")
+        with client.open_stream(channel_message("msg-scope", OUT_OF_SCOPE)) as response:
+            opening, last = list(A2AClient.iter_frames(response))
+        task = client.get_task(opening["task"]["id"]).json()
+        self.assertEqual(task["status"], last["statusUpdate"]["status"])
+        self.assertEqual(task["status"]["state"], "TASK_STATE_INPUT_REQUIRED")
+        self.assertEqual(task["artifacts"], [])
+        self.assertEqual(
+            task["status"]["message"]["parts"],
+            [{"mediaType": "application/json", "data": {"text": "本轮问题超出安全知识问答范围。"}}],
+        )
+        self.assertNotIn("options", task["status"]["message"]["parts"][0]["data"])
+        self.assertEqual(client.cancel(task["id"]).json()["status"]["state"], "TASK_STATE_CANCELED")
 
     def test_cancel_returns_the_updated_task(self) -> None:
         release = threading.Event()
@@ -296,7 +269,7 @@ class A2AClientAcceptanceTest(unittest.TestCase):
 
         client = self._client(executor)
         try:
-            opened = client.send(worker_message("msg-cancel", ANSWERED), return_immediately=True)
+            opened = client.send(channel_message("msg-cancel", ANSWERED), return_immediately=True)
             task = opened.json()["task"]
             self.assertEqual(task["status"]["state"], "TASK_STATE_WORKING")
             canceled = client.cancel(task["id"])
@@ -304,7 +277,9 @@ class A2AClientAcceptanceTest(unittest.TestCase):
             body = canceled.json()
             self.assertEqual(body["id"], task["id"])
             self.assertEqual(body["status"]["state"], "TASK_STATE_CANCELED")
-            self.assertEqual(body["status"]["message"]["parts"], [{"text": "任务已取消"}])
+            self.assertEqual(body["status"]["message"]["parts"], [
+                {"mediaType": "application/json", "data": {"text": "任务已取消"}}
+            ])
         finally:
             release.set()
 
@@ -313,7 +288,7 @@ class A2AClientAcceptanceTest(unittest.TestCase):
 
     def test_errors_hide_the_task_and_use_the_status_body(self) -> None:
         client = self._client()
-        created = client.send(worker_message("msg-auth", ANSWERED))
+        created = client.send(channel_message("msg-auth", ANSWERED))
         task_id = created.json()["task"]["id"]
         anonymous = A2AClient(token="", http=client.http)
 
@@ -340,7 +315,7 @@ class A2AClientAcceptanceTest(unittest.TestCase):
 
         version = client.http.post(
             "/message:send",
-            json={"message": worker_message("msg-version", ANSWERED)},
+            json={"message": channel_message("msg-version", ANSWERED)},
             headers={"Authorization": f"Bearer {TOKEN}"},
         )
         self.assertEqual(version.status_code, 400)
@@ -367,3 +342,176 @@ class A2AClientAcceptanceTest(unittest.TestCase):
             threading.Event().wait(0.02)
             last = client.get_task(task_id)
         return last
+
+
+class _InterruptedBody(httpx.SyncByteStream):
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    def __iter__(self):
+        for index in range(0, len(self.body), 13):
+            yield self.body[index:index + 13]
+        raise httpx.ReadError("test connection closed")
+
+
+class StreamRecoveryTest(unittest.TestCase):
+    identity = {"taskId": "remote-task", "contextId": "remote-context"}
+
+    def _client(self, handler) -> A2AClient:
+        http = httpx.Client(base_url="https://station.test", transport=httpx.MockTransport(handler))
+        self.addCleanup(http.close)
+        return A2AClient(http=http, token=TOKEN)
+
+    def _task(self, state: str, artifacts: list[dict]) -> dict:
+        return {
+            "id": self.identity["taskId"],
+            "contextId": self.identity["contextId"],
+            "status": {"state": state},
+            "artifacts": artifacts,
+        }
+
+    def _artifact(self, artifact_id: str, text: str) -> dict:
+        return {"artifactId": artifact_id, "parts": [{"mediaType": "application/json", "data": text_output(text)}]}
+
+    def _progress(self, text: str) -> dict:
+        return {"statusUpdate": {
+            **self.identity,
+            "status": {
+                "state": "TASK_STATE_WORKING",
+                "message": {
+                    **self.identity,
+                    "messageId": "progress-1",
+                    "role": "ROLE_AGENT",
+                    "parts": [{"mediaType": "application/json", "data": {"text": text}}],
+                },
+            },
+        }}
+
+    def _sse(self, *frames: dict, interrupted: bool = False) -> httpx.Response:
+        body = ": comment\r\n\r\n" + "".join(
+            "".join("data:" + line + "\r\n" for line in json.dumps(frame, ensure_ascii=False, indent=2).split("\n"))
+            + "\r\n"
+            for frame in frames
+        )
+        payload = body.encode("utf-8")
+        content = {"stream": _InterruptedBody(payload)} if interrupted else {"content": payload}
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, **content)
+
+    def test_stream_validates_message_and_merges_full_artifacts_and_snapshots(self) -> None:
+        old = self._artifact("one", "第一版本")
+        new = self._artifact("one", "替换后的完整版")
+        second = self._artifact("two", "另一份完整产物")
+        progress = self._progress("读取\u2028依据")
+
+        def respond(request):
+            self.assertEqual(request.headers["accept"], "text/event-stream")
+            self.assertEqual(request.headers["a2a-version"], "1.0")
+            self.assertEqual(json.loads(request.content), {"message": {
+                "messageId": "msg-1",
+                "role": "ROLE_USER",
+                "parts": [{"mediaType": "application/json", "data": {
+                    "schema": "lng.station.channel.input/v1", "session_id": "", "task_id": None,
+                    "user_id": "user-001", "text": ANSWERED, "file": [],
+                }}],
+            }})
+            return self._sse(
+                {"task": self._task("TASK_STATE_WORKING", [old])},
+                progress,
+                {"artifactUpdate": {**self.identity, "artifact": second}},
+                {"task": self._task("TASK_STATE_WORKING", [new])},
+                {"artifactUpdate": {**self.identity, "artifact": second}},
+                {"statusUpdate": {**self.identity, "status": {"state": "TASK_STATE_COMPLETED"}}},
+            )
+
+        received = self._client(respond).stream_task(channel_message("msg-1", ANSWERED))
+        self.assertEqual(received.frames[1], progress)
+        self.assertEqual(received.task, self._task("TASK_STATE_COMPLETED", [new, second]))
+        self.assertTrue(received.round_ended)
+        self.assertFalse(received.recovered)
+
+    def test_disconnect_gets_same_handle_and_accumulates_persisted_artifacts(self) -> None:
+        first = self._artifact("one", "断流前产物")
+        second = self._artifact("two", "断流后产物")
+        stored = self._task("TASK_STATE_COMPLETED", [first, second])
+        calls = []
+
+        def respond(request):
+            calls.append((request.method, request.url.raw_path.decode()))
+            if request.method == "POST":
+                return self._sse(
+                    {"task": self._task("TASK_STATE_WORKING", [])},
+                    self._progress("读取依据"),
+                    {"artifactUpdate": {**self.identity, "artifact": first}},
+                    interrupted=True,
+                )
+            return httpx.Response(200, json=stored)
+
+        received = self._client(respond).stream_task(channel_message("msg-cut", ANSWERED))
+        self.assertEqual(calls, [("POST", "/message:stream"), ("GET", "/tasks/remote-task?historyLength=0")])
+        self.assertEqual(len(received.frames), 3)
+        self.assertTrue(received.recovered)
+        self.assertIsNone(received.recovery_error)
+        self.assertEqual(received.task, stored)
+
+    def test_get_errors_preserve_snapshot_and_only_404_invalidates_handle(self) -> None:
+        task = self._task("TASK_STATE_WORKING", [])
+        for status in (503, 404):
+            with self.subTest(status=status):
+                def respond(request):
+                    if request.method == "POST":
+                        return self._sse({"task": task})
+                    return httpx.Response(status, json={"error": {"code": status}})
+
+                received = self._client(respond).stream_task(channel_message(f"msg-{status}", ANSWERED))
+                self.assertEqual(received.task, task)
+                self.assertEqual(received.task_id, task["id"] if status == 503 else None)
+                self.assertIsInstance(received.recovery_error, httpx.HTTPStatusError)
+                self.assertFalse(received.recovered)
+
+    def test_unterminated_first_frame_does_not_guess_a_handle(self) -> None:
+        def respond(request):
+            self.assertEqual(request.url.path, "/message:stream")
+            body = "data: " + json.dumps({"task": self._task("TASK_STATE_WORKING", [])})
+            return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+
+        with self.assertRaisesRegex(ValueError, "before a Task handle"):
+            self._client(respond).stream_task(channel_message("no-handle", ANSWERED))
+
+    def test_unsupported_stream_reuses_message_in_send_then_gets_task(self) -> None:
+        message = channel_message("same-message", ANSWERED)
+        completed = self._task("TASK_STATE_COMPLETED", [self._artifact("answer", "答复")])
+        paths = []
+
+        def respond(request):
+            paths.append(request.url.path)
+            if request.url.path == "/message:stream":
+                return httpx.Response(405)
+            if request.url.path == "/message:send":
+                self.assertEqual(json.loads(request.content), {
+                    "message": message, "configuration": {"returnImmediately": True},
+                })
+                return httpx.Response(200, json={"task": self._task("TASK_STATE_WORKING", [])})
+            return httpx.Response(200, json=completed)
+
+        received = self._client(respond).stream_task(message)
+        self.assertEqual(paths, ["/message:stream", "/message:send", "/tasks/remote-task"])
+        self.assertEqual(received.task, completed)
+        self.assertTrue(received.recovered)
+
+    def test_request_errors_keep_the_original_400_without_resending(self) -> None:
+        cases = [
+            ("INVALID_ARGUMENT", None),
+            ("UNSUPPORTED_OPERATION", "unregistered-business"),
+        ]
+        for reason, business_id in cases:
+            with self.subTest(reason=reason):
+                def respond(request):
+                    self.assertEqual(request.url.path, "/message:stream")
+                    return httpx.Response(400, json={"error": {"details": [{"reason": reason}]}})
+
+                client = self._client(respond)
+                message = channel_message("invalid-message", ANSWERED, business_task_id=business_id)
+                with self.assertRaises(httpx.HTTPStatusError) as caught:
+                    client.stream_task(message)
+                self.assertEqual(caught.exception.response.status_code, 400)
+                self.assertEqual(caught.exception.response.json()["error"]["details"][0]["reason"], reason)

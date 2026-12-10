@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- a2a-ui-config -->
   <title>A2A 联调工作台 · 安全经验知识智能体</title>
   <style>
     :root {
@@ -213,12 +214,12 @@
 
     .question-row {
       display: grid;
-      grid-template-columns: 1fr auto;
+      grid-template-columns: minmax(0, 1fr) auto auto;
       gap: 8px;
       margin-bottom: 15px;
     }
 
-    input[type="text"] {
+    input[type="text"], input[type="password"] {
       width: 100%;
       min-width: 0;
       border: 1px solid var(--line);
@@ -231,6 +232,13 @@
     .small-button {
       border-color: var(--line);
     }
+
+    .small-button:disabled {
+      opacity: .45;
+      cursor: default;
+    }
+
+    [hidden] { display: none !important; }
 
     textarea, pre {
       width: 100%;
@@ -382,75 +390,30 @@
       font-weight: 650;
     }
 
-    .plan-history {
+    .text-blocks {
       display: grid;
-      gap: 8px;
+      gap: 10px;
     }
 
-    .plan-history-item {
-      padding: 8px 10px;
-      border-radius: 7px;
-      background: rgba(26, 50, 60, .72);
-    }
-
-    .plan-history-item strong {
-      color: var(--ink);
-      font-size: 12px;
-    }
-
-    .plan-history-item p {
-      margin: 4px 0 0;
-    }
-
-    .speech {
+    .speech,
+    .text-blocks li,
+    .process-list li {
       margin: 0;
       color: #e3f2ee;
       white-space: pre-wrap;
+      overflow-wrap: anywhere;
     }
 
-    .badge-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-
-    .badge {
-      border-radius: 999px;
-      padding: 4px 9px;
-      color: var(--muted);
-      background: #1c3540;
-      font-size: 11px;
-    }
-
-    .badge.ok { color: #b7f2df; background: rgba(45, 159, 140, .2); }
-    .badge.warn { color: #f7d99b; background: rgba(229, 187, 112, .16); }
-    .badge.bad { color: #ffc0ba; background: rgba(240, 139, 134, .16); }
-    .badge.blue { color: #c5def8; background: rgba(139, 185, 235, .14); }
-
-    .citation-list, .option-list {
-      display: grid;
-      gap: 7px;
+    .text-blocks ul, .text-blocks ol, .process-list {
       margin: 0;
-      padding: 0;
-      list-style: none;
+      padding-left: 22px;
     }
 
-    .citation, .option {
-      padding: 9px 10px;
-      border-left: 2px solid var(--accent-deep);
-      background: rgba(20, 38, 46, .78);
-    }
-
-    .citation-title, .option-title {
-      color: var(--ink);
-      font-size: 12px;
-      font-weight: 650;
-    }
-
-    .citation-detail, .option-detail {
-      margin-top: 3px;
-      color: var(--muted);
-      font-size: 11px;
+    .text-blocks .risk-step {
+      margin: 3px 0;
+      padding-left: 6px;
+      border-left: 3px solid var(--danger);
+      color: #ffc0ba;
     }
 
     .raw-heading {
@@ -499,134 +462,6 @@
 
     .protocol-flow b { color: var(--accent); font-weight: 500; }
 
-    .l1-board {
-      display: grid;
-      gap: 12px;
-    }
-
-    .path-track {
-      display: grid;
-      gap: 8px;
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-
-    .path-step {
-      display: grid;
-      grid-template-columns: auto 1fr auto;
-      align-items: center;
-      gap: 10px;
-      padding: 10px 12px;
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      background: rgba(12, 28, 34, .65);
-    }
-
-    .path-step-index {
-      width: 26px;
-      height: 26px;
-      display: grid;
-      place-items: center;
-      border-radius: 999px;
-      color: var(--muted);
-      background: #1c3540;
-      font: 11px/1 "IBM Plex Mono", Consolas, monospace;
-    }
-
-    .path-step-body { min-width: 0; }
-
-    .path-step-title {
-      color: var(--ink);
-      font-size: 13px;
-      font-weight: 650;
-    }
-
-    .path-step-id {
-      margin-top: 2px;
-      color: var(--subtle);
-      font: 11px/1.3 "IBM Plex Mono", Consolas, monospace;
-    }
-
-    .path-step-state {
-      border-radius: 999px;
-      padding: 4px 9px;
-      font-size: 11px;
-      white-space: nowrap;
-    }
-
-    .path-step-state.pending { color: var(--muted); background: #1c3540; }
-    .path-step-state.running { color: #b7f2df; background: rgba(45, 159, 140, .22); }
-    .path-step-state.done { color: #b7f2df; background: rgba(45, 159, 140, .28); }
-    .path-step-state.skipped { color: var(--muted); background: rgba(114, 133, 143, .2); }
-    .path-step-state.failed { color: #ffc0ba; background: rgba(240, 139, 134, .2); }
-
-    .path-step.running { border-color: rgba(93, 212, 180, .45); }
-
-    .parallel-branches {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 8px;
-    }
-
-    .branch-chip {
-      border-radius: 6px;
-      padding: 3px 8px;
-      font: 11px/1.3 "IBM Plex Mono", Consolas, monospace;
-      border: 1px solid var(--line);
-      color: var(--muted);
-      background: rgba(20, 38, 46, .9);
-    }
-
-    .branch-chip.done { color: #b7f2df; border-color: rgba(45, 159, 140, .4); }
-    .branch-chip.running { color: #c5def8; border-color: rgba(139, 185, 235, .35); }
-    .branch-chip.failed { color: #ffc0ba; border-color: rgba(240, 139, 134, .4); }
-
-    .progress-meter {
-      height: 8px;
-      margin: 10px 0 6px;
-      border-radius: 999px;
-      overflow: hidden;
-      background: #1c3540;
-    }
-
-    .progress-meter-fill {
-      height: 100%;
-      width: 0;
-      border-radius: inherit;
-      background: linear-gradient(90deg, var(--accent-deep), var(--accent));
-      transition: width .25s ease;
-    }
-
-    .progress-meta {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 8px;
-      color: var(--muted);
-      font-size: 12px;
-    }
-
-    .progress-meta strong {
-      color: var(--ink);
-      font-size: 14px;
-    }
-
-    .artifact-rollup {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-
-    .artifact-chip {
-      border-radius: 6px;
-      padding: 4px 8px;
-      color: var(--muted);
-      background: #1c3540;
-      font: 11px/1.3 "IBM Plex Mono", Consolas, monospace;
-    }
 
     .sse-log {
       max-height: 220px;
@@ -639,7 +474,7 @@
       font: 11px/1.45 "IBM Plex Mono", Consolas, monospace;
     }
 
-    details.l1-details > summary {
+    #process-output summary {
       cursor: pointer;
       color: var(--muted);
       font-size: 12px;
@@ -678,9 +513,8 @@
     </div>
     <div class="meta-row">
       <span><strong>入口</strong> POST /message:stream</span>
-      <span><strong>兼容</strong> POST /message:send</span>
+      <span><strong>降级</strong> POST /message:send</span>
       <span><strong>版本</strong> A2A-Version: 1.0</span>
-      <span><strong>响应</strong> Task / Artifact / 业务 output</span>
       <span id="agent-name">Agent Card 读取中</span>
     </div>
   </header>
@@ -704,17 +538,17 @@
           <div class="question-row">
             <input id="quick-question" type="text" value="发生设备泄漏应该如何处置？">
             <button class="small-button" id="generate-request" type="button">生成请求</button>
+            <button class="small-button" id="generate-resume" type="button" disabled>生成续跑请求</button>
           </div>
 
           <label for="request-json">完整 SendMessageRequest，可直接编辑</label>
           <textarea id="request-json" spellcheck="false" aria-describedby="request-help"></textarea>
-          <p class="panel-note" id="request-help">请求体需包含 message、ROLE_USER 和一个 application/json 的 data Part。页面会自动补齐 A2A-Version 请求头。</p>
+          <p class="panel-note" id="request-help">问答通过一个 application/json data Part 发送，业务 task_id 可为 null。续跑复用原 A2A Task ID，并生成新的 messageId。</p>
 
           <div class="request-footer">
             <div class="token-input">
               <label for="bearer-token">Bearer Token（可选）</label>
-              <input id="bearer-token" type="text" autocomplete="off" placeholder="服务端配置 A2A_BEARER_TOKEN 时填写">
-              <small>令牌只用于当前请求，不写入 JSON，也不会保存到浏览器。</small>
+              <input id="bearer-token" type="password" autocomplete="off" placeholder="服务端配置 A2A_BEARER_TOKEN 时填写">
             </div>
             <button class="primary-button" id="send-request" type="button">发送 A2A 请求</button>
           </div>
@@ -731,6 +565,7 @@
           <div class="response-meta">
             <span class="http-pill" id="http-status">等待请求</span>
             <span class="state-pill" id="task-state">尚未发送</span>
+            <button class="small-button" id="get-task" type="button" disabled>查询 Task</button>
             <button class="small-button" id="copy-response" type="button">复制</button>
             <button class="small-button" id="clear-response" type="button">清空</button>
           </div>
@@ -738,9 +573,10 @@
         <div class="panel-body">
           <div id="response-empty" class="response-empty">发送请求后，这里会显示 Task、Artifact 和业务回答。</div>
           <div id="response-content" hidden>
+            <p id="response-note" class="panel-note" role="status"></p>
             <div id="task-summary" class="summary"></div>
-            <div id="l1-observability" class="business l1-board" data-l1-panel="observability"></div>
-            <div id="business-output" class="business" data-result-panel="final"></div>
+            <div id="process-output" class="business"></div>
+            <div id="business-output" class="business"></div>
             <div class="raw-heading">
               <h3>原始响应 JSON</h3>
               <button class="small-button" id="format-response" type="button">格式化</button>
@@ -757,210 +593,555 @@
         <span>大脑模拟端</span><b>→</b>
         <span>POST /message:stream</span><b>→</b>
         <span>Task</span><b>→</b>
-        <span>路径 / 进度</span><b>→</b>
+        <span>statusUpdate</span><b>→</b>
         <span>Artifact</span><b>→</b>
-        <span>业务 output</span>
+        <span>文字块</span>
       </div>
     </section>
   </main>
 
   <script>
-    const REQUEST_ENDPOINT = "/message:stream";
+    const UI_CONFIG = (() => {
+      const raw = document.querySelector('meta[name="a2a-ui-config"]')?.getAttribute("content");
+      if (!raw) return {};
+      try {
+        return JSON.parse(raw);
+      } catch (error) {
+        return {};
+      }
+    })();
+    const A2A_BASE = typeof UI_CONFIG.a2aBase === "string"
+      ? UI_CONFIG.a2aBase.trim().replace(/\/+$/, "")
+      : "";
+    function a2aUrl(path) {
+      return A2A_BASE + (path.startsWith("/") ? path : "/" + path);
+    }
+
+    const REQUEST_ENDPOINT = a2aUrl("/message:stream");
     const DEFAULT_QUESTION = "发生设备泄漏应该如何处置？";
+    const STREAM_LEASE_MS = 90000;
+    const GET_TIMEOUT_MS = 10000;
+    const ROUND_END_STATES = new Set([
+      "TASK_STATE_COMPLETED",
+      "TASK_STATE_FAILED",
+      "TASK_STATE_REJECTED",
+      "TASK_STATE_CANCELED",
+      "TASK_STATE_INPUT_REQUIRED",
+      "TASK_STATE_AUTH_REQUIRED"
+    ]);
 
     const requestEl = document.getElementById("request-json");
     const questionEl = document.getElementById("quick-question");
     const tokenEl = document.getElementById("bearer-token");
     const requestErrorEl = document.getElementById("request-error");
     const sendButton = document.getElementById("send-request");
+    const resumeButton = document.getElementById("generate-resume");
+    const queryButton = document.getElementById("get-task");
+    const clearButton = document.getElementById("clear-response");
     const responseEmptyEl = document.getElementById("response-empty");
     const responseContentEl = document.getElementById("response-content");
     const responseEl = document.getElementById("response-json");
+    const responseNoteEl = document.getElementById("response-note");
     const taskSummaryEl = document.getElementById("task-summary");
-    const l1OutputEl = document.getElementById("l1-observability");
+    const processOutputEl = document.getElementById("process-output");
     const businessOutputEl = document.getElementById("business-output");
     const httpStatusEl = document.getElementById("http-status");
     const taskStateEl = document.getElementById("task-state");
     const servicePillEl = document.getElementById("service-pill");
     const agentNameEl = document.getElementById("agent-name");
 
-    function id(prefix) {
-      if (window.crypto && crypto.randomUUID) {
-        return prefix + "-" + crypto.randomUUID().slice(0, 8);
-      }
-      return prefix + "-" + Date.now().toString(36);
-    }
+    let round = { task: null, taskId: null, contextId: null, input: null, events: [] };
+    let busy = false;
 
-    function requestTemplate(question) {
-      return {
-        message: {
-          messageId: id("msg"),
-          role: "ROLE_USER",
-          parts: [
-            {
-              mediaType: "application/json",
-              data: {
-                schema: "lng.station.worker.input/v1",
-                trace_id: id("trace"),
-                actor: {
-                  user_id: "brain-sim",
-                  role: "main_operator"
-                },
-                contract: {
-                  intent: "knowledge_qa"
-                },
-                step_input: {
-                  mode: "answer",
-                  question: question,
-                  question_type: "条款规定类",
-                  entities: {
-                    work_type: [],
-                    object_ids: []
-                  },
-                  ontology_pack: {
-                    posts: [],
-                    equipment: [],
-                    leaf_ids: []
-                  },
-                  prior_turn: null
-                }
-              }
-            }
-          ]
-        }
+    function requestTemplate(question, continuation) {
+      const message = {
+        messageId: "msg-" + (window.crypto?.randomUUID?.() ?? Date.now() + "-" + Math.random().toString(36).slice(2)),
+        role: "ROLE_USER",
+        parts: [{
+          mediaType: "application/json",
+          data: {
+            schema: "lng.station.channel.input/v1",
+            session_id: continuation?.input?.session_id ?? "",
+            task_id: continuation?.input?.task_id ?? null,
+            user_id: continuation?.input?.user_id ?? "brain-sim",
+            text: question,
+            file: []
+          }
+        }]
       };
+      if (continuation) {
+        message.taskId = continuation.taskId;
+        message.contextId = continuation.contextId;
+      }
+      return { message };
     }
 
-    function setRequest(question) {
+    function setRequest(question, continuation) {
       questionEl.value = question;
-      requestEl.value = JSON.stringify(requestTemplate(question), null, 2);
+      requestEl.value = JSON.stringify(requestTemplate(question, continuation), null, 2);
       requestErrorEl.textContent = "";
     }
 
     function setPill(element, text, kind) {
       element.textContent = text;
-      element.className = element.className.replace(/\s+(ok|bad|warn)\b/g, "");
+      element.classList.remove("ok", "bad", "warn");
       if (kind) element.classList.add(kind);
     }
 
-    const STEP_STATE_LABEL = {
-      pending: "待执行",
-      running: "进行中",
-      done: "已完成",
-      skipped: "已跳过",
-      failed: "失败"
-    };
-
-    function taskArtifacts(task) {
-      return task && Array.isArray(task.artifacts) ? task.artifacts : [];
+    function syncControls() {
+      sendButton.disabled = busy;
+      clearButton.disabled = busy;
+      queryButton.disabled = busy || !round.taskId;
+      resumeButton.disabled = busy || !round.taskId || round.task?.status.state !== "TASK_STATE_INPUT_REQUIRED";
+      sendButton.textContent = busy ? "正在请求…" : "发送 A2A 请求";
     }
 
-    function isWorkerOutput(payload) {
-      return payload && payload.schema === "lng.station.worker.output/v1";
+    function textElement(tag, text, className) {
+      const element = document.createElement(tag);
+      element.textContent = text;
+      if (className) element.className = className;
+      return element;
     }
 
-    function isInterimL1(payload) {
-      return (
-        payload &&
-        (payload.schema === "lng.local.task_path/v0" || payload.schema === "lng.local.task_progress/v0")
+    function section(title, content) {
+      const item = document.createElement("section");
+      item.className = "business-section";
+      item.append(textElement("h3", title), content);
+      return item;
+    }
+
+    function stat(label, value) {
+      const item = document.createElement("div");
+      item.className = "stat";
+      const field = textElement("span", value || "—", "stat-value");
+      field.title = value || "—";
+      item.append(textElement("span", label, "stat-label"), field);
+      return item;
+    }
+
+    function jsonData(parts) {
+      if (!Array.isArray(parts) || parts.length !== 1) return null;
+      const part = parts[0];
+      if (part?.mediaType !== "application/json" || "text" in part || "raw" in part || "url" in part) return null;
+      return part.data && typeof part.data === "object" && !Array.isArray(part.data) ? part.data : null;
+    }
+
+    function statusText(status) {
+      const message = status?.message;
+      const data = jsonData(message?.parts);
+      return message?.role === "ROLE_AGENT" && matchesHandle(message.taskId, message.contextId) &&
+        typeof data?.text === "string" ? data.text : "";
+    }
+
+    function mergeArtifacts(previous, incoming) {
+      if (!Array.isArray(incoming)) throw new Error("Task.artifacts 必须为数组。");
+      const artifacts = new Map(previous.map(artifact => [artifact.artifactId, artifact]));
+      for (const artifact of incoming) {
+        if (typeof artifact?.artifactId !== "string" || !artifact.artifactId) {
+          throw new Error("Artifact 缺少 artifactId。");
+        }
+        artifacts.set(artifact.artifactId, artifact);
+      }
+      return Array.from(artifacts.values());
+    }
+
+    function matchesHandle(taskId, contextId) {
+      return (!round.taskId || round.taskId === taskId) && (!round.contextId || round.contextId === contextId);
+    }
+
+    function acceptTask(task) {
+      if (typeof task?.id !== "string" || !task.id || typeof task.contextId !== "string" || !task.contextId ||
+          typeof task.status?.state !== "string" || !matchesHandle(task.id, task.contextId)) {
+        throw new Error("响应缺少有效 Task，或 Task / Context 标识与原句柄不一致。");
+      }
+      const artifacts = mergeArtifacts(round.task?.artifacts ?? [], task.artifacts ?? []);
+      round.taskId = task.id;
+      round.contextId = task.contextId;
+      round.task = { ...task, artifacts };
+    }
+
+    function applyFrame(frame) {
+      const kinds = ["task", "statusUpdate", "artifactUpdate"].filter(key => Object.hasOwn(frame, key));
+      if (kinds.length !== 1 || (!round.events.length && kinds[0] !== "task")) {
+        throw new Error("SSE 首帧必须为 Task，每帧只能包含一种事件。");
+      }
+      const kind = kinds[0];
+      const payload = frame[kind];
+      if (kind === "task") {
+        acceptTask(payload);
+      } else {
+        if (!payload || !matchesHandle(payload.taskId, payload.contextId)) {
+          throw new Error("SSE 事件的 Task / Context 标识不一致。");
+        }
+        if (kind === "statusUpdate") {
+          if (typeof payload.status?.state !== "string") throw new Error("SSE 状态更新缺少 state。");
+          round.task.status = payload.status;
+        } else {
+          if ("append" in payload || "lastChunk" in payload) throw new Error("SSE 必须发送完整 Artifact。");
+          round.task.artifacts = mergeArtifacts(round.task.artifacts, [payload.artifact]);
+        }
+      }
+      round.events.push(frame);
+    }
+
+    function renderProcess() {
+      processOutputEl.replaceChildren();
+      const messages = new Map();
+      const statuses = round.events.map(frame => frame.statusUpdate?.status ?? frame.task?.status);
+      statuses.push(round.task?.status);
+      for (const status of statuses) {
+        const text = statusText(status);
+        if (text && !ROUND_END_STATES.has(status.state)) {
+          messages.set(status.message.messageId, text);
+        }
+      }
+      if (messages.size) {
+        const list = document.createElement("ul");
+        list.className = "process-list";
+        for (const text of messages.values()) list.append(textElement("li", text));
+        processOutputEl.append(section("执行进度", list));
+      }
+      if (round.events.length) {
+        const details = document.createElement("details");
+        details.append(
+          textElement("summary", "SSE 原始事件（" + round.events.length + " 帧）"),
+          textElement("pre", JSON.stringify(round.events, null, 2), "sse-log")
+        );
+        processOutputEl.append(details);
+      }
+    }
+
+    function isTextBlock(block) {
+      if (block?.type !== "text" || typeof block.content !== "string" || !block.content) return false;
+      if (block.style === "numbered") {
+        return Array.isArray(block.steps) && block.steps.every(
+          step => typeof step?.content === "string" && typeof step.risk === "boolean"
+        );
+      }
+      return ["body", "bullets", "emphasis"].includes(block.style) && block.steps == null;
+    }
+
+    function renderTextBlock(block) {
+      if (block.style === "numbered") {
+        const group = document.createElement("div");
+        const list = document.createElement("ol");
+        for (const step of block.steps) {
+          const item = textElement("li", step.content, step.risk ? "risk-step" : "");
+          if (step.risk) item.prepend(textElement("strong", "风险 "));
+          list.append(item);
+        }
+        group.append(textElement("p", block.content, "speech"), list);
+        return group;
+      }
+      if (block.style === "bullets") {
+        const list = document.createElement("ul");
+        for (const line of block.content.split(/\r?\n/)) {
+          if (line.trim()) list.append(textElement("li", line.replace(/^\s*[-*•]\s+/, "")));
+        }
+        return list;
+      }
+      return textElement(block.style === "emphasis" ? "strong" : "p", block.content, "speech");
+    }
+
+    function renderForeignBlock(block) {
+      const group = document.createElement("div");
+      group.className = "foreign-block";
+      group.append(
+        textElement("p", "非文字块，已按 JSON 原文显示。", "panel-note"),
+        textElement("pre", JSON.stringify(block), "sse-log")
       );
+      return group;
     }
 
-    function collectL1State(task) {
-      const state = {
-        pathData: null,
-        planData: [],
-        stepStates: {},
-        latestProgress: null,
-        parallel: null,
-        artifactCounts: {},
-        workerData: getArtifactData(task),
-        taskState: task && task.status ? task.status.state : ""
-      };
-      taskArtifacts(task).forEach(function (artifact) {
-        const payload = artifactPayload(artifact);
-        const schema = payload.schema || "unknown";
-        if (!isPlanArtifactPayload(payload)) {
-          state.artifactCounts[schema] = (state.artifactCounts[schema] || 0) + 1;
+    function renderBusiness(task) {
+      businessOutputEl.replaceChildren();
+      for (const artifact of task?.artifacts ?? []) {
+        const data = jsonData(artifact.parts);
+        if (typeof data?.task_id === "string" && data.task_id) {
+          businessOutputEl.append(textElement("p", "业务任务视图等待登记模板。", "panel-note"));
+          continue;
         }
-        if (payload.schema === "lng.local.task_path/v0") {
-          state.pathData = payload;
-          (payload.steps || []).forEach(function (step) {
-            state.stepStates[step.id] = step.state || "pending";
-          });
+        if (data?.schema !== "lng.station.channel.output/v1" || data.task_id !== null ||
+            !Array.isArray(data.blocks) || !data.blocks.length) {
+          businessOutputEl.append(textElement("p", "Artifact " + artifact.artifactId + " 未通过文字块校验。", "panel-note"));
+          continue;
         }
-        if (payload.schema === "lng.local.task_progress/v0") {
-          state.latestProgress = payload;
-          if (payload.step_id) {
-            state.stepStates[payload.step_id] = payload.state || "running";
-          }
-          if (payload.parallel && payload.parallel.branches) {
-            state.parallel = payload.parallel;
+        const blocks = document.createElement("div");
+        blocks.className = "text-blocks";
+        for (const block of data.blocks) {
+          if (isTextBlock(block)) blocks.append(renderTextBlock(block));
+          else if (block && typeof block === "object" && !Array.isArray(block) &&
+              typeof block.type === "string" && block.type && block.type !== "text") {
+            blocks.append(renderForeignBlock(block));
+          } else {
+            const rejected = document.createElement("div");
+            rejected.append(textElement("p", "文字块未通过校验。", "panel-note"));
+            if (block && typeof block === "object") rejected.append(textElement("pre", JSON.stringify(block), "sse-log"));
+            blocks.append(rejected);
           }
         }
-        if (
-          payload.schema === "lng.station.worker.output/v1" &&
-          payload.output &&
-          payload.output.kind === "task_plan"
-        ) {
-          state.planData.push(payload.output);
-        }
-      });
-      return state;
+        const answer = section("文字答复", blocks);
+        answer.dataset.artifactId = artifact.artifactId;
+        businessOutputEl.append(answer);
+      }
+
+      const state = task?.status.state;
+      const text = statusText(task?.status);
+      if (state === "TASK_STATE_INPUT_REQUIRED" && text) {
+        businessOutputEl.append(section("请补充信息", textElement("p", text, "speech")));
+      } else if (ROUND_END_STATES.has(state) && text) {
+        businessOutputEl.append(section("任务消息", textElement("p", text, "speech")));
+      } else if (task && !task.artifacts.length) {
+        const detail = ROUND_END_STATES.has(state) ? "本轮未返回文字产物。" : "等待文字产物。";
+        businessOutputEl.append(textElement("p", detail, "panel-note"));
+      }
     }
 
-    function isTerminalTaskState(taskState) {
-      return (
-        taskState === "TASK_STATE_COMPLETED" ||
-        taskState === "TASK_STATE_FAILED" ||
-        taskState === "TASK_STATE_INPUT_REQUIRED" ||
-        taskState === "TASK_STATE_CANCELED" ||
-        taskState === "TASK_STATE_REJECTED"
+    function renderResponse(httpStatus, started, errorBody) {
+      const task = round.task;
+      responseEmptyEl.hidden = true;
+      responseContentEl.hidden = false;
+      responseEl.textContent = JSON.stringify(errorBody ?? (task ? { task } : {}), null, 2);
+      const ok = httpStatus >= 200 && httpStatus < 300;
+      setPill(httpStatusEl, httpStatus ? "HTTP " + httpStatus : "连接中断", ok ? "ok" : "bad");
+      const state = task?.status.state;
+      setPill(taskStateEl, state ?? "无 Task 快照", state === "TASK_STATE_COMPLETED" ? "ok" : state ? "warn" : "bad");
+      const stats = document.createElement("div");
+      stats.className = "stats";
+      stats.append(
+        stat("A2A Task ID", round.taskId ?? task?.id),
+        stat("Context ID", round.contextId ?? task?.contextId),
+        stat("业务 task_id", round.input?.task_id ?? "null"),
+        stat("Artifact 数", String(task?.artifacts.length ?? 0)),
+        stat("请求耗时", (performance.now() - started).toFixed(0) + " ms")
       );
+      taskSummaryEl.replaceChildren(stats);
+      renderProcess();
+      renderBusiness(task);
+      if (errorBody) {
+        const text = errorBody.error?.message;
+        const reason = errorBody.error?.details?.find?.(item => typeof item?.reason === "string")?.reason;
+        const detail = [reason, text].filter(Boolean).join(" · ") || "A2A 请求失败";
+        businessOutputEl.append(section("协议错误", textElement("p", detail, "speech")));
+      }
+      syncControls();
     }
 
-    function shouldCapProgressAt100(l1State) {
-      const worker = l1State.workerData;
-      if (!worker || isPlanArtifactPayload(worker) || worker.schema !== "lng.station.worker.output/v1") {
+    function clearResponse() {
+      round = { task: null, taskId: null, contextId: null, input: null, events: [] };
+      responseEmptyEl.hidden = false;
+      responseContentEl.hidden = true;
+      responseEl.textContent = "";
+      responseNoteEl.textContent = "";
+      taskSummaryEl.replaceChildren();
+      processOutputEl.replaceChildren();
+      businessOutputEl.replaceChildren();
+      setPill(httpStatusEl, "等待请求", "");
+      setPill(taskStateEl, "尚未发送", "");
+      syncControls();
+    }
+
+    function pullSseLines(buffer, finalPass) {
+      const lines = [];
+      let start = 0;
+      for (let index = 0; index < buffer.length; index += 1) {
+        const char = buffer[index];
+        if (char === "\n") {
+          lines.push(buffer.slice(start, index));
+          start = index + 1;
+        } else if (char === "\r") {
+          const atEnd = index + 1 === buffer.length;
+          if (atEnd && !finalPass) return { lines, rest: buffer.slice(start) };
+          if (!atEnd && buffer[index + 1] === "\n") {
+            lines.push(buffer.slice(start, index));
+            index += 1;
+            start = index + 1;
+          } else {
+            lines.push(buffer.slice(start, index));
+            start = index + 1;
+          }
+        }
+      }
+      return { lines, rest: buffer.slice(start) };
+    }
+
+    async function readStream(response, started) {
+      const mediaType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+      if (mediaType !== "text/event-stream" || !response.body) throw new Error("未收到 SSE 响应。");
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let dataLines = [];
+      let reachedEnd = false;
+      const takeFrames = (finalPass) => {
+        const pulled = pullSseLines(buffer, finalPass);
+        buffer = pulled.rest;
+        for (const line of pulled.lines) {
+          if (!line) {
+            if (!dataLines.length) continue;
+            const payload = dataLines.join("\n");
+            dataLines = [];
+            applyFrame(JSON.parse(payload));
+            renderResponse(response.status, started);
+            if (ROUND_END_STATES.has(round.task.status.state)) return true;
+          } else if (line.startsWith("data:")) {
+            dataLines.push(line.slice(5).replace(/^ /, ""));
+          }
+        }
         return false;
+      };
+      try {
+        while (true) {
+          const part = await reader.read();
+          if (part.done) {
+            reachedEnd = true;
+            return takeFrames(true);
+          }
+          buffer += decoder.decode(part.value, { stream: true });
+          if (takeFrames(false)) return true;
+        }
+      } finally {
+        if (!reachedEnd) {
+          await reader.cancel().catch(() => {});
+        }
+        reader.releaseLock();
       }
-      if (l1State.taskState === "TASK_STATE_COMPLETED") {
-        return true;
-      }
-      if (l1State.taskState === "TASK_STATE_INPUT_REQUIRED") {
-        return worker.status === "need_clarify" || worker.status === "need_delegate";
-      }
-      return false;
     }
 
-    function progressPercent(l1State) {
-      let percent = l1State.latestProgress && l1State.latestProgress.progress
-        ? Number(l1State.latestProgress.progress.percent) || 0
-        : 0;
-      let milestone = l1State.latestProgress && l1State.latestProgress.progress
-        ? l1State.latestProgress.progress.milestone || ""
-        : "";
-      const worker = l1State.workerData;
-      if (worker && !isPlanArtifactPayload(worker) && worker.schema === "lng.station.worker.output/v1" && worker.progress) {
-        percent = Number(worker.progress.percent) || percent;
-        if (worker.progress.milestone) milestone = worker.progress.milestone;
-      }
-      if (shouldCapProgressAt100(l1State)) {
-        percent = Math.max(percent, 100);
-      }
-      return { percent: Math.min(Math.max(percent, 0), 100), milestone: milestone };
+    function taskHeaders() {
+      const headers = { "A2A-Version": "1.0" };
+      const token = tokenEl.value.trim();
+      if (token) headers.Authorization = "Bearer " + token;
+      return headers;
     }
 
-    function safeJson(value) {
-      return JSON.stringify(value, null, 2);
+    async function errorBody(response) {
+      try {
+        return await response.json();
+      } catch (error) {
+        return { error: { message: "无法解析 HTTP " + response.status + " 的错误响应。" } };
+      }
     }
 
-    function buttonFeedback(button, text) {
-      const original = button.textContent;
-      button.textContent = text;
-      window.setTimeout(function () {
-        button.textContent = original;
-      }, 1200);
+    async function queryTask(headers, started, notice) {
+      try {
+        const path = a2aUrl("/tasks/" + encodeURIComponent(round.taskId) + "?historyLength=0");
+        const response = await fetch(path, { headers, signal: AbortSignal.timeout(GET_TIMEOUT_MS) });
+        if (!response.ok) {
+          const error = await errorBody(response);
+          if (response.status === 404) {
+            round.taskId = null;
+            round.contextId = null;
+            responseNoteEl.textContent = "原 Task 句柄已失效。";
+          } else {
+            responseNoteEl.textContent = notice + " 查询失败，可再次查询原 Task。";
+          }
+          renderResponse(response.status, started, error);
+          return;
+        }
+        acceptTask(await response.json());
+        responseNoteEl.textContent = [notice, "已更新原 Task。"].filter(Boolean).join(" ");
+        renderResponse(response.status, started);
+      } catch (error) {
+        responseNoteEl.textContent = notice + " 查询失败，可再次查询原 Task。";
+        renderResponse(0, started, { error: { message: error.message } });
+      }
+    }
+
+    async function sendRequest() {
+      requestErrorEl.textContent = "";
+      let body;
+      try {
+        body = JSON.parse(requestEl.value);
+      } catch (error) {
+        requestErrorEl.textContent = "请求 JSON 格式错误。";
+        return;
+      }
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        requestErrorEl.textContent = "请求体必须是 JSON 对象。";
+        return;
+      }
+      const message = body.message;
+      const taskId = typeof message?.taskId === "string" ? message.taskId || null : null;
+      const previous = taskId && taskId === round.taskId ? round.task : null;
+      round = {
+        taskId,
+        contextId: message?.contextId ?? previous?.contextId ?? null,
+        input: jsonData(message?.parts),
+        task: previous,
+        events: []
+      };
+      responseNoteEl.textContent = "";
+      busy = true;
+      syncControls();
+      const started = performance.now();
+      const headers = taskHeaders();
+      const postHeaders = { ...headers, "Content-Type": "application/json" };
+      const controller = new AbortController();
+      const lease = window.setTimeout(() => controller.abort(), STREAM_LEASE_MS);
+      let notice;
+      try {
+        try {
+          const { configuration, ...streamBody } = body;
+          const response = await fetch(REQUEST_ENDPOINT, {
+            method: "POST",
+            headers: { ...postHeaders, Accept: "text/event-stream" },
+            body: JSON.stringify(streamBody),
+            signal: controller.signal
+          });
+          if (response.ok) {
+            if (await readStream(response, started)) return;
+            if (!round.taskId) throw new Error("流结束前没有收到 Task 句柄。");
+            notice = "SSE 已结束，本轮状态仍可查询。";
+          } else {
+            const error = await errorBody(response);
+            const unsupported = response.status === 405 || (response.status === 400 &&
+              error?.error?.details?.some?.(item => item?.reason === "UNSUPPORTED_OPERATION"));
+            if (!unsupported || round.input?.task_id !== null) {
+              renderResponse(response.status, started, error);
+              return;
+            }
+            const sent = await fetch(a2aUrl("/message:send"), {
+              method: "POST",
+              headers: postHeaders,
+              body: JSON.stringify({ ...streamBody, configuration: { returnImmediately: true } }),
+              signal: controller.signal
+            });
+            if (!sent.ok) {
+              renderResponse(sent.status, started, await errorBody(sent));
+              return;
+            }
+            acceptTask((await sent.json()).task);
+            notice = "流式操作不可用，已通过 Send 提交。";
+          }
+        } catch (error) {
+          if (!round.taskId) {
+            renderResponse(0, started, { error: { message: error.message || "连接中断" } });
+            return;
+          }
+          notice = "SSE 读取中断。";
+        } finally {
+          window.clearTimeout(lease);
+        }
+        await queryTask(headers, started, notice);
+      } finally {
+        busy = false;
+        syncControls();
+      }
+    }
+
+    async function checkService() {
+      try {
+        const [health, card] = await Promise.all([
+          fetch(a2aUrl("/health")),
+          fetch(a2aUrl("/.well-known/agent-card.json"), { cache: "no-store", headers: { "Cache-Control": "no-store" } })
+        ]);
+        setPill(servicePillEl, health.ok ? "服务在线" : "服务异常", health.ok ? "ok" : "bad");
+        agentNameEl.textContent = card.ok ? "Agent Card · " + (await card.json()).name : "Agent Card 读取失败";
+      } catch (error) {
+        setPill(servicePillEl, "服务不可达", "bad");
+        agentNameEl.textContent = "Agent Card 读取失败";
+      }
     }
 
     async function copyText(value, button) {
@@ -976,523 +1157,53 @@
         document.execCommand("copy");
         helper.remove();
       }
-      buttonFeedback(button, "已复制");
+      const original = button.textContent;
+      button.textContent = "已复制";
+      window.setTimeout(() => { button.textContent = original; }, 1200);
     }
 
-    function stat(label, value) {
-      const item = document.createElement("div");
-      item.className = "stat";
-      const labelEl = document.createElement("span");
-      labelEl.className = "stat-label";
-      labelEl.textContent = label;
-      const valueEl = document.createElement("span");
-      valueEl.className = "stat-value";
-      valueEl.title = value || "—";
-      valueEl.textContent = value || "—";
-      item.append(labelEl, valueEl);
-      return item;
-    }
-
-    function badge(text, kind) {
-      const item = document.createElement("span");
-      item.className = "badge" + (kind ? " " + kind : "");
-      item.textContent = text;
-      return item;
-    }
-
-    function section(title, content) {
-      const item = document.createElement("div");
-      item.className = "business-section";
-      const titleEl = document.createElement("h3");
-      titleEl.textContent = title;
-      item.append(titleEl, content);
-      return item;
-    }
-
-    function artifactPayload(artifact) {
-      if (!artifact || !Array.isArray(artifact.parts)) return {};
-      for (let i = 0; i < artifact.parts.length; i += 1) {
-        if (artifact.parts[i] && artifact.parts[i].data && typeof artifact.parts[i].data === "object") {
-          return artifact.parts[i].data;
-        }
-      }
-      return {};
-    }
-
-    function isPlanArtifactPayload(payload) {
-      return Boolean(
-        payload &&
-        payload.schema === "lng.station.worker.output/v1" &&
-        ((payload.output && payload.output.kind === "task_plan") || payload.status === "task_path")
-      );
-    }
-
-    function getArtifactData(task) {
-      if (!task || !Array.isArray(task.artifacts) || !task.artifacts.length) {
-        return {};
-      }
-      let latestNonPlan = {};
-      for (let index = task.artifacts.length - 1; index >= 0; index -= 1) {
-        const payload = artifactPayload(task.artifacts[index]);
-        if (isPlanArtifactPayload(payload)) {
-          continue;
-        }
-        if (!Object.keys(latestNonPlan).length) {
-          latestNonPlan = payload;
-        }
-        if (payload.schema === "lng.station.worker.output/v1") {
-          return payload;
-        }
-      }
-      return latestNonPlan;
-    }
-
-    function renderL1(task, events) {
-      l1OutputEl.replaceChildren();
-      if (!task || !taskArtifacts(task).length) {
-        return;
-      }
-      const l1State = collectL1State(task);
-      const { percent, milestone } = progressPercent(l1State);
-
-      if (l1State.planData.length) {
-        const plans = document.createElement("div");
-        plans.className = "plan-history";
-        l1State.planData.forEach(function (plan, index) {
-          const item = document.createElement("div");
-          item.className = "plan-history-item";
-          const title = document.createElement("strong");
-          title.textContent =
-            (index === 0 ? "初始计划" : "补充计划 " + index) +
-            " · " +
-            (plan.plan_id || "—");
-          const meta = document.createElement("p");
-          meta.className = "panel-note";
-          const constraints = plan.constraints || {};
-          meta.textContent =
-            "来源 · " + (plan.plan_source || "—") +
-            " · 再规划次数 · " + String(constraints.replan_count || 0) +
-            " · 步骤 · " + String(Array.isArray(plan.steps) ? plan.steps.length : 0);
-          item.append(title, meta);
-          plans.append(item);
-        });
-        l1OutputEl.append(section("自主规划", plans));
-      }
-
-      if (l1State.pathData && Array.isArray(l1State.pathData.steps)) {
-        const list = document.createElement("ol");
-        list.className = "path-track";
-        list.id = "task-path-track";
-        l1State.pathData.steps.forEach(function (step) {
-          const state = l1State.stepStates[step.id] || step.state || "pending";
-          const item = document.createElement("li");
-          item.className = "path-step" + (state === "running" ? " running" : "");
-          const index = document.createElement("span");
-          index.className = "path-step-index";
-          index.textContent = String(step.order || "");
-          const body = document.createElement("div");
-          body.className = "path-step-body";
-          const title = document.createElement("div");
-          title.className = "path-step-title";
-          title.textContent = step.name || step.id;
-          const meta = document.createElement("div");
-          meta.className = "path-step-id";
-          meta.textContent = step.id + (step.parallel_group ? " · 并行组 " + step.parallel_group : "");
-          body.append(title, meta);
-          if (step.id === "retrieve" && l1State.parallel && l1State.parallel.branches) {
-            const branches = document.createElement("div");
-            branches.className = "parallel-branches";
-            branches.id = "retrieve-parallel-branches";
-            Object.keys(l1State.parallel.branches).forEach(function (name) {
-              const branchState = l1State.parallel.branches[name];
-              const chip = document.createElement("span");
-              chip.className = "branch-chip " + branchState;
-              chip.textContent = name + " · " + (STEP_STATE_LABEL[branchState] || branchState);
-              branches.append(chip);
-            });
-            body.append(branches);
-          }
-          const pill = document.createElement("span");
-          pill.className = "path-step-state " + state;
-          pill.textContent = STEP_STATE_LABEL[state] || state;
-          item.append(index, body, pill);
-          list.append(item);
-        });
-        const routeNote = document.createElement("p");
-        routeNote.className = "panel-note";
-        routeNote.textContent =
-          "路由 · " +
-          (l1State.pathData.route || "—") +
-          (l1State.pathData.compound ? "（复合问句）" : "");
-        const pathWrap = document.createElement("div");
-        pathWrap.append(routeNote, list);
-        l1OutputEl.append(section("任务路径", pathWrap));
-      }
-
-      const progressPanel = document.createElement("div");
-      progressPanel.id = "l1-progress-panel";
-      const meta = document.createElement("div");
-      meta.className = "progress-meta";
-      const left = document.createElement("span");
-      left.innerHTML = "当前环节 <strong>" + (milestone || "—") + "</strong>";
-      const right = document.createElement("span");
-      right.textContent = percent + "%";
-      meta.append(left, right);
-      const meter = document.createElement("div");
-      meter.className = "progress-meter";
-      meter.setAttribute("role", "progressbar");
-      meter.setAttribute("aria-valuemin", "0");
-      meter.setAttribute("aria-valuemax", "100");
-      meter.setAttribute("aria-valuenow", String(percent));
-      const fill = document.createElement("div");
-      fill.className = "progress-meter-fill";
-      fill.style.width = percent + "%";
-      meter.append(fill);
-      progressPanel.append(meta, meter);
-      if (l1State.latestProgress && l1State.latestProgress.progress && l1State.latestProgress.progress.link) {
-        const link = document.createElement("p");
-        link.className = "panel-note";
-        link.textContent = "环节标识 · " + l1State.latestProgress.progress.link;
-        progressPanel.append(link);
-      }
-      l1OutputEl.append(section("执行进度", progressPanel));
-
-      const rollup = document.createElement("div");
-      rollup.className = "artifact-rollup";
-      rollup.id = "artifact-rollup";
-      const labels = {
-        "lng.local.task_path/v0": "任务路径",
-        "lng.local.task_progress/v0": "进度",
-        "lng.station.worker.output/v1": "业务结果"
-      };
-      Object.keys(l1State.artifactCounts).forEach(function (schema) {
-        const chip = document.createElement("span");
-        chip.className = "artifact-chip";
-        const name = labels[schema] || schema;
-        chip.textContent = name + " × " + l1State.artifactCounts[schema];
-        rollup.append(chip);
-      });
-      if (rollup.childNodes.length) {
-        l1OutputEl.append(section("Artifact 汇总", rollup));
-      }
-
-      if (events && events.length) {
-        const details = document.createElement("details");
-        details.className = "l1-details";
-        const summary = document.createElement("summary");
-        summary.textContent = "SSE 原始事件（" + events.length + " 帧）";
-        const frames = document.createElement("pre");
-        frames.className = "sse-log";
-        frames.id = "sse-event-log";
-        frames.textContent = JSON.stringify(events, null, 2);
-        details.append(summary, frames);
-        l1OutputEl.append(section("实时事件", details));
-      }
-    }
-
-    function renderTaskSummary(task, httpStatus, elapsedMs) {
-      taskSummaryEl.replaceChildren();
-      const state = task && task.status ? task.status.state : "";
-      const artifactData = getArtifactData(task);
-      const artifacts = taskArtifacts(task);
-      const stats = document.createElement("div");
-      stats.className = "stats";
-      stats.append(
-        stat("HTTP 状态", String(httpStatus)),
-        stat("请求耗时", elapsedMs.toFixed(0) + " ms"),
-        stat("Task ID", task && task.id),
-        stat("Context ID", task && task.contextId),
-        stat("Task 状态", state),
-        stat("Artifact 数", String(artifacts.length)),
-        stat("业务终态", artifactData.status || "—")
-      );
-      taskSummaryEl.append(stats);
-    }
-
-    function renderBusiness(task, body) {
-      businessOutputEl.replaceChildren();
-      const l1State = collectL1State(task);
-      const workerReady = l1State.workerData && l1State.workerData.schema === "lng.station.worker.output/v1";
-      const terminal = isTerminalTaskState(l1State.taskState);
-      if (!workerReady && !terminal && !(body && body.error)) {
-        const pending = document.createElement("p");
-        pending.className = "panel-note";
-        pending.textContent = "业务结果将在任务结束后展示；上方为路径与实时进度。";
-        businessOutputEl.append(section("最终结果", pending));
-        return;
-      }
-      if (!workerReady && terminal && !(body && body.error)) {
-        const ended = document.createElement("p");
-        ended.className = "panel-note";
-        if (l1State.taskState === "TASK_STATE_CANCELED") {
-          ended.textContent = "任务已取消，无业务工人 Artifact。";
-        } else if (l1State.taskState === "TASK_STATE_REJECTED") {
-          ended.textContent = "任务已拒绝，无业务工人 Artifact。";
-        } else {
-          ended.textContent = "任务已结束，未收到业务工人 Artifact。";
-        }
-        businessOutputEl.append(section("最终结果", ended));
-        return;
-      }
-      if (body && body.error) {
-        const message = document.createElement("p");
-        message.className = "speech";
-        message.textContent = body.error.message || "A2A 请求失败";
-        businessOutputEl.append(section("协议错误", message));
-        return;
-      }
-
-      const data = getArtifactData(task);
-      const output = data.output && typeof data.output === "object" ? data.output : {};
-      const badges = document.createElement("div");
-      badges.className = "badge-row";
-      if (data.status) {
-        const statusKind = data.status === "completed" ? "ok" : data.status === "failed" ? "bad" : "warn";
-        badges.append(badge("业务状态 · " + data.status, statusKind));
-      }
-      if (output.answer_status) {
-        badges.append(badge("answer_status · " + output.answer_status, output.answer_status === "answered" ? "ok" : "warn"));
-      }
-      if (output.question_type) badges.append(badge(output.question_type, "blue"));
-      if (data.delegate_to) badges.append(badge("delegate_to · " + data.delegate_to, "warn"));
-      if (badges.childNodes.length) businessOutputEl.append(section("业务结果", badges));
-
-      if (data.speech) {
-        const speech = document.createElement("p");
-        speech.className = "speech";
-        speech.textContent = data.speech;
-        businessOutputEl.append(section("回答摘要", speech));
-      }
-
-      const citations = Array.isArray(output.citations) ? output.citations : [];
-      if (citations.length) {
-        const list = document.createElement("ul");
-        list.className = "citation-list";
-        citations.forEach(function (citation) {
-          const item = document.createElement("li");
-          item.className = "citation";
-          const title = document.createElement("div");
-          title.className = "citation-title";
-          title.textContent = [citation.doc_name, citation.title_name, citation.locator].filter(Boolean).join(" · ") || "引用证据";
-          const detail = document.createElement("div");
-          detail.className = "citation-detail";
-          detail.textContent = citation.quote || citation.leaf_id || "";
-          item.append(title, detail);
-          list.append(item);
-        });
-        businessOutputEl.append(section("引用证据", list));
-      }
-
-      const options = Array.isArray(data.options) ? data.options : [];
-      if (options.length) {
-        const list = document.createElement("ul");
-        list.className = "option-list";
-        options.forEach(function (option) {
-          const item = document.createElement("li");
-          item.className = "option";
-          const title = document.createElement("div");
-          title.className = "option-title";
-          title.textContent = option.label || option.id || "选项";
-          const detail = document.createElement("div");
-          detail.className = "option-detail";
-          detail.textContent = option.id ? "id · " + option.id : "";
-          item.append(title, detail);
-          list.append(item);
-        });
-        businessOutputEl.append(section("需要补充的选项", list));
-      }
-
-      const structured = document.createElement("pre");
-      structured.textContent = safeJson(output);
-      businessOutputEl.append(section("结构化 output", structured));
-    }
-
-    function renderResponse(body, httpStatus, elapsedMs, events) {
-      responseEmptyEl.hidden = true;
-      responseContentEl.hidden = false;
-      responseEl.textContent = safeJson(body);
-      const ok = httpStatus >= 200 && httpStatus < 300;
-      setPill(httpStatusEl, "HTTP " + httpStatus, ok ? "ok" : "bad");
-      const task = body && body.task ? body.task : null;
-      const state = task && task.status ? task.status.state : body && body.error ? "请求失败" : "无 Task";
-      let stateKind = "bad";
-      if (ok && task) {
-        if (state === "TASK_STATE_COMPLETED") stateKind = "ok";
-        else if (state === "TASK_STATE_WORKING") stateKind = "warn";
-        else stateKind = "warn";
-      }
-      setPill(taskStateEl, state, stateKind);
-      renderTaskSummary(task, httpStatus, elapsedMs);
-      renderL1(task, events || []);
-      renderBusiness(task, body);
-    }
-
-    function clearResponse() {
-      responseEmptyEl.hidden = false;
-      responseContentEl.hidden = true;
-      responseEl.textContent = "";
-      taskSummaryEl.replaceChildren();
-      l1OutputEl.replaceChildren();
-      businessOutputEl.replaceChildren();
-      setPill(httpStatusEl, "等待请求", "");
-      setPill(taskStateEl, "尚未发送", "");
-    }
-
-    async function sendRequest() {
-      requestErrorEl.textContent = "";
-      let body;
+    document.getElementById("format-request").addEventListener("click", () => {
       try {
-        body = JSON.parse(requestEl.value);
-      } catch (error) {
-        requestErrorEl.textContent = "请求 JSON 格式错误，请先点击格式化或修正语法。";
-        return;
-      }
-      if (!body || typeof body !== "object" || Array.isArray(body)) {
-        requestErrorEl.textContent = "请求体必须是 JSON 对象。";
-        return;
-      }
-
-      const headers = {
-        "Content-Type": "application/json",
-        "A2A-Version": "1.0"
-      };
-      const token = tokenEl.value.trim();
-      if (token) headers.Authorization = "Bearer " + token;
-
-      sendButton.disabled = true;
-      sendButton.textContent = "流式接收中…";
-      const started = performance.now();
-      try {
-        const response = await fetch(REQUEST_ENDPOINT, {
-          method: "POST",
-          headers: headers,
-          body: JSON.stringify(body)
-        });
-        if (!response.ok || !response.body) {
-          const rawResponse = await response.text();
-          let responseBody;
-          try {
-            responseBody = rawResponse ? JSON.parse(rawResponse) : {};
-          } catch (error) {
-            responseBody = { error: { message: "服务端返回了无法解析的响应", raw: rawResponse } };
-          }
-          renderResponse(responseBody, response.status, performance.now() - started);
-          return;
-        }
-        const decoder = new TextDecoder();
-        const reader = response.body.getReader();
-        let buffer = "";
-        let lastTask = null;
-        const events = [];
-        let artifacts = [];
-        while (true) {
-          const part = await reader.read();
-          if (part.done) break;
-          buffer += decoder.decode(part.value, { stream: true });
-          const chunks = buffer.split("\n\n");
-          buffer = chunks.pop() || "";
-          chunks.forEach(function (chunk) {
-            const line = chunk.split("\n").find(function (row) {
-              return row.indexOf("data: ") === 0;
-            });
-            if (!line) return;
-            let payload;
-            try {
-              payload = JSON.parse(line.slice(6));
-            } catch (error) {
-              return;
-            }
-            events.push(payload);
-            if (payload.task) {
-              lastTask = payload.task;
-              artifacts = Array.isArray(payload.task.artifacts) ? payload.task.artifacts.slice() : [];
-            }
-            if (payload.artifactUpdate && payload.artifactUpdate.artifact) {
-              artifacts.push(payload.artifactUpdate.artifact);
-              if (lastTask) {
-                lastTask = Object.assign({}, lastTask, { artifacts: artifacts.slice() });
-              }
-            }
-            if (payload.statusUpdate && payload.statusUpdate.status && lastTask) {
-              lastTask = Object.assign({}, lastTask, { status: payload.statusUpdate.status });
-            }
-            if (lastTask) {
-              renderResponse(
-                { task: lastTask },
-                response.status,
-                performance.now() - started,
-                events.slice()
-              );
-            }
-          });
-        }
-      } catch (error) {
-        const elapsedMs = performance.now() - started;
-        renderResponse({ error: { message: error.message || "网络请求失败" } }, 0, elapsedMs);
-        requestErrorEl.textContent = "请求未到达服务端，请检查 FastAPI 是否正在运行。";
-      } finally {
-        sendButton.disabled = false;
-        sendButton.textContent = "发送 A2A 请求";
-      }
-    }
-
-    async function checkService() {
-      try {
-        const result = await Promise.all([
-          fetch("/health"),
-          fetch("/.well-known/agent-card.json")
-        ]);
-        const health = await result[0].json();
-        const card = await result[1].json();
-        if (result[0].ok && health.status === "ok") {
-          setPill(servicePillEl, "服务在线", "ok");
-        } else {
-          setPill(servicePillEl, "服务异常", "bad");
-        }
-        agentNameEl.textContent = "Agent Card · " + (card.name || "已读取");
-      } catch (error) {
-        setPill(servicePillEl, "服务不可达", "bad");
-        agentNameEl.textContent = "Agent Card 读取失败";
-      }
-    }
-
-    document.getElementById("format-request").addEventListener("click", function () {
-      try {
-        requestEl.value = safeJson(JSON.parse(requestEl.value));
+        requestEl.value = JSON.stringify(JSON.parse(requestEl.value), null, 2);
         requestErrorEl.textContent = "";
       } catch (error) {
         requestErrorEl.textContent = "请求 JSON 格式错误，无法格式化。";
       }
     });
-
-    document.getElementById("format-response").addEventListener("click", function () {
-      try {
-        responseEl.textContent = safeJson(JSON.parse(responseEl.textContent));
-      } catch (error) {
-        responseEl.textContent = "当前响应不是可格式化的 JSON。";
+    document.getElementById("format-response").addEventListener("click", () => {
+      if (responseEl.textContent) {
+        responseEl.textContent = JSON.stringify(JSON.parse(responseEl.textContent), null, 2);
       }
     });
-
-    document.getElementById("generate-request").addEventListener("click", function () {
-      setRequest(questionEl.value.trim() || DEFAULT_QUESTION);
-    });
-
-    document.getElementById("reset-request").addEventListener("click", function () {
-      setRequest(DEFAULT_QUESTION);
-    });
-
-    document.getElementById("copy-request").addEventListener("click", function (event) {
-      copyText(requestEl.value, event.currentTarget);
-    });
-
-    document.getElementById("copy-response").addEventListener("click", function (event) {
+    document.getElementById("generate-request").addEventListener("click", () => setRequest(questionEl.value.trim() || DEFAULT_QUESTION));
+    document.getElementById("reset-request").addEventListener("click", () => setRequest(DEFAULT_QUESTION));
+    document.getElementById("copy-request").addEventListener("click", event => copyText(requestEl.value, event.currentTarget));
+    document.getElementById("copy-response").addEventListener("click", event => {
       if (responseEl.textContent) copyText(responseEl.textContent, event.currentTarget);
     });
-
-    document.getElementById("clear-response").addEventListener("click", clearResponse);
+    resumeButton.addEventListener("click", () => {
+      const question = questionEl.value.trim();
+      if (question) {
+        setRequest(question, round);
+      } else {
+        requestErrorEl.textContent = "请在问句框填写补充信息。";
+      }
+    });
+    queryButton.addEventListener("click", async () => {
+      busy = true;
+      syncControls();
+      try {
+        await queryTask(taskHeaders(), performance.now(), "");
+      } finally {
+        busy = false;
+        syncControls();
+      }
+    });
+    clearButton.addEventListener("click", clearResponse);
     sendButton.addEventListener("click", sendRequest);
 
     setRequest(DEFAULT_QUESTION);
+    syncControls();
     checkService();
   </script>
 </body>

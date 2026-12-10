@@ -53,12 +53,12 @@ def invalid_argument() -> dict[str, Any]:
     return _status(400, "INVALID_ARGUMENT", "INVALID_ARGUMENT", "The request is invalid")
 
 
-def unsupported_operation() -> dict[str, Any]:
+def unsupported_operation(message: str = "The task cannot accept this message") -> dict[str, Any]:
     return _status(
         400,
         "FAILED_PRECONDITION",
         "UNSUPPORTED_OPERATION",
-        "The task cannot accept this message",
+        message,
     )
 
 
