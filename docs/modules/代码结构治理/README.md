@@ -37,13 +37,31 @@
 | `client.py` | `A2AClient` 与渠道消息构造 |
 | `card.py` | 从 `app/configs/agent_card.yaml` 组装名片 |
 
-`app/configs/`：`loader.py`（YAML + Pydantic 校验 + 缓存）、`agent_card.yaml`、`__init__.py`。
+`app/configs/`：`loader.py`（YAML + Pydantic 校验 + 缓存）、`agent_card.yaml`、`leaf_splitter.yaml`、`__init__.py`。
+
+## 第 2 批之后的结构
+
+| 模块 | 职责 |
+| --- | --- |
+| `app/leaf_splitter/pdf_reader.py` | PDF 文本提取与行清洗 |
+| `app/leaf_splitter/patterns.py` | 条款行正则与中文数字 |
+| `app/leaf_splitter/section_parser.py` | 条款与子条款切分 |
+| `app/leaf_splitter/attachments.py` | 附件 1 风险等级矩阵与附件 2 检测方法 |
+| `app/leaf_splitter/domain_data.py` | 从 `leaf_splitter.yaml` 读取文档元数据、词表与章节范围 |
+| `app/leaf_splitter/classifier.py` | 叶子类型、关键词、义务与限值规则 |
+| `app/leaf_splitter/builder.py` | 23 字段叶子装配与整篇切分入口 |
+| `app/l2/validator/` | `contracts.py`、`parser.py`、`structure_checks.py`、`semantic_checks.py`、`plan_steps.py`、`gate.py`、`fallback_plan.py`、`replan_plan.py` |
+| `app/l2/executor/` | `types.py`、`plan_guard.py`、`batch_scheduler.py`、`step_runners.py`、`evidence.py`、`replan.py`、`replan_steps.py`、`single_demand.py`、`compound.py`、`orchestrator.py` |
+| `app/l2/planner/` | `result.py`、`client.py`、`driver.py` |
+| `app/l2/models/` | `contracts.py`、`plan.py`、`facts.py`、`redaction.py`、`payloads.py` |
+| `app/l2/observer/` | `observation.py`、`paths.py`、`observer.py` |
+| `app/keyword_modes/filters.py` | 关键词检索 layer 1：结构化过滤与 SQL 谓词 |
 
 ## 验收
 
 ```powershell
 # 行数门禁
-G:\实习工作\lng_fastapi\.venv\Scripts\python.exe -B -X utf8 -c "import pathlib; bad=[(len(p.read_text(encoding='utf-8').splitlines()), p.as_posix()) for d in ('app/configs','app/a2a') for p in pathlib.Path(d).rglob('*.py') if len(p.read_text(encoding='utf-8').splitlines())>220]; print(bad or 'OK')"
+G:\实习工作\lng_fastapi\.venv\Scripts\python.exe -B -X utf8 -c "import pathlib; bad=[(len(p.read_text(encoding='utf-8').splitlines()), p.as_posix()) for d in ('app/configs','app/a2a','app/leaf_splitter','app/l2','app/keyword_modes') for p in pathlib.Path(d).rglob('*.py') if len(p.read_text(encoding='utf-8').splitlines())>220]; print(bad or 'OK')"
 
 # 全量脱机单测
 G:\实习工作\lng_fastapi\.venv\Scripts\python.exe -B -X utf8 -m pytest -p no:cacheprovider -q --ignore=tests/test_g1_data_contract.py

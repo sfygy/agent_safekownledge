@@ -1,54 +1,23 @@
-"""Gate L2-C Planner provider, parsing, and deterministic fallback."""
+"""The Planner attempt loop: call the provider, validate, else use a rule plan."""
 
 from __future__ import annotations
 
-import inspect
-import json
-import urllib.request
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from typing import Any, Protocol
+from collections.abc import Callable
+from typing import Any
 
 from app.config import Settings, load_settings
-from app.l2.models import PlanSource, TaskPlan
-from app.l2.prompts import planner_messages, planner_request
-from app.l2.validator import (
-    PlanValidationError,
-    ValidationIssue,
-    build_rule_fallback_plan,
-    parse_task_plan,
+from app.l2.models import PlanSource
+from app.l2.planner.client import (
+    _abort_requested,
+    _call_target,
+    _http_complete,
+    _interpret_response,
 )
+from app.l2.planner.result import PlannerAborted, PlannerResult, PlannerUnavailable
+from app.l2.prompts import planner_messages, planner_request
+from app.l2.validator import ValidationIssue, build_rule_fallback_plan
 from app.question_pipeline import QuestionPlan
 from app.query import Preflight
-
-
-class PlannerUnavailable(RuntimeError):
-    """The configured Planner provider cannot be reached or used."""
-
-
-class PlannerAborted(RuntimeError):
-    """The caller stopped this loop before another provider call."""
-
-
-class PlannerClient(Protocol):
-    def complete(self, messages: list[dict[str, str]], *, timeout: int) -> Any: ...
-
-
-@dataclass(frozen=True)
-class PlannerResult:
-    plan: TaskPlan | None
-    source: str
-    fallback_reason: str | None = None
-    issues: tuple[ValidationIssue, ...] = ()
-    attempts_used: int = 1
-
-    @property
-    def plan_source(self) -> str:
-        return self.source
-
-    @property
-    def used_fallback(self) -> bool:
-        return self.source == PlanSource.RULE_FALLBACK.value
 
 
 class L2Planner:
@@ -119,29 +88,16 @@ class L2Planner:
                 last_reason = "planner_unavailable"
                 last_issues = ()
                 continue
-            try:
-                raw = _extract_content(raw)
-            except PlannerUnavailable:
-                last_reason = "planner_unavailable"
-                last_issues = ()
-                continue
-            if _output_is_empty(raw):
-                last_reason = "planner_invalid_json"
-                last_issues = ()
-                continue
-            try:
-                parsed = parse_task_plan(
-                    raw,
-                    question_plan=question_plan,
-                    max_steps_per_demand=max_steps_per_demand,
-                    max_steps_per_task=max_steps_per_task,
-                    replan_budget=replan_budget,
-                    retrieve_parallelism=retrieve_parallelism,
-                    planner_attempts=configured_attempts,
-                )
-            except PlanValidationError as exc:
-                last_reason = _fallback_reason(exc)
-                last_issues = exc.issues
+            parsed, last_reason, last_issues = _interpret_response(
+                raw,
+                question_plan,
+                max_steps_per_demand=max_steps_per_demand,
+                max_steps_per_task=max_steps_per_task,
+                replan_budget=replan_budget,
+                retrieve_parallelism=retrieve_parallelism,
+                planner_attempts=configured_attempts,
+            )
+            if parsed is None:
                 continue
             return PlannerResult(
                 parsed,
@@ -238,128 +194,3 @@ class L2Planner:
 
 
 Planner = L2Planner
-
-
-def plan_question(
-    query: str,
-    question_plan: QuestionPlan,
-    preflight: Preflight,
-    *,
-    client: Any = None,
-    settings: Settings | None = None,
-    ontology_pack: dict[str, Any] | None = None,
-    prior_results: dict[str, Any] | None = None,
-) -> PlannerResult:
-    """Functional entry point used by tests and the answer path."""
-
-    return L2Planner(client, settings=settings).plan(
-        query,
-        question_plan,
-        preflight,
-        ontology_pack=ontology_pack,
-        prior_results=prior_results,
-    )
-
-
-def _call_target(target: Callable[..., Any], messages: list[dict[str, str]], timeout: int) -> Any:
-    try:
-        signature = inspect.signature(target)
-    except (TypeError, ValueError):
-        signature = None
-    if signature is not None:
-        parameters = signature.parameters
-        positional = [
-            parameter
-            for parameter in parameters.values()
-            if parameter.kind
-            in {inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD}
-        ]
-        accepts_timeout = "timeout" in parameters or any(
-            parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()
-        )
-        message_parameter = next(
-            (
-                name
-                for name in ("messages", "prompt", "request")
-                if name in parameters
-                and parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
-            ),
-            None,
-        )
-        accepts_var_keyword = any(
-            parameter.kind is inspect.Parameter.VAR_KEYWORD
-            for parameter in parameters.values()
-        )
-        if not positional and (message_parameter is not None or accepts_var_keyword):
-            kwargs: dict[str, Any] = {message_parameter or "messages": messages}
-            if accepts_timeout:
-                kwargs["timeout"] = timeout
-            return target(**kwargs)
-        if accepts_timeout:
-            return target(messages, timeout=timeout)
-        return target(messages)
-    return target(messages, timeout=timeout)
-
-
-def _http_complete(settings: Settings, messages: list[dict[str, str]]) -> Any:
-    url = settings.llm_base_url.rstrip("/") + "/chat/completions"
-    payload = json.dumps(
-        {
-            "model": settings.planner_model,
-            "messages": messages,
-            "temperature": 0,
-            "response_format": {"type": "json_object"},
-        },
-        ensure_ascii=False,
-    ).encode("utf-8")
-    request = urllib.request.Request(
-        url,
-        data=payload,
-        headers={
-            "Authorization": f"Bearer {settings.llm_api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(request, timeout=settings.planner_timeout_seconds) as response:
-        body = json.loads(response.read().decode("utf-8"))
-    return _extract_content(body)
-
-
-def _extract_content(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        if "choices" in value:
-            choices = value.get("choices")
-            if not isinstance(choices, list) or not choices:
-                raise PlannerUnavailable("planner response has no choices")
-            message = choices[0].get("message") if isinstance(choices[0], Mapping) else None
-            if isinstance(message, Mapping):
-                return message.get("content")
-        if "plan" in value and isinstance(value["plan"], Mapping):
-            return value["plan"]
-    return value
-
-
-def _abort_requested(abort: Callable[[], bool] | None) -> bool:
-    return callable(abort) and bool(abort())
-
-
-def _output_is_empty(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str) and value.strip() == "":
-        return True
-    return False
-
-
-def _fallback_reason(error: PlanValidationError) -> str:
-    mapping = {
-        "invalid_json": "planner_invalid_json",
-        "schema_invalid": "plan_validation_failed",
-        "schema_missing": "planner_invalid_json",
-        "required_path_missing": "required_path_missing",
-        "illegal_action": "unsupported_capability",
-        "path_not_allowed": "unsupported_capability",
-        "unsupported_capability": "unsupported_capability",
-    }
-    return mapping.get(error.code, "plan_validation_failed")
