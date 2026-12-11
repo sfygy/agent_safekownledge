@@ -323,9 +323,11 @@ Write-Host "HOST=$env:KINGBASE_HOST PORT=$env:KINGBASE_PORT DB=$env:KINGBASE_DB 
 
 转换入口是 `scripts\convert_team_chunks_to_leaves.py`。它对每一对切分 jsonl 和问题工作簿：去掉只重复子块的父块、按正文去重，用文档名、定位和正文生成 `kb-safety-2026-` 加 12 位十六进制的 `leaf_id`，并写出 `leaves.jsonl`、`manifest.json`、`questions.jsonl`。`manifest.json` 的 `source_pdf.doc_id` 由文档名算出，必须和该份叶子的 `doc_id` 相同。问题表用来把 `对应切片内容` 配到叶子正文，生成评分用的 `questions.jsonl`。评分脚本直接读这些工作簿会因缺少 `question_id` 和 `correct_locators` 而退出，所以评分用转换得到的 `questions.jsonl`。
 
+`leaf_type` 按源数据的 `block_type` 如实映射，不再一律写 `clause`：`clause`、`definition` 原值映射；`table_row`、`table_block`、`appendix_normative` 因叶子 schema 没有表格或附录类型，仍写 `clause`，原始 `block_type` 记在 `manifest.json` 的 `leaves` 旁路清单里；`skeleton_section` 必须被容器规则丢弃，残留即失败；闭集之外的 `block_type` 直接失败并打印文件名、原值和条数。`status` 与 `citable_as_source` 也只进旁路清单：默认 `status=待核实` 映射成 `valid=待确认`，并且拒绝 `citable_as_source=false` 的资料；只有显式 `--eval-override` 才允许 `citable_as_source=false` 并把 `valid` 写成 `现行`（沿用 2026-12-07 评测库口径，不代表认定文件已生效）。`待核实` 以外的 status 直接失败。`question_types` 仍统一写 `条款规定类`，本步只修 `leaf_type`。
+
 标准评测库 `lng_kb_eval` 和集合 `clause_chunks_eval` 的验收值固定为 903 条知识叶子，并且两边的 `leaf_id` 集合相同。十个源 jsonl 合计 940 行，那是原始切分记录，不是落库目标。转换会去掉只重复子块的父块和重复正文。若转换后的叶子数不是 903，先核对这十个输入文件和转换差异，不要改验收值，也不要截断或补行去凑 903。
 
-可执行流程只用三个现成入口，都在下面：`convert_team_chunks_to_leaves.py` 接受 `--jsonl`、`--questions`、`--out-dir`，每对写出 `leaves.jsonl`、`manifest.json` 和 `questions.jsonl`；`load_eval_documents.py` 把这些叶子写入 `lng_kb_eval`；`load_milvus_vectors.py` 用同一批合并 jsonl 写入 `clause_chunks_eval`。不要运行 `artifacts\eval\team_current_full_10_20261207\run_interaction_eval.py`。那个历史脚本把源目录写成 `导入文件`、把叶子写成 `artifacts\team_eval`，不是这条标准路径。
+可执行流程只用三个现成入口，都在下面：`convert_team_chunks_to_leaves.py` 接受 `--jsonl`、`--questions`、`--out-dir` 和 `--eval-override`，每对写出 `leaves.jsonl`、`manifest.json` 和 `questions.jsonl`；`load_eval_documents.py` 把这些叶子写入 `lng_kb_eval`；`load_milvus_vectors.py` 用同一批合并 jsonl 写入 `clause_chunks_eval`，`--embedding-text context` 把 `doc_name + title_name + locator + text` 拼成向量输入。不要运行 `artifacts\eval\team_current_full_10_20261207\run_interaction_eval.py`。那个历史脚本把源目录写成 `导入文件`、把叶子写成 `artifacts\team_eval`，不是这条标准路径。
 
 下面十对是 `导入文件lng_kb_eval` 里的实际文件名，按 jsonl 文件名排序。输出放到仓库外，避免把本地资料写进 git。转换结果应是：HG 54 叶/54 题，SY/T 车辆加注站 89 叶/86 题，信息化办法 39 叶/38 题，固定消防细则 40 叶/39 题，安全生产法 119 叶/119 题，危险化学品条例 102 叶/100 题，深圳 LNG 资产方案 119 叶/116 题，员工培训程序 29 叶/29 题，Q/GGW 02062 92 叶/57 题，Q/GGW 04008.3 220 叶/220 题。十份合计 903 条叶子、858 道题，`leaf_id` 无重复。
 
@@ -345,13 +347,15 @@ $pairs = @(
 )
 foreach ($pair in $pairs) {
   $dest = Join-Path $outRoot $pair.Name
-  .\.venv\Scripts\python.exe scripts\convert_team_chunks_to_leaves.py --jsonl $pair.Chunk --questions $pair.Question --out-dir $dest
+  .\.venv\Scripts\python.exe scripts\convert_team_chunks_to_leaves.py --jsonl $pair.Chunk --questions $pair.Question --out-dir $dest --eval-override
 }
 ```
 
+这十份资料的 `status` 全是 `待核实`、`citable_as_source` 全是 `false`，所以不带 `--eval-override` 会直接失败。去掉这个参数得到的 `valid=待确认` 叶子不能进评测库：检索 SQL 只取 `valid='现行'`，903 条会全部消失。
+
 不要改用 `artifacts\team_eval`。那个目录若在本机存在，只是早先转换留下的缓存，被 git 忽略，不随版本分发。其中 `all_leaves.jsonl` 不是这十份的合并。标准来源始终是 `导入文件lng_kb_eval`。仓库跟踪的 `artifacts\gate1_eval_smoke\` 和 `artifacts\eval\l2_gate_f_sample\input\` 只用于第 8 节 dry-run，不是这十份资料。
 
-入库使用 `scripts\load_eval_documents.py`。每个 `--jsonl` 紧挨自己的 `--manifest`。它固定拒绝 `lng_kb`。默认先把目标评测库 `TRUNCATE` 一次，所以会清掉 `lng_kb_eval` 里的旧叶子；`--append` 才保留旧行，此时已有的文档、`leaf_id` 或 `locator` 会导致脚本停止。先确认端口指向你自己的 KingbaseES。隔离 override 时改 `KINGBASE_PORT`，不要把这十条写进别人的库。
+入库使用 `scripts\load_eval_documents.py`。每个 `--jsonl` 紧挨自己的 `--manifest`。它固定拒绝 `lng_kb`。默认先把目标评测库 `TRUNCATE` 一次，所以会清掉 `lng_kb_eval` 里的旧叶子；`--append` 才保留旧行，此时已有的文档、`leaf_id` 或同文档内的 `locator` 会导致脚本停止。`locator` 只在同一文档内唯一，跨文档同名条款（如两份文件都有 `第一条`）是允许的。脚本在写入前核对 `kb.kb_leaf` 的唯一约束：必须是 `UNIQUE (doc_id, locator)`；仍是旧单列 `UNIQUE (locator)` 时直接停止，只有显式 `--apply-composite-unique-migration` 才会对当前库执行 `sql\migrations\001_unique_doc_id_locator.sql`（幂等）。`load_kb_leaves.py` 有同样的核对和同一个开关。先确认端口指向你自己的 KingbaseES。隔离 override 时改 `KINGBASE_PORT`，不要把这十条写进别人的库。
 
 ```powershell
 $env:KINGBASE_HOST = '127.0.0.1'
@@ -384,6 +388,8 @@ $env:BGE_MODEL_PATH = '<与 .env 相同的 bge-m3 目录>'
 ```
 
 这里不要加 `--allow-baseline`。`KINGBASE_DB` 必须仍是 `lng_kb_eval`，因为脚本只用合并文件里的第一条去回查 KingbaseES 的 `text`。这一条通过不能证明其余叶子都在库里。隔离环境把 `MILVUS_URI` 换成那套 Milvus 的主机端口。`BGE_MODEL_PATH` 用主机目录。成功 JSON 的 `collection` 为 `clause_chunks_eval`，`added` 为 `903`。这条命令会删除并重建该集合。
+
+默认只把 `text` 编码成 1024 维向量。`--embedding-text context` 改为编码 `doc_name`、`title_name`、`locator`、`text` 用换行拼接后的字符串，集合结构不变：Milvus 仍然只存 `leaf_id` 和向量，被引用的正文仍然回查 KingbaseES。两种输入不能混在同一个集合里，换一种就要重建整个集合。
 
 
 ### 入库后核对条数和 leaf_id

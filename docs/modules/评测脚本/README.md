@@ -43,3 +43,6 @@ main
 - [知识检索评测/lng-019-021/LNG-021_review.md](知识检索评测/lng-019-021/LNG-021_review.md)
 - [知识检索评测/lng-019-021/LNG-021_r2_review.md](知识检索评测/lng-019-021/LNG-021_r2_review.md)
 - [知识检索评测/lng-019-021/eval-r2-summary/comparison.json](知识检索评测/lng-019-021/eval-r2-summary/comparison.json)
+- [知识检索评测/lng-034/README.md](知识检索评测/lng-034/README.md)（LNG-034 阶段 1 入库数据地基）
+- [知识检索评测/lng-034/LNG-034_report.md](知识检索评测/lng-034/LNG-034_report.md)
+- [知识检索评测/lng-034/comparison.json](知识检索评测/lng-034/comparison.json)

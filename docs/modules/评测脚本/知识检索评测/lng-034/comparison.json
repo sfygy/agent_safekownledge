@@ -1,0 +1,1088 @@
+{
+  "note": "hit@K 是 gold 叶子是否出现在最多 K 条引用中，不是回答正确率。全部为 --l2-mode off 禁缓存实跑。",
+  "reference": "main@bd5821d 归档值 recall 8/12/15 hit@5 = 777/785/788，qggw02062=41/57。",
+  "arms": {
+    "arm0_baseline": {
+      "recall_8": {
+        "metrics": {
+          "questions": 858,
+          "hit_at_1": 683,
+          "hit_at_3": 763,
+          "hit_at_5": 777,
+          "hit_at_5_rate": 0.905594,
+          "mrr": 0.841298,
+          "recall_at_k": 848,
+          "admission_survival": 810,
+          "citation_total": 3632,
+          "citation_precision": 0.213932,
+          "fallback_fired_counts": {
+            "exclusive_clause": 44,
+            "negation_all": 2
+          },
+          "answer_status_distribution": {
+            "answered": 855,
+            "out_of_scope": 3
+          },
+          "per_doc_hits": {
+            "fire": 37,
+            "hazchem2013": 93,
+            "hg20516": 45,
+            "it": 33,
+            "qggw02062": 41,
+            "qggw040083": 200,
+            "safety_law": 114,
+            "syt6934": 77,
+            "szlng_asset": 110,
+            "training": 27
+          },
+          "per_doc_lowest": {
+            "doc_key": "qggw02062",
+            "total": 57,
+            "hits": 41,
+            "hit_at_5": 0.7192982456140351
+          },
+          "vs_archive_714": {
+            "added_count": 63,
+            "regressed_count": 0
+          },
+          "inventory_before": {
+            "kingbase_db": "lng_kb_eval",
+            "milvus_collection": "clause_chunks_eval",
+            "kingbase_total_rows": 903,
+            "kingbase_current_count": 903,
+            "kingbase_count": 903,
+            "milvus_count": 903,
+            "leaf_id_sets_match": true,
+            "checked_at": "2026-12-11T06:25:43.300581+00:00"
+          },
+          "inventory_after": {
+            "kingbase_db": "lng_kb_eval",
+            "milvus_collection": "clause_chunks_eval",
+            "kingbase_total_rows": 903,
+            "kingbase_current_count": 903,
+            "kingbase_count": 903,
+            "milvus_count": 903,
+            "leaf_id_sets_match": true,
+            "checked_at": "2026-12-11T06:27:40.168545+00:00"
+          }
+        },
+        "by_question_type": {
+          "": {
+            "total": 3,
+            "hits": 0
+          },
+          "数值参数类": {
+            "total": 138,
+            "hits": 114
+          },
+          "是否判定类": {
+            "total": 10,
+            "hits": 10
+          },
+          "条款规定类": {
+            "total": 580,
+            "hits": 533
+          },
+          "概念原理类": {
+            "total": 44,
+            "hits": 41
+          },
+          "比较差异类": {
+            "total": 2,
+            "hits": 2
+          },
+          "流程步骤类": {
+            "total": 44,
+            "hits": 42
+          },
+          "物料设备属性类": {
+            "total": 1,
+            "hits": 1
+          },
+          "职责归属类": {
+            "total": 36,
+            "hits": 34
+          }
+        }
+      },
+      "recall_12": {
+        "metrics": {
+          "questions": 858,
+          "hit_at_1": 690,
+          "hit_at_3": 771,
+          "hit_at_5": 785,
+          "hit_at_5_rate": 0.914918,
+          "mrr": 0.850233,
+          "recall_at_k": 851,
+          "admission_survival": 823,
+          "citation_total": 3636,
+          "citation_precision": 0.215897,
+          "fallback_fired_counts": {
+            "exclusive_clause": 44,
+            "negation_all": 2
+          },
+          "answer_status_distribution": {
+            "answered": 855,
+            "out_of_scope": 3
+          },
+          "per_doc_hits": {
+            "fire": 37,
+            "hazchem2013": 94,
+            "hg20516": 46,
+            "it": 33,
+            "qggw02062": 41,
+            "qggw040083": 202,
+            "safety_law": 114,
+            "syt6934": 79,
+            "szlng_asset": 112,
+            "training": 27
+          },
+          "per_doc_lowest": {
+            "doc_key": "qggw02062",
+            "total": 57,
+            "hits": 41,
+            "hit_at_5": 0.7192982456140351
+          },
+          "vs_archive_714": {
+            "added_count": 71,
+            "regressed_count": 0
+          },
+          "inventory_before": {
+            "kingbase_db": "lng_kb_eval",
+            "milvus_collection": "clause_chunks_eval",
+            "kingbase_total_rows": 903,
+            "kingbase_current_count": 903,
+            "kingbase_count": 903,
+            "milvus_count": 903,
+            "leaf_id_sets_match": true,
+            "checked_at": "2026-12-11T06:25:43.632513+00:00"
+          },
+          "inventory_after": {
+            "kingbase_db": "lng_kb_eval",
+            "milvus_collection": "clause_chunks_eval",
+            "kingbase_total_rows": 903,
+            "kingbase_current_count": 903,
+            "kingbase_count": 903,
+            "milvus_count": 903,
+            "leaf_id_sets_match": true,
+            "checked_at": "2026-12-11T06:27:40.164282+00:00"
+          }
+        },
+        "by_question_type": {
+          "": {
+            "total": 3,
+            "hits": 0
+          },
+          "数值参数类": {
+            "total": 138,
+            "hits": 114
+          },
+          "是否判定类": {
+            "total": 10,
+            "hits": 10
+          },
+          "条款规定类": {
+            "total": 580,
+            "hits": 541
+          },
+          "概念原理类": {
+            "total": 44,
+            "hits": 41
+          },
+          "比较差异类": {
+            "total": 2,
+            "hits": 2
+          },
+          "流程步骤类": {
+            "total": 44,
+            "hits": 42
+          },
+          "物料设备属性类": {
+            "total": 1,
+            "hits": 1
+          },
+          "职责归属类": {
+            "total": 36,
+            "hits": 34
+          }
+        }
+      }
+    },
+    "armA_leaf_type": {
+      "recall_8": {
+        "metrics": {
+          "questions": 858,
+          "hit_at_1": 683,
+          "hit_at_3": 763,
+          "hit_at_5": 777,
+          "hit_at_5_rate": 0.905594,
+          "mrr": 0.841298,
+          "recall_at_k": 848,
+          "admission_survival": 810,
+          "citation_total": 3615,
+          "citation_precision": 0.214938,
+          "fallback_fired_counts": {
+            "exclusive_clause": 38,
+            "negation_all": 2
+          },
+          "answer_status_distribution": {
+            "answered": 855,
+            "out_of_scope": 3
+          },
+          "per_doc_hits": {
+            "fire": 37,
+            "hazchem2013": 93,
+            "hg20516": 46,
+            "it": 33,
+            "qggw02062": 40,
+            "qggw040083": 200,
+            "safety_law": 114,
+            "syt6934": 77,
+            "szlng_asset": 110,
+            "training": 27
+          },
+          "per_doc_lowest": {
+            "doc_key": "qggw02062",
+            "total": 57,
+            "hits": 40,
+            "hit_at_5": 0.7017543859649122
+          },
+          "vs_archive_714": {
+            "added_count": 63,
+            "regressed_count": 0
+          },
+          "inventory_before": {
+            "kingbase_db": "lng_kb_eval",
+            "milvus_collection": "clause_chunks_eval",
+            "kingbase_total_rows": 903,
+            "kingbase_current_count": 903,
+            "kingbase_count": 903,
+            "milvus_count": 903,
+            "leaf_id_sets_match": true,
+            "checked_at": "2026-12-11T06:32:14.496781+00:00"
+          },
+          "inventory_after": {
+            "kingbase_db": "lng_kb_eval",
+            "milvus_collection": "clause_chunks_eval",
+            "kingbase_total_rows": 903,
+            "kingbase_current_count": 903,
+            "kingbase_count": 903,
+            "milvus_count": 903,
+            "leaf_id_sets_match": true,
+            "checked_at": "2026-12-11T06:34:08.801751+00:00"
+          }
+        },
+        "by_question_type": {
+          "": {
+            "total": 3,
+            "hits": 0
+          },
+          "数值参数类": {
+            "total": 138,
+            "hits": 114
+          },
+          "是否判定类": {
+            "total": 10,
+            "hits": 10
+          },
+          "条款规定类": {
+            "total": 580,
+            "hits": 533
+          },
+          "概念原理类": {
+            "total": 44,
+            "hits": 41
+          },
+          "比较差异类": {
+            "total": 2,
+            "hits": 2
+          },
+          "流程步骤类": {
+            "total": 44,
+            "hits": 42
+          },
+          "物料设备属性类": {
+            "total": 1,
+            "hits": 1
+          },
+          "职责归属类": {
+            "total": 36,
+            "hits": 34
+          }
+        },
+        "vs_arm0_baseline": {
+          "added_count": 1,
+          "regressed_count": 1,
+          "added": [
+            {
+              "question_id": "doc-750249f487def28b-002",
+              "doc_key": "hg20516",
+              "question_type": "概念原理类",
+              "question": "什么是自动分析器室？",
+              "gold_keyword_rank": [
+                "8",
+                "8"
+              ],
+              "gold_vector_rank": [
+                "",
+                ""
+              ],
+              "fallback_fired": [
+                "exclusive_clause",
+                ""
+              ]
+            }
+          ],
+          "regressed": [
+            {
+              "question_id": "doc-82ff7190009d2c3e-005",
+              "doc_key": "qggw02062",
+              "question_type": "概念原理类",
+              "question": "缩略语CTMS的中文全称是什么？",
+              "gold_keyword_rank": [
+                "2",
+                "2"
+              ],
+              "gold_vector_rank": [
+                "1",
+                "1"
+              ],
+              "fallback_fired": [
+                "exclusive_clause",
+                ""
+              ]
+            }
+          ]
+        }
+      },
+      "recall_12": {
+        "metrics": {
+          "questions": 858,
+          "hit_at_1": 689,
+          "hit_at_3": 770,
+          "hit_at_5": 784,
+          "hit_at_5_rate": 0.913753,
+          "mrr": 0.849068,
+          "recall_at_k": 851,
+          "admission_survival": 823,
+          "citation_total": 3617,
+          "citation_precision": 0.216754,
+          "fallback_fired_counts": {
+            "exclusive_clause": 37,
+            "negation_all": 2
+          },
+          "answer_status_distribution": {
+            "answered": 855,
+            "out_of_scope": 3
+          },
+          "per_doc_hits": {
+            "fire": 37,
+            "hazchem2013": 94,
+            "hg20516": 47,
+            "it": 33,
+            "qggw02062": 40,
+            "qggw040083": 202,
+            "safety_law": 114,
+            "syt6934": 78,
+            "szlng_asset": 112,
+            "training": 27
+          },
+          "per_doc_lowest": {
+            "doc_key": "qggw02062",
+            "total": 57,
+            "hits": 40,
+            "hit_at_5": 0.7017543859649122
+          },
+          "vs_archive_714": {
+            "added_count": 70,
+            "regressed_count": 0
+          },
+          "inventory_before": {
+            "kingbase_db": "lng_kb_eval",
+            "milvus_collection": "clause_chunks_eval",
+            "kingbase_total_rows": 903,
+            "kingbase_current_count": 903,
+            "kingbase_count": 903,
+            "milvus_count": 903,
+            "leaf_id_sets_match": true,
+            "checked_at": "2026-12-11T06:32:14.699823+00:00"
+          },
+          "inventory_after": {
+            "kingbase_db": "lng_kb_eval",
+            "milvus_collection": "clause_chunks_eval",
+            "kingbase_total_rows": 903,
+            "kingbase_current_count": 903,
+            "kingbase_count": 903,
+            "milvus_count": 903,
+            "leaf_id_sets_match": true,
+            "checked_at": "2026-12-11T06:34:09.304415+00:00"
+          }
+        },
+        "by_question_type": {
+          "": {
+            "total": 3,
+            "hits": 0
+          },
+          "数值参数类": {
+            "total": 138,
+            "hits": 114
+          },
+          "是否判定类": {
+            "total": 10,
+            "hits": 10
+          },
+          "条款规定类": {
+            "total": 580,
+            "hits": 541
+          },
+          "概念原理类": {
+            "total": 44,
+            "hits": 40
+          },
+          "比较差异类": {
+            "total": 2,
+            "hits": 2
+          },
+          "流程步骤类": {
+            "total": 44,
+            "hits": 42
+          },
+          "物料设备属性类": {
+            "total": 1,
+            "hits": 1
+          },
+          "职责归属类": {
+            "total": 36,
+            "hits": 34
+          }
+        },
+        "vs_arm0_baseline": {
+          "added_count": 1,
+          "regressed_count": 2,
+          "added": [
+            {
+              "question_id": "doc-750249f487def28b-002",
+              "doc_key": "hg20516",
+              "question_type": "概念原理类",
+              "question": "什么是自动分析器室？",
+              "gold_keyword_rank": [
+                "8",
+                "8"
+              ],
+              "gold_vector_rank": [
+                "",
+                ""
+              ],
+              "fallback_fired": [
+                "exclusive_clause",
+                ""
+              ]
+            }
+          ],
+          "regressed": [
+            {
+              "question_id": "doc-82ff7190009d2c3e-005",
+              "doc_key": "qggw02062",
+              "question_type": "概念原理类",
+              "question": "缩略语CTMS的中文全称是什么？",
+              "gold_keyword_rank": [
+                "2",
+                "2"
+              ],
+              "gold_vector_rank": [
+                "1",
+                "1"
+              ],
+              "fallback_fired": [
+                "exclusive_clause",
+                ""
+              ]
+            },
+            {
+              "question_id": "doc-e9389c7270f09673-007",
+              "doc_key": "syt6934",
+              "question_type": "概念原理类",
+              "question": "文件中的缩略语EAG指的是什么？",
+              "gold_keyword_rank": [
+                "1",
+                "1"
+              ],
+              "gold_vector_rank": [
+                "1",
+                "1"
+              ],
+              "fallback_fired": [
+                "exclusive_clause",
+                ""
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "armB_context": {
+      "recall_8": {
+        "metrics": {
+          "questions": 858,
+          "hit_at_1": 670,
+          "hit_at_3": 757,
+          "hit_at_5": 772,
+          "hit_at_5_rate": 0.899767,
+          "mrr": 0.830711,
+          "recall_at_k": 846,
+          "admission_survival": 810,
+          "citation_total": 3615,
+          "citation_precision": 0.213555,
+          "fallback_fired_counts": {
+            "exclusive_clause": 38,
+            "negation_all": 2
+          },
+          "answer_status_distribution": {
+            "answered": 855,
+            "out_of_scope": 3
+          },
+          "per_doc_hits": {
+            "fire": 37,
+            "hazchem2013": 93,
+            "hg20516": 46,
+            "it": 33,
+            "qggw02062": 39,
+            "qggw040083": 199,
+            "safety_law": 114,
+            "syt6934": 74,
+            "szlng_asset": 110,
+            "training": 27
+          },
+          "per_doc_lowest": {
+            "doc_key": "qggw02062",
+            "total": 57,
+            "hits": 39,
+            "hit_at_5": 0.6842105263157895
+          },
+          "vs_archive_714": {
+            "added_count": 63,
+            "regressed_count": 5
+          },
+          "inventory_before": {
+            "kingbase_db": "lng_kb_eval",
+            "milvus_collection": "clause_chunks_eval",
+            "kingbase_total_rows": 903,
+            "kingbase_current_count": 903,
+            "kingbase_count": 903,
+            "milvus_count": 903,
+            "leaf_id_sets_match": true,
+            "checked_at": "2026-12-11T06:35:30.432876+00:00"
+          },
+          "inventory_after": {
+            "kingbase_db": "lng_kb_eval",
+            "milvus_collection": "clause_chunks_eval",
+            "kingbase_total_rows": 903,
+            "kingbase_current_count": 903,
+            "kingbase_count": 903,
+            "milvus_count": 903,
+            "leaf_id_sets_match": true,
+            "checked_at": "2026-12-11T06:37:18.892296+00:00"
+          }
+        },
+        "by_question_type": {
+          "": {
+            "total": 3,
+            "hits": 0
+          },
+          "数值参数类": {
+            "total": 138,
+            "hits": 114
+          },
+          "是否判定类": {
+            "total": 10,
+            "hits": 10
+          },
+          "条款规定类": {
+            "total": 580,
+            "hits": 529
+          },
+          "概念原理类": {
+            "total": 44,
+            "hits": 40
+          },
+          "比较差异类": {
+            "total": 2,
+            "hits": 2
+          },
+          "流程步骤类": {
+            "total": 44,
+            "hits": 42
+          },
+          "物料设备属性类": {
+            "total": 1,
+            "hits": 1
+          },
+          "职责归属类": {
+            "total": 36,
+            "hits": 34
+          }
+        },
+        "vs_arm0_baseline": {
+          "added_count": 2,
+          "regressed_count": 7,
+          "added": [
+            {
+              "question_id": "doc-750249f487def28b-002",
+              "doc_key": "hg20516",
+              "question_type": "概念原理类",
+              "question": "什么是自动分析器室？",
+              "gold_keyword_rank": [
+                "8",
+                "8"
+              ],
+              "gold_vector_rank": [
+                "",
+                "2"
+              ],
+              "fallback_fired": [
+                "exclusive_clause",
+                ""
+              ]
+            },
+            {
+              "question_id": "doc-e9389c7270f09673-029",
+              "doc_key": "syt6934",
+              "question_type": "条款规定类",
+              "question": "LNG泄漏对加注站人员可能造成什么伤害？",
+              "gold_keyword_rank": [
+                "1",
+                "1"
+              ],
+              "gold_vector_rank": [
+                "",
+                "1"
+              ],
+              "fallback_fired": [
+                "",
+                ""
+              ]
+            }
+          ],
+          "regressed": [
+            {
+              "question_id": "doc-82ff7190009d2c3e-005",
+              "doc_key": "qggw02062",
+              "question_type": "概念原理类",
+              "question": "缩略语CTMS的中文全称是什么？",
+              "gold_keyword_rank": [
+                "2",
+                "2"
+              ],
+              "gold_vector_rank": [
+                "1",
+                "1"
+              ],
+              "fallback_fired": [
+                "exclusive_clause",
+                ""
+              ]
+            },
+            {
+              "question_id": "doc-82ff7190009d2c3e-027",
+              "doc_key": "qggw02062",
+              "question_type": "概念原理类",
+              "question": "LNG装载能量的计算公式是什么？",
+              "gold_keyword_rank": [
+                "",
+                ""
+              ],
+              "gold_vector_rank": [
+                "1",
+                "2"
+              ],
+              "fallback_fired": [
+                "exclusive_clause",
+                "exclusive_clause"
+              ]
+            },
+            {
+              "question_id": "doc-b0faa1bdfd0a8f51-102",
+              "doc_key": "qggw040083",
+              "question_type": "条款规定类",
+              "question": "管道预冷前需要确认什么前提条件？",
+              "gold_keyword_rank": [
+                "1",
+                "1"
+              ],
+              "gold_vector_rank": [
+                "6",
+                ""
+              ],
+              "fallback_fired": [
+                "",
+                ""
+              ]
+            },
+            {
+              "question_id": "doc-e9389c7270f09673-035",
+              "doc_key": "syt6934",
+              "question_type": "条款规定类",
+              "question": "LNG车辆加注站需要建立什么管理制度？",
+              "gold_keyword_rank": [
+                "1",
+                "1"
+              ],
+              "gold_vector_rank": [
+                "5",
+                ""
+              ],
+              "fallback_fired": [
+                "",
+                ""
+              ]
+            },
+            {
+              "question_id": "doc-e9389c7270f09673-071",
+              "doc_key": "syt6934",
+              "question_type": "条款规定类",
+              "question": "消防器材完好性检查在五年检中是否包含？",
+              "gold_keyword_rank": [
+                "1",
+                "1"
+              ],
+              "gold_vector_rank": [
+                "1",
+                ""
+              ],
+              "fallback_fired": [
+                "",
+                ""
+              ]
+            },
+            {
+              "question_id": "doc-e9389c7270f09673-075",
+              "doc_key": "syt6934",
+              "question_type": "条款规定类",
+              "question": "检修应急发电设备需要进行季度检查吗？",
+              "gold_keyword_rank": [
+                "6",
+                "6"
+              ],
+              "gold_vector_rank": [
+                "2",
+                ""
+              ],
+              "fallback_fired": [
+                "",
+                ""
+              ]
+            },
+            {
+              "question_id": "doc-e9389c7270f09673-082",
+              "doc_key": "syt6934",
+              "question_type": "条款规定类",
+              "question": "储罐爆破片是否需要每五年进行一次检查？",
+              "gold_keyword_rank": [
+                "5",
+                "5"
+              ],
+              "gold_vector_rank": [
+                "1",
+                ""
+              ],
+              "fallback_fired": [
+                "",
+                ""
+              ]
+            }
+          ]
+        }
+      },
+      "recall_12": {
+        "metrics": {
+          "questions": 858,
+          "hit_at_1": 676,
+          "hit_at_3": 764,
+          "hit_at_5": 781,
+          "hit_at_5_rate": 0.910256,
+          "mrr": 0.838811,
+          "recall_at_k": 846,
+          "admission_survival": 822,
+          "citation_total": 3617,
+          "citation_precision": 0.215925,
+          "fallback_fired_counts": {
+            "exclusive_clause": 37,
+            "negation_all": 2
+          },
+          "answer_status_distribution": {
+            "answered": 855,
+            "out_of_scope": 3
+          },
+          "per_doc_hits": {
+            "fire": 37,
+            "hazchem2013": 95,
+            "hg20516": 47,
+            "it": 33,
+            "qggw02062": 39,
+            "qggw040083": 202,
+            "safety_law": 114,
+            "syt6934": 74,
+            "szlng_asset": 112,
+            "training": 28
+          },
+          "per_doc_lowest": {
+            "doc_key": "qggw02062",
+            "total": 57,
+            "hits": 39,
+            "hit_at_5": 0.6842105263157895
+          },
+          "vs_archive_714": {
+            "added_count": 71,
+            "regressed_count": 4
+          },
+          "inventory_before": {
+            "kingbase_db": "lng_kb_eval",
+            "milvus_collection": "clause_chunks_eval",
+            "kingbase_total_rows": 903,
+            "kingbase_current_count": 903,
+            "kingbase_count": 903,
+            "milvus_count": 903,
+            "leaf_id_sets_match": true,
+            "checked_at": "2026-12-11T06:35:30.503281+00:00"
+          },
+          "inventory_after": {
+            "kingbase_db": "lng_kb_eval",
+            "milvus_collection": "clause_chunks_eval",
+            "kingbase_total_rows": 903,
+            "kingbase_current_count": 903,
+            "kingbase_count": 903,
+            "milvus_count": 903,
+            "leaf_id_sets_match": true,
+            "checked_at": "2026-12-11T06:37:19.325114+00:00"
+          }
+        },
+        "by_question_type": {
+          "": {
+            "total": 3,
+            "hits": 0
+          },
+          "数值参数类": {
+            "total": 138,
+            "hits": 114
+          },
+          "是否判定类": {
+            "total": 10,
+            "hits": 10
+          },
+          "条款规定类": {
+            "total": 580,
+            "hits": 537
+          },
+          "概念原理类": {
+            "total": 44,
+            "hits": 40
+          },
+          "比较差异类": {
+            "total": 2,
+            "hits": 2
+          },
+          "流程步骤类": {
+            "total": 44,
+            "hits": 42
+          },
+          "物料设备属性类": {
+            "total": 1,
+            "hits": 1
+          },
+          "职责归属类": {
+            "total": 36,
+            "hits": 35
+          }
+        },
+        "vs_arm0_baseline": {
+          "added_count": 3,
+          "regressed_count": 7,
+          "added": [
+            {
+              "question_id": "doc-750249f487def28b-002",
+              "doc_key": "hg20516",
+              "question_type": "概念原理类",
+              "question": "什么是自动分析器室？",
+              "gold_keyword_rank": [
+                "8",
+                "8"
+              ],
+              "gold_vector_rank": [
+                "",
+                "2"
+              ],
+              "fallback_fired": [
+                "exclusive_clause",
+                ""
+              ]
+            },
+            {
+              "question_id": "doc-7c95798a1bd2cce6-054",
+              "doc_key": "hazchem2013",
+              "question_type": "概念原理类",
+              "question": "分类管理的依据是什么？",
+              "gold_keyword_rank": [
+                "9",
+                "9"
+              ],
+              "gold_vector_rank": [
+                "",
+                "5"
+              ],
+              "fallback_fired": [
+                "exclusive_clause",
+                "exclusive_clause"
+              ]
+            },
+            {
+              "question_id": "doc-89ae87a7cd8f0c65-012",
+              "doc_key": "training",
+              "question_type": "职责归属类",
+              "question": "各业务部门在员工培训工作中承担什么职责？",
+              "gold_keyword_rank": [
+                "8",
+                "8"
+              ],
+              "gold_vector_rank": [
+                "10",
+                "10"
+              ],
+              "fallback_fired": [
+                "",
+                ""
+              ]
+            }
+          ],
+          "regressed": [
+            {
+              "question_id": "doc-82ff7190009d2c3e-005",
+              "doc_key": "qggw02062",
+              "question_type": "概念原理类",
+              "question": "缩略语CTMS的中文全称是什么？",
+              "gold_keyword_rank": [
+                "2",
+                "2"
+              ],
+              "gold_vector_rank": [
+                "1",
+                "1"
+              ],
+              "fallback_fired": [
+                "exclusive_clause",
+                ""
+              ]
+            },
+            {
+              "question_id": "doc-82ff7190009d2c3e-027",
+              "doc_key": "qggw02062",
+              "question_type": "概念原理类",
+              "question": "LNG装载能量的计算公式是什么？",
+              "gold_keyword_rank": [
+                "",
+                ""
+              ],
+              "gold_vector_rank": [
+                "1",
+                "2"
+              ],
+              "fallback_fired": [
+                "exclusive_clause",
+                "exclusive_clause"
+              ]
+            },
+            {
+              "question_id": "doc-e9389c7270f09673-007",
+              "doc_key": "syt6934",
+              "question_type": "概念原理类",
+              "question": "文件中的缩略语EAG指的是什么？",
+              "gold_keyword_rank": [
+                "1",
+                "1"
+              ],
+              "gold_vector_rank": [
+                "1",
+                "1"
+              ],
+              "fallback_fired": [
+                "exclusive_clause",
+                ""
+              ]
+            },
+            {
+              "question_id": "doc-e9389c7270f09673-035",
+              "doc_key": "syt6934",
+              "question_type": "条款规定类",
+              "question": "LNG车辆加注站需要建立什么管理制度？",
+              "gold_keyword_rank": [
+                "1",
+                "1"
+              ],
+              "gold_vector_rank": [
+                "5",
+                "11"
+              ],
+              "fallback_fired": [
+                "",
+                ""
+              ]
+            },
+            {
+              "question_id": "doc-e9389c7270f09673-071",
+              "doc_key": "syt6934",
+              "question_type": "条款规定类",
+              "question": "消防器材完好性检查在五年检中是否包含？",
+              "gold_keyword_rank": [
+                "1",
+                "1"
+              ],
+              "gold_vector_rank": [
+                "1",
+                ""
+              ],
+              "fallback_fired": [
+                "",
+                ""
+              ]
+            },
+            {
+              "question_id": "doc-e9389c7270f09673-075",
+              "doc_key": "syt6934",
+              "question_type": "条款规定类",
+              "question": "检修应急发电设备需要进行季度检查吗？",
+              "gold_keyword_rank": [
+                "6",
+                "6"
+              ],
+              "gold_vector_rank": [
+                "2",
+                ""
+              ],
+              "fallback_fired": [
+                "",
+                ""
+              ]
+            },
+            {
+              "question_id": "doc-e9389c7270f09673-082",
+              "doc_key": "syt6934",
+              "question_type": "条款规定类",
+              "question": "储罐爆破片是否需要每五年进行一次检查？",
+              "gold_keyword_rank": [
+                "5",
+                "5"
+              ],
+              "gold_vector_rank": [
+                "1",
+                ""
+              ],
+              "fallback_fired": [
+                "",
+                ""
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}
