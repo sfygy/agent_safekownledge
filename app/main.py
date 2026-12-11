@@ -1,4 +1,9 @@
-"""FastAPI entry point for the first implementation stage."""
+"""FastAPI entry point for the first implementation stage.
+
+This module assembles the app: settings, the A2A mount, the health routes,
+the knowledge router, the agent invoke route, the workbench page, and the
+brain simulator mount.
+"""
 
 from __future__ import annotations
 
@@ -7,15 +12,14 @@ import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
 
-from app.a2a.auth import check_bearer_auth
 from app.a2a.router import mount_a2a, mount_prefix
 from app.agent_invoke import AgentInvokeRequest, invoke_agent
-from app.config import MAX_QUESTION_LENGTH, load_settings
+from app.config import load_settings
+from app.knowledge_routes import router as knowledge_router
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 _CONSOLE_CONFIG_MARKER = "<!-- a2a-ui-config -->"
@@ -78,124 +82,7 @@ def ready() -> dict[str, object]:
     }
 
 
-def _require_admin_auth(request: Request) -> None:
-    """Protect ingest and admin routes; fail closed outside APP_ENV=local."""
-
-    token = settings.admin_bearer_token or settings.a2a_bearer_token
-    auth_state = check_bearer_auth(
-        request.headers.get("authorization"),
-        token,
-        app_env=settings.app_env,
-    )
-    if auth_state == "misconfigured":
-        raise HTTPException(
-            status_code=503,
-            detail="非 local 环境未配置管理鉴权令牌（ADMIN_BEARER_TOKEN 或 A2A_BEARER_TOKEN）",
-        )
-    if auth_state == "unauthenticated":
-        raise HTTPException(status_code=401, detail="管理接口鉴权失败")
-
-
-class KnowledgeSearchRequest(BaseModel):
-    query: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH)
-    limit: int = Field(default=5, ge=1, le=20)
-
-
-class KnowledgeQueryRequest(BaseModel):
-    query: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH)
-    limit: int = Field(default=5, ge=1, le=5)
-
-
-@app.get("/v1/kb/leaves/{leaf_id}")
-def kb_leaf(leaf_id: str) -> dict[str, object]:
-    from fastapi import HTTPException
-    from fastapi.responses import JSONResponse
-
-    from app.retrieval import get_current_leaf
-
-    try:
-        leaf = get_current_leaf(leaf_id)
-    except Exception:
-        return JSONResponse(
-            status_code=503,
-            content={"status": "failed", "error": "kingbase_unavailable"},
-        )
-    if leaf is None:
-        raise HTTPException(status_code=404, detail="现行叶子不存在")
-    return leaf
-
-
-class MilvusSearchRequest(BaseModel):
-    query: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH)
-    collection: str = "clause_chunks"
-    limit: int = Field(default=5, ge=1, le=20)
-
-
-@app.get("/v1/admin/milvus/collections", dependencies=[Depends(_require_admin_auth)])
-def milvus_collections() -> dict[str, object]:
-    from fastapi.responses import JSONResponse
-
-    from app.milvus_admin import list_collections
-
-    try:
-        return list_collections()
-    except Exception:
-        return JSONResponse(status_code=503, content={"status": "failed", "error": "milvus_unavailable"})
-
-
-@app.get("/v1/admin/milvus/collections/{name}/sample", dependencies=[Depends(_require_admin_auth)])
-def milvus_sample(name: str, limit: int = 5) -> dict[str, object]:
-    from fastapi import HTTPException
-    from fastapi.responses import JSONResponse
-
-    from app.milvus_admin import sample_collection
-
-    bounded = min(max(limit, 1), 20)
-    try:
-        sample = sample_collection(name, limit=bounded)
-    except Exception:
-        return JSONResponse(status_code=503, content={"status": "failed", "error": "milvus_unavailable"})
-    if sample is None:
-        raise HTTPException(status_code=404, detail="集合不存在")
-    return sample
-
-
-@app.post("/v1/admin/milvus/search", dependencies=[Depends(_require_admin_auth)])
-def milvus_search(request: MilvusSearchRequest) -> dict[str, object]:
-    from fastapi import HTTPException
-    from fastapi.responses import JSONResponse
-
-    from app.milvus_admin import search_collection
-
-    if len(request.query.strip()) < 2:
-        raise HTTPException(status_code=400, detail="问句至少两个字")
-    try:
-        result = search_collection(request.collection, request.query, limit=request.limit)
-    except Exception:
-        return JSONResponse(status_code=503, content={"status": "failed", "error": "milvus_unavailable"})
-    if result is None:
-        raise HTTPException(status_code=404, detail="集合不存在")
-    return result
-
-
-@app.post("/v1/knowledge/search")
-def knowledge_search(request: KnowledgeSearchRequest) -> dict[str, object]:
-    from app.retrieval import search_leaves
-
-    return search_leaves(request.query, limit=request.limit)
-
-
-@app.post("/v1/knowledge/query")
-def knowledge_query(request: KnowledgeQueryRequest) -> dict[str, object]:
-    from fastapi.responses import JSONResponse
-
-    from app.conclude import configured_conclude
-    from app.query import answer_question
-
-    result = answer_question(request.query, limit=request.limit, conclude=configured_conclude())
-    if result["status"] == "failed":
-        return JSONResponse(status_code=503, content=result)
-    return result
+app.include_router(knowledge_router)
 
 
 @app.post("/v1/agent/safety_experience_kb/invoke")
@@ -206,38 +93,6 @@ def safety_experience_invoke(request: AgentInvokeRequest) -> dict[str, object]:
     if result["status"] == "failed":
         return JSONResponse(status_code=503, content=result)
     return result
-
-
-class IngestRequest(BaseModel):
-    leaves_path: str | None = None
-    review_path: str | None = None
-    manifest_path: str | None = None
-
-
-@app.post("/v1/kb/ingest", dependencies=[Depends(_require_admin_auth)])
-def kb_ingest(request: IngestRequest | None = None) -> dict[str, object]:
-    from fastapi import HTTPException
-    from fastapi.responses import JSONResponse
-
-    from app.ingest import DEFAULT_LEAVES, DEFAULT_MANIFEST, DEFAULT_REVIEW, PROJECT_ROOT, ingest_reviewed
-
-    payload = request or IngestRequest()
-
-    def resolve(value: str | None, default):
-        if not value:
-            return default
-        return PROJECT_ROOT / value
-
-    try:
-        return ingest_reviewed(
-            resolve(payload.leaves_path, DEFAULT_LEAVES),
-            resolve(payload.review_path, DEFAULT_REVIEW),
-            resolve(payload.manifest_path, DEFAULT_MANIFEST),
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception:
-        return JSONResponse(status_code=503, content={"status": "failed", "error": "ingest_failed"})
 
 
 class BrainPages(StaticFiles):
