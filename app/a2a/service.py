@@ -1,84 +1,50 @@
 """Accept, run, query, and cancel A2A tasks.
 
 The default executor calls ``adapt_worker``, which answers through the
-existing knowledge base. Tests can inject another executor.
+existing knowledge base. Tests can inject another executor. Execution lives
+in ``task_execution`` and SSE frames in ``sse_stream``.
 """
 
 from __future__ import annotations
 
 import logging
-import threading
-import time
 import uuid
-from collections.abc import AsyncIterator, Callable, Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
 from typing import Any
 
-import anyio
 from pydantic import ValidationError
 
 from app.a2a.adapter import (
     ChannelFileNotSupported,
-    FAILED_SPEECH,
-    OUTPUT_SCHEMA,
     WorkerAdaptation,
     WorkerInputError,
     adapt_worker,
-    channel_answer,
     channel_to_worker,
     prior_turn_from_history,
     validate_worker_input,
-    worker_progress_text,
 )
-from app.a2a.events import artifact_frame, status_frame, task_frame
-from app.a2a.machine import MachineError, TaskState, TaskView
-from app.a2a.models import (
-    CHANNEL_OUTPUT_SCHEMA,
-    Artifact,
-    ChannelInput,
-    Message,
-    SendMessageRequest,
-    StreamEvent,
-    Task,
-    TaskStatus,
-    TaskStatusUpdateEvent,
-    status_message,
-)
+from app.a2a.constants import CHANNEL_OUTPUT_SCHEMA, TaskState
+from app.a2a.models import Artifact, ChannelInput, Message, SendMessageRequest, Task, TaskStatus
+from app.a2a.service_types import AGENT_ID, DELEGATE_TEXT, Executor, ServiceError, Submission
+from app.a2a.sse_stream import _EventStream, _artifact_data
 from app.a2a.store import TaskStore
+from app.a2a.task_execution import _TaskExecution, _last_message_id, _worker_data_with_l1
+from app.a2a.task_types import MachineError, TaskView
 from app.config import DEFAULT_A2A_SSE_TIMEOUT_SECONDS
 
 logger = logging.getLogger("app.a2a")
 
-AGENT_ID = "safety_experience_kb"
-DELEGATE_TEXT = "本轮问题超出安全知识问答范围。"
-_SETTLED = {
-    TaskState.COMPLETED,
-    TaskState.FAILED,
-    TaskState.CANCELED,
-    TaskState.REJECTED,
-    TaskState.INPUT_REQUIRED,
-}
-Executor = Callable[[Mapping[str, Any]], WorkerAdaptation]
-
-
-class ServiceError(Exception):
-    """A task operation cannot continue.
-
-    ``code`` identifies the state-machine, input, or transport error.
-    """
-
-    def __init__(self, code: str, task_id: str | None = None) -> None:
-        self.code = code
-        self.task_id = task_id
-        super().__init__(code)
-
-
-@dataclass(frozen=True)
-class Submission:
-    view: TaskView
-    data: dict[str, Any]
-    message_id: str
-    execute: bool
+# ``_worker_data_with_l1`` is re-exported for existing imports.
+__all__ = [
+    "AGENT_ID",
+    "DELEGATE_TEXT",
+    "ServiceError",
+    "Submission",
+    "TaskService",
+    "_worker_data_with_l1",
+    "fake_executor",
+    "knowledge_executor",
+]
 
 
 def knowledge_executor(data: Mapping[str, Any]) -> WorkerAdaptation:
@@ -106,7 +72,7 @@ def _fake_answer(_question: str, **_kwargs: object) -> dict[str, Any]:
     }
 
 
-class TaskService:
+class TaskService(_TaskExecution, _EventStream):
     """Drive one store. Execution is synchronous unless ``spawn`` is used."""
 
     def __init__(
@@ -185,113 +151,6 @@ class TaskService:
         self._log(view, message.messageId, reason, session_id=channel.session_id)
         return Submission(view, data, message.messageId, execute)
 
-    def run(self, task_id: str, data: Mapping[str, Any]) -> TaskView:
-        """Execute after ``WORKING`` is committed. A canceled task drops the result.
-
-        A store rejection or unexpected error still records a failure when
-        the task is working, so the thread does not exit with the task stuck.
-        """
-
-        try:
-            return self._execute(task_id, data)
-        except Exception:
-            logger.exception("a2a internal")
-            return self._mark_failed(task_id)
-
-    def _execute(self, task_id: str, data: Mapping[str, Any]) -> TaskView:
-        current = self._get(task_id)
-        if current.state is not TaskState.WORKING:
-            self._log(current, _last_message_id(current), "discarded")
-            return current
-
-        def publish(body: Mapping[str, Any]) -> None:
-            self.store.append_working(task_id, dict(body), status_text=worker_progress_text(body))
-
-        def l2_abort() -> bool:
-            try:
-                return self._get(task_id).state is not TaskState.WORKING
-            except Exception:
-                return False
-
-        run_data = _worker_data_with_l1(data, publish, self.settings, l2_abort=l2_abort)
-        try:
-            adapted = self.executor(run_data)
-        except Exception:
-            adapted = _failed_adaptation(current.trace_id)
-        if not isinstance(adapted, WorkerAdaptation):
-            adapted = _failed_adaptation(current.trace_id)
-        current = self._get(task_id)
-        if current.state is not TaskState.WORKING:
-            self._log(current, _last_message_id(current), "discarded")
-            return current
-        try:
-            worker = adapted.artifact_data
-            if adapted.task_outcome is TaskState.COMPLETED:
-                step = self.store.finish(
-                    task_id,
-                    adapted.task_outcome,
-                    worker,
-                    channel_output=channel_answer(worker, business_task_id=current.business_task_id),
-                )
-            elif adapted.task_outcome is TaskState.INPUT_REQUIRED:
-                if worker.get("status") == "need_delegate":
-                    status_text = DELEGATE_TEXT
-                else:
-                    speech = worker.get("speech")
-                    status_text = (
-                        speech if isinstance(speech, str) and speech.strip() else "请补充问题信息。"
-                    )
-                step = self.store.finish(task_id, adapted.task_outcome, worker, status_text=status_text)
-            else:
-                speech = worker.get("speech")
-                status_text = speech if isinstance(speech, str) and speech.strip() else FAILED_SPEECH
-                step = self.store.finish(task_id, adapted.task_outcome, worker, status_text=status_text)
-        except Exception:
-            self._log(current, _last_message_id(current), "finish_rejected")
-            return self._mark_failed(task_id)
-        self._log(step.task, _last_message_id(step.task), step.effect)
-        return step.task
-
-    def _mark_failed(self, task_id: str) -> TaskView:
-        try:
-            current = self.store.get(task_id)
-        except Exception:
-            logger.exception("a2a internal")
-            raise
-        if current.state is not TaskState.WORKING:
-            return current
-        try:
-            step = self.store.finish(
-                task_id,
-                TaskState.FAILED,
-                _failed_adaptation(current.trace_id).artifact_data,
-                status_text=FAILED_SPEECH,
-            )
-        except Exception:
-            logger.exception("a2a internal")
-            return current
-        self._log(step.task, _last_message_id(step.task), step.effect)
-        return step.task
-
-    def spawn(self, task_id: str, data: Mapping[str, Any]) -> None:
-        threading.Thread(
-            target=self.run,
-            args=(task_id, dict(data)),
-            name=f"a2a-{task_id}",
-            daemon=True,
-        ).start()
-
-    def wait_for(self, task_id: str) -> TaskView:
-        deadline = time.monotonic() + self.wait_seconds
-        while True:
-            view = self._get(task_id)
-            if view.state in _SETTLED:
-                return view
-            if time.monotonic() >= deadline:
-                self._log(view, _last_message_id(view), "deadline")
-                raise ServiceError("deadline", task_id)
-            time.sleep(0.01)
-
     def get(self, task_id: str) -> TaskView:
         return self._get(task_id)
 
@@ -303,73 +162,6 @@ class TaskService:
             raise ServiceError(exc.code, task_id) from exc
         self._log(step.task, _last_message_id(step.task), step.effect)
         return step.task
-
-    def iter_events(self, submission: Submission) -> Iterator[StreamEvent]:
-        """Push the opening snapshot, then artifacts committed by the background run.
-
-        The caller starts ``spawn`` before iterating. Closing this iterator does
-        not stop that run.
-        """
-
-        yield task_frame(self.as_task(submission.view))
-        if not submission.execute:
-            return
-        seen = len(submission.view.artifacts)
-        deadline = time.monotonic() + self.sse_timeout_seconds
-        while True:
-            events, seen, done = self._poll(submission.view.id, seen)
-            yield from events
-            if done:
-                return
-            if time.monotonic() >= deadline:
-                view = self._get(submission.view.id)
-                self._log(view, submission.message_id, "sse_deadline")
-                return
-            time.sleep(0.01)
-
-    async def watch(self, submission: Submission) -> AsyncIterator[StreamEvent]:
-        """Same frames as ``iter_events``, waiting without blocking the event loop."""
-
-        yield task_frame(self.as_task(submission.view))
-        if not submission.execute:
-            return
-        seen = len(submission.view.artifacts)
-        deadline = time.monotonic() + self.sse_timeout_seconds
-        while True:
-            events, seen, done = await anyio.to_thread.run_sync(self._poll, submission.view.id, seen)
-            for event in events:
-                yield event
-            if done:
-                return
-            if time.monotonic() >= deadline:
-                view = await anyio.to_thread.run_sync(self._get, submission.view.id)
-                self._log(view, submission.message_id, "sse_deadline")
-                return
-            await anyio.sleep(0.01)
-
-    def _poll(self, task_id: str, seen: int) -> tuple[list[StreamEvent], int, bool]:
-        view = self._get(task_id)
-        frames = []
-        for artifact in view.artifacts[seen:]:
-            data = _artifact_data(artifact)
-            if data.get("schema") == CHANNEL_OUTPUT_SCHEMA:
-                frames.append(artifact_frame(view.id, view.context_id, Artifact.model_validate(artifact)))
-            elif (text := worker_progress_text(data)) is not None:
-                message = status_message(
-                    message_id=artifact["artifactId"],
-                    task_id=view.id,
-                    context_id=view.context_id,
-                    text=text,
-                )
-                frames.append(StreamEvent(statusUpdate=TaskStatusUpdateEvent(
-                    taskId=view.id,
-                    contextId=view.context_id,
-                    status=TaskStatus(state=TaskState.WORKING, message=message),
-                )))
-        done = view.state in _SETTLED
-        if done:
-            frames.append(status_frame(self.as_task(view)))
-        return frames, len(view.artifacts), done
 
     def as_task(self, view: TaskView) -> Task:
         message = Message.model_validate(view.status_message) if view.status_message else None
@@ -404,49 +196,3 @@ class TaskService:
             reason,
             session_id,
         )
-
-
-def _worker_data_with_l1(
-    data: Mapping[str, Any],
-    publish: Any,
-    settings: Any = None,
-    l2_abort: Any = None,
-) -> dict[str, Any]:
-    body = dict(data)
-    config = dict(body.get("config") or {})
-    configurable = dict(config.get("configurable") or {})
-    configurable["l1_publish"] = publish
-    if settings is not None:
-        configurable["l2_settings"] = settings
-    if callable(l2_abort):
-        configurable["l2_abort"] = l2_abort
-    config["configurable"] = configurable
-    body["config"] = config
-    return body
-
-
-def _artifact_data(artifact: dict) -> dict[str, Any]:
-    return artifact["parts"][0]["data"]
-
-
-def _last_message_id(view: TaskView) -> str:
-    if view.message_ids:
-        return view.message_ids[-1]
-    return ""
-
-
-def _failed_adaptation(trace_id: str | None) -> WorkerAdaptation:
-    return WorkerAdaptation(
-        task_outcome=TaskState.FAILED,
-        artifact_data={
-            "schema": OUTPUT_SCHEMA,
-            "status": "failed",
-            "output": {"error": "worker_failed"},
-            "progress": {"link": "", "milestone": "", "percent": 0},
-            "speech": FAILED_SPEECH,
-            "options": [],
-            "delegate_to": None,
-        },
-        trace_id=trace_id,
-        actor={},
-    )
