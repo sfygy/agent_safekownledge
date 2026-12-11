@@ -25,6 +25,7 @@ main
 ## 本层文档清单
 
 - 本 README
+- [TASK.md](TASK.md)
 - [评测脚本/gate1_G1.0_数据契约确认.md](评测脚本/gate1_G1.0_数据契约确认.md)
 - [评测脚本/gate1_G1.1_实施记录.md](评测脚本/gate1_G1.1_实施记录.md)
 - [评测脚本/gate1_G1.2_实施记录.md](评测脚本/gate1_G1.2_实施记录.md)
@@ -34,3 +35,11 @@ main
 - [评测脚本/评测脚本实施总览.md](评测脚本/评测脚本实施总览.md)
 - [知识检索评测/核查报告_分支继承与数据隔离.md](知识检索评测/核查报告_分支继承与数据隔离.md)
 - [历史检索效果报告](../../archive/评测脚本/安全知识问答智能体检索执行路径及效果.md)
+- [知识检索评测/lng-019-021/README.md](知识检索评测/lng-019-021/README.md)（LNG-019～021 文档与 eval-r2-summary 汇总入口）
+- [知识检索评测/lng-019-021/LNG-019_design.md](知识检索评测/lng-019-021/LNG-019_design.md)
+- [知识检索评测/lng-019-021/LNG-019_review.md](知识检索评测/lng-019-021/LNG-019_review.md)
+- [知识检索评测/lng-019-021/LNG-020_report.md](知识检索评测/lng-019-021/LNG-020_report.md)
+- [知识检索评测/lng-019-021/LNG-020_fix_report.md](知识检索评测/lng-019-021/LNG-020_fix_report.md)
+- [知识检索评测/lng-019-021/LNG-021_review.md](知识检索评测/lng-019-021/LNG-021_review.md)
+- [知识检索评测/lng-019-021/LNG-021_r2_review.md](知识检索评测/lng-019-021/LNG-021_r2_review.md)
+- [知识检索评测/lng-019-021/eval-r2-summary/comparison.json](知识检索评测/lng-019-021/eval-r2-summary/comparison.json)

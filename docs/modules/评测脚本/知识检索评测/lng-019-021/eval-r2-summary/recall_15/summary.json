@@ -1,0 +1,207 @@
+{
+  "dataset_id": "lng020_fresh_recall_15",
+  "kingbase_db": "lng_kb_eval",
+  "milvus_collection": "clause_chunks_eval",
+  "recall_limit": 15,
+  "fresh": true,
+  "total_questions": 858,
+  "started_at": "2026-12-10T09:52:21.323948+00:00",
+  "finished_at": "2026-12-10T09:55:22.881951+00:00",
+  "l2_planner_enabled": false,
+  "l2_executor_enabled": false,
+  "planner_provider": "openai_compatible",
+  "planner_model": "deepseek-v4.1-flash-1017",
+  "inventory_before": {
+    "kingbase_db": "lng_kb_eval",
+    "milvus_collection": "clause_chunks_eval",
+    "kingbase_total_rows": 903,
+    "kingbase_current_count": 903,
+    "kingbase_count": 903,
+    "milvus_count": 903,
+    "leaf_id_sets_match": true,
+    "checked_at": "2026-12-10T09:45:52.816239+00:00"
+  },
+  "inventory_after": {
+    "kingbase_db": "lng_kb_eval",
+    "milvus_collection": "clause_chunks_eval",
+    "kingbase_total_rows": 903,
+    "kingbase_current_count": 903,
+    "kingbase_count": 903,
+    "milvus_count": 903,
+    "leaf_id_sets_match": true,
+    "checked_at": "2026-12-10T09:55:22.879593+00:00"
+  },
+  "metrics": {
+    "total_questions": 858,
+    "knowledge_questions": 855,
+    "routed_questions": 3,
+    "hit_at_1": 692,
+    "hit_at_3": 774,
+    "hit_at_5": 788,
+    "hit_at_1_rate": 0.8065268065268065,
+    "hit_at_3_rate": 0.9020979020979021,
+    "hit_at_5_rate": 0.9184149184149184,
+    "mrr": 0.8529526029526031,
+    "recall_at_k": 854,
+    "recall_at_k_rate": 0.9953379953379954,
+    "admission_survival": 829,
+    "admission_survival_rate": 0.9662004662004662,
+    "citation_total": 3636,
+    "citation_precision": 0.21672167216721672,
+    "fallback_fired_counts": {
+      "exclusive_clause": 44,
+      "negation_all": 2
+    },
+    "answer_status_distribution": {
+      "answered": 855,
+      "out_of_scope": 3
+    },
+    "knowledge_hit_at_5": 788,
+    "routed_hit_at_5": 0,
+    "per_doc": {
+      "fire": {
+        "total": 39,
+        "hits": 37,
+        "hit_at_5": 0.9487179487179487
+      },
+      "it": {
+        "total": 38,
+        "hits": 34,
+        "hit_at_5": 0.8947368421052632
+      },
+      "qggw02062": {
+        "total": 57,
+        "hits": 41,
+        "hit_at_5": 0.7192982456140351
+      },
+      "qggw040083": {
+        "total": 220,
+        "hits": 204,
+        "hit_at_5": 0.9272727272727272
+      },
+      "training": {
+        "total": 29,
+        "hits": 27,
+        "hit_at_5": 0.9310344827586207
+      },
+      "szlng_asset": {
+        "total": 116,
+        "hits": 112,
+        "hit_at_5": 0.9655172413793104
+      },
+      "syt6934": {
+        "total": 86,
+        "hits": 79,
+        "hit_at_5": 0.9186046511627907
+      },
+      "hg20516": {
+        "total": 54,
+        "hits": 46,
+        "hit_at_5": 0.8518518518518519
+      },
+      "hazchem2013": {
+        "total": 100,
+        "hits": 94,
+        "hit_at_5": 0.94
+      },
+      "safety_law": {
+        "total": 119,
+        "hits": 114,
+        "hit_at_5": 0.957983193277311
+      }
+    },
+    "per_doc_lowest": {
+      "doc_key": "qggw02062",
+      "total": 57,
+      "hits": 41,
+      "hit_at_5": 0.7192982456140351
+    },
+    "vs_archive_714": {
+      "archive_hits_full": 714,
+      "archive_hits_in_eval_subset": 714,
+      "fresh_hits": 788,
+      "evaluated_questions": 858,
+      "added": [
+        "doc-0f5980277309f30f-001",
+        "doc-0f5980277309f30f-003",
+        "doc-0f5980277309f30f-016",
+        "doc-0f5980277309f30f-022",
+        "doc-0f5980277309f30f-028",
+        "doc-0f5980277309f30f-035",
+        "doc-40d676b33d2003f7-001",
+        "doc-40d676b33d2003f7-092",
+        "doc-40d676b33d2003f7-095",
+        "doc-40d676b33d2003f7-098",
+        "doc-40d676b33d2003f7-101",
+        "doc-40d676b33d2003f7-102",
+        "doc-40d676b33d2003f7-108",
+        "doc-40d676b33d2003f7-109",
+        "doc-40d676b33d2003f7-114",
+        "doc-750249f487def28b-035",
+        "doc-7c95798a1bd2cce6-003",
+        "doc-7c95798a1bd2cce6-023",
+        "doc-7c95798a1bd2cce6-065",
+        "doc-82ff7190009d2c3e-002",
+        "doc-82ff7190009d2c3e-003",
+        "doc-82ff7190009d2c3e-005",
+        "doc-82ff7190009d2c3e-007",
+        "doc-82ff7190009d2c3e-011",
+        "doc-82ff7190009d2c3e-017",
+        "doc-82ff7190009d2c3e-023",
+        "doc-82ff7190009d2c3e-027",
+        "doc-89ae87a7cd8f0c65-001",
+        "doc-89ae87a7cd8f0c65-003",
+        "doc-89ae87a7cd8f0c65-004",
+        "doc-89ae87a7cd8f0c65-006",
+        "doc-89ae87a7cd8f0c65-007",
+        "doc-89ae87a7cd8f0c65-009",
+        "doc-91503884f174dcb5-014",
+        "doc-91503884f174dcb5-035",
+        "doc-91503884f174dcb5-040",
+        "doc-91503884f174dcb5-063",
+        "doc-91503884f174dcb5-081",
+        "doc-91503884f174dcb5-085",
+        "doc-91503884f174dcb5-086",
+        "doc-91503884f174dcb5-087",
+        "doc-91503884f174dcb5-089",
+        "doc-91503884f174dcb5-090",
+        "doc-91503884f174dcb5-091",
+        "doc-91503884f174dcb5-092",
+        "doc-91503884f174dcb5-097",
+        "doc-91503884f174dcb5-104",
+        "doc-91503884f174dcb5-105",
+        "doc-91503884f174dcb5-106",
+        "doc-91503884f174dcb5-107",
+        "doc-91503884f174dcb5-108",
+        "doc-91503884f174dcb5-116",
+        "doc-b0faa1bdfd0a8f51-081",
+        "doc-b0faa1bdfd0a8f51-104",
+        "doc-b0faa1bdfd0a8f51-150",
+        "doc-b0faa1bdfd0a8f51-154",
+        "doc-b0faa1bdfd0a8f51-163",
+        "doc-b0faa1bdfd0a8f51-175",
+        "doc-b0faa1bdfd0a8f51-176",
+        "doc-b0faa1bdfd0a8f51-177",
+        "doc-b0faa1bdfd0a8f51-178",
+        "doc-b0faa1bdfd0a8f51-179",
+        "doc-b0faa1bdfd0a8f51-185",
+        "doc-b0faa1bdfd0a8f51-188",
+        "doc-b0faa1bdfd0a8f51-209",
+        "doc-dd66b536697feabe-020",
+        "doc-e9389c7270f09673-001",
+        "doc-e9389c7270f09673-004",
+        "doc-e9389c7270f09673-007",
+        "doc-e9389c7270f09673-029",
+        "doc-e9389c7270f09673-043",
+        "doc-e9389c7270f09673-052",
+        "doc-e9389c7270f09673-053",
+        "doc-e9389c7270f09673-079"
+      ],
+      "added_count": 74,
+      "regressed": [],
+      "regressed_count": 0
+    },
+    "note": "hit@K 是 gold 叶子是否出现在最多 K 条引用中，不是回答正确率。"
+  },
+  "avg_latency_ms": 211.24
+}

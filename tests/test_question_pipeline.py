@@ -5,7 +5,14 @@ from __future__ import annotations
 import unittest
 
 from app.ontology import EmptyOntologyClient
-from app.query import _VECTOR_RECALL_ONLY, answer_from_hits, answer_question, preflight_query
+from app.query import (
+    _VECTOR_RECALL_ONLY,
+    answer_from_hits,
+    answer_question,
+    get_last_select_diagnostics,
+    has_numeric_expression,
+    preflight_query,
+)
 from app.question_pipeline import (
     _PATH3_MODE,
     cards_for_mention,
@@ -105,6 +112,28 @@ class ReadingStepsTest(unittest.TestCase):
         result = answer_from_hits("能不能超温", [shall, shall_not], [])
         self.assertIn("yes", [item["leaf_id"] for item in result["output"]["citations"]])
 
+    def test_chinese_numeric_expression_keeps_yearly_leaf(self) -> None:
+        self.assertTrue(has_numeric_expression("站内消防设施每年至少进行一次全面检测。"))
+        self.assertFalse(has_numeric_expression("至少应当满足下列要求"))
+        self.assertFalse(has_numeric_expression("最长停工时间另行规定"))
+        yearly = leaf(
+            leaf_id="yearly",
+            text="站内消防设施每年至少进行一次全面检测。",
+            obligation="shall",
+            score=16,
+        )
+        plain = leaf(
+            leaf_id="plain",
+            locator="第一条",
+            text="本细则适用于固定消防设施管理。",
+            obligation="",
+            score=10,
+        )
+        result = answer_from_hits("消防设施检测周期是多少", [yearly, plain], [])
+        self.assertEqual(result["output"]["question_type"], "数值参数类")
+        self.assertEqual([item["leaf_id"] for item in result["output"]["citations"]], ["yearly"])
+        self.assertEqual(get_last_select_diagnostics().get("fallback_fired"), [])
+
     def test_negation_keeps_only_the_same_prohibition(self) -> None:
         shall = leaf(leaf_id="shall", text="动火作业应当办理许可。", obligation="shall", score=40)
         other = leaf(leaf_id="other", text="不得吸烟。", obligation="shall_not", score=30)
@@ -115,8 +144,11 @@ class ReadingStepsTest(unittest.TestCase):
         self.assertNotIn("应当办理许可", result["speech"])
 
         missed = answer_from_hits("什么情况下不能动火？", [shall], [])
-        self.assertEqual(missed["output"]["citations"], [])
-        self.assertEqual(missed["speech"], "库中没有该事项的禁止或豁免条款。")
+        # No shall_not leaf: negation falls back to topic mention, never the
+        # "库中没有该事项的禁止或豁免条款" boilerplate.
+        self.assertEqual([item["leaf_id"] for item in missed["output"]["citations"]], ["shall"])
+        self.assertIn("动火作业应当办理许可。", missed["speech"])
+        self.assertNotIn("库中没有该事项的禁止或豁免条款。", missed["speech"])
 
     def test_condition_drops_a_different_limit(self) -> None:
         outdoor = leaf(

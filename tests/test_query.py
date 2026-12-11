@@ -2,9 +2,18 @@
 
 from __future__ import annotations
 
+import threading
 import unittest
 
-from app.query import answer_from_hits, answer_question, filter_vector_hits, unquoted_residue
+from app.query import (
+    answer_from_hits,
+    answer_question,
+    filter_vector_hits,
+    get_last_select_diagnostics,
+    has_numeric_expression,
+    select_citations,
+    unquoted_residue,
+)
 
 
 def leaf(**overrides: object) -> dict[str, object]:
@@ -80,11 +89,12 @@ class AnswerAssemblyTest(unittest.TestCase):
         result = answer_from_hits("什么是逸散性泄漏", [named, other], [])
         self.assertEqual([item["leaf_id"] for item in result["output"]["citations"]], ["named"])
 
-    def test_missing_case_is_explicit(self) -> None:
+    def test_missing_case_falls_back_to_clause(self) -> None:
         result = answer_from_hits("有没有泄漏案例", [leaf()], [])
-        self.assertEqual(result["output"]["answer_status"], "not_found")
-        self.assertEqual(result["speech"], "库中没有对应案例。")
-        self.assertEqual(result["output"]["citations"], [])
+        self.assertEqual(result["output"]["answer_status"], "answered")
+        self.assertEqual([item["leaf_id"] for item in result["output"]["citations"]], [leaf()["leaf_id"]])
+        self.assertIn("严禁超温、超压运行。", result["speech"])
+        self.assertNotIn("库中没有对应案例。", result["speech"])
 
     def test_different_conditions_are_not_conflicts(self) -> None:
         zone_one = leaf(
@@ -338,7 +348,10 @@ class AnswerAssemblyTest(unittest.TestCase):
 
         concept = answer_from_hits("什么是逸散性泄漏", [material], [])
         self.assertEqual(concept["output"]["question_type"], "概念原理类")
-        self.assertEqual(concept["speech"], "库中无定义。")
+        # No definition leaf: exclusive pool falls back through clause to all.
+        self.assertEqual([item["leaf_id"] for item in concept["output"]["citations"]], ["shell"])
+        self.assertIn("压缩机壳体为铝合金。", concept["speech"])
+        self.assertNotIn("库中无定义。", concept["speech"])
 
     def test_filtered_vector_hits_still_record_vector_path(self) -> None:
         result = answer_question(
@@ -372,6 +385,192 @@ class AnswerAssemblyTest(unittest.TestCase):
         self.assertEqual(result["output"]["question_type"], "流程步骤类")
         self.assertEqual(result["output"]["citations"][0]["leaf_id"], "disposal")
         self.assertIn("应当立即采取防范控制和应急处置措施", result["speech"])
+
+    def test_definition_empty_pool_falls_back_to_clause(self) -> None:
+        clause = leaf(
+            leaf_id="clause-def",
+            leaf_type="clause",
+            text="自动分析器室是放置在线分析仪表的专用房间。",
+            obligation="",
+            score=12,
+        )
+        result = answer_from_hits("什么是自动分析器室", [clause], [])
+        self.assertEqual(result["output"]["question_type"], "概念原理类")
+        self.assertEqual([item["leaf_id"] for item in result["output"]["citations"]], ["clause-def"])
+        self.assertEqual(get_last_select_diagnostics().get("fallback_fired"), ["exclusive_clause"])
+        self.assertNotIn("库中无定义。", result["speech"])
+
+    def test_numeric_chinese_frequency_is_recognized(self) -> None:
+        self.assertTrue(has_numeric_expression("站内消防设施每年至少进行一次全面检测。"))
+        self.assertTrue(has_numeric_expression("浓度不得低于百分之二十。"))
+        self.assertTrue(has_numeric_expression("氧含量不低于19.5%。"))
+        self.assertTrue(has_numeric_expression("至少十日"))
+        self.assertTrue(has_numeric_expression("不少于百分之五"))
+        self.assertTrue(has_numeric_expression("最长两年"))
+        self.assertTrue(has_numeric_expression("每年两次"))
+        self.assertTrue(has_numeric_expression("百分之二十"))
+        self.assertFalse(has_numeric_expression("主要工艺处理系统包括储罐和泵。"))
+        self.assertFalse(has_numeric_expression("至少应当满足下列要求"))
+        self.assertFalse(has_numeric_expression("最长停工时间另行规定"))
+
+        yearly = leaf(
+            leaf_id="yearly",
+            leaf_type="clause",
+            locator="第五十二条",
+            text="站内消防设施每年至少进行一次全面检测。",
+            obligation="shall",
+            score=16,
+            keyword_score=16,
+        )
+        plain = leaf(
+            leaf_id="plain",
+            leaf_type="clause",
+            locator="第一条",
+            text="本细则适用于固定消防设施管理。",
+            obligation="",
+            score=10,
+            keyword_score=10,
+        )
+        chosen = select_citations([yearly, plain], "数值参数类", 5, "消防设施每年至少全面检测一次")
+        self.assertEqual([item["leaf_id"] for item in chosen], ["yearly"])
+        self.assertEqual(get_last_select_diagnostics().get("fallback_fired"), [])
+
+    def test_numeric_empty_pool_falls_back_to_all(self) -> None:
+        plain = leaf(
+            leaf_id="plain-numeric",
+            leaf_type="clause",
+            text="主要工艺处理系统包括储罐、气化器和泵。",
+            obligation="",
+            score=20,
+        )
+        result = answer_from_hits("主要工艺处理系统包括哪几个", [plain], [])
+        self.assertEqual(result["output"]["question_type"], "数值参数类")
+        self.assertEqual([item["leaf_id"] for item in result["output"]["citations"]], ["plain-numeric"])
+        self.assertEqual(get_last_select_diagnostics().get("fallback_fired"), ["numeric_all"])
+
+    def test_strong_keyword_cutoff_still_blocks_weaker_gold(self) -> None:
+        strong = leaf(
+            leaf_id="strong-15",
+            leaf_type="clause",
+            locator="第一条",
+            text="维护周期包括月检与季检共 2 类。",
+            obligation="",
+            score=15,
+        )
+        gold = leaf(
+            leaf_id="gold-14",
+            leaf_type="clause",
+            locator="第二条",
+            text="检测项目属于年检或五年检。",
+            obligation="",
+            score=14,
+        )
+        for row in (strong, gold):
+            row["keyword_score"] = float(row["score"])
+        chosen = select_citations([strong, gold], "数值参数类", 5, "检测项目属于哪种维护周期")
+        self.assertEqual([item["leaf_id"] for item in chosen], ["strong-15"])
+        self.assertNotIn("gold-14", [item["leaf_id"] for item in chosen])
+        self.assertTrue(get_last_select_diagnostics().get("strong_hit_truncated"))
+
+    def test_select_diagnostics_are_isolated_across_threads(self) -> None:
+        concept_hit = leaf(
+            leaf_id="clause-only",
+            leaf_type="clause",
+            text="自动分析器室用于放置在线仪表。",
+            obligation="",
+            score=12,
+            keyword_score=12,
+        )
+        numeric_hit = leaf(
+            leaf_id="plain-no-digit",
+            leaf_type="clause",
+            text="主要工艺处理系统包括储罐和泵。",
+            obligation="",
+            score=18,
+            keyword_score=18,
+        )
+        barrier = threading.Barrier(40)
+        errors: list[str] = []
+        lock = threading.Lock()
+
+        def concept_worker(index: int) -> None:
+            try:
+                barrier.wait(timeout=5)
+                chosen = select_citations([concept_hit], "概念原理类", 5, f"什么是自动分析器室-{index}")
+                diag = get_last_select_diagnostics()
+                if [item["leaf_id"] for item in chosen] != ["clause-only"]:
+                    raise AssertionError(f"concept chosen mismatch: {chosen}")
+                if diag.get("chosen_leaf_ids") != ["clause-only"]:
+                    raise AssertionError(f"concept diag chosen mismatch: {diag}")
+                if diag.get("fallback_fired") != ["exclusive_clause"]:
+                    raise AssertionError(f"concept diag fallback mismatch: {diag}")
+            except Exception as exc:  # noqa: BLE001 - collect every worker failure
+                with lock:
+                    errors.append(f"concept-{index}: {exc}")
+
+        def numeric_worker(index: int) -> None:
+            try:
+                barrier.wait(timeout=5)
+                chosen = select_citations(
+                    [numeric_hit],
+                    "数值参数类",
+                    5,
+                    f"主要工艺处理系统包括哪几个-{index}",
+                )
+                diag = get_last_select_diagnostics()
+                if [item["leaf_id"] for item in chosen] != ["plain-no-digit"]:
+                    raise AssertionError(f"numeric chosen mismatch: {chosen}")
+                if diag.get("chosen_leaf_ids") != ["plain-no-digit"]:
+                    raise AssertionError(f"numeric diag chosen mismatch: {diag}")
+                if diag.get("fallback_fired") != ["numeric_all"]:
+                    raise AssertionError(f"numeric diag fallback mismatch: {diag}")
+            except Exception as exc:  # noqa: BLE001 - collect every worker failure
+                with lock:
+                    errors.append(f"numeric-{index}: {exc}")
+
+        threads = []
+        for index in range(20):
+            threads.append(threading.Thread(target=concept_worker, args=(index,)))
+            threads.append(threading.Thread(target=numeric_worker, args=(index,)))
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        self.assertEqual(errors, [])
+
+    def test_recall_limit_is_passed_to_searches(self) -> None:
+        seen: dict[str, list[int]] = {"keyword": [], "vector": []}
+
+        def keyword_search(_query: str, limit: int) -> list[dict[str, object]]:
+            seen["keyword"].append(limit)
+            return [leaf(score=12)]
+
+        def vector_search(_query: str, limit: int) -> list[dict[str, object]]:
+            seen["vector"].append(limit)
+            return []
+
+        default = answer_question(
+            "密封点确定原则",
+            keyword_search=keyword_search,
+            vector_search=vector_search,
+            l2_settings=type("S", (), {"l2_planner_enabled": False, "l2_executor_enabled": False})(),
+        )
+        self.assertEqual(default["status"], "completed")
+        self.assertEqual(seen["keyword"], [8])
+        self.assertEqual(seen["vector"], [8])
+
+        seen["keyword"].clear()
+        seen["vector"].clear()
+        widened = answer_question(
+            "密封点确定原则",
+            recall_limit=15,
+            keyword_search=keyword_search,
+            vector_search=vector_search,
+            l2_settings=type("S", (), {"l2_planner_enabled": False, "l2_executor_enabled": False})(),
+        )
+        self.assertEqual(widened["status"], "completed")
+        self.assertEqual(seen["keyword"], [15])
+        self.assertEqual(seen["vector"], [15])
 
 
 if __name__ == "__main__":

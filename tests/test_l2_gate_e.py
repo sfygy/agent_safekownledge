@@ -22,7 +22,7 @@ from app.l2.executor import PlanExecutor
 from app.l2.models import PlanConstraints, PlanSource, PlanStep, StepType, TaskPlan
 from app.l2.observer import EvidenceObserver
 from app.l2.validator import build_rule_fallback_plan, build_rule_replan_plan, parse_task_plan
-from app.query import answer_question, preflight_query
+from app.query import answer_from_hits, answer_question, get_last_select_diagnostics, preflight_query
 from app.question_pipeline import QuestionPlan, understand_question
 
 
@@ -431,6 +431,61 @@ class GateETest(unittest.TestCase):
         self.assertTrue(supplemental_steps)
         self.assertEqual({step["demand_index"] for step in supplemental_steps}, {1})
         self.assertEqual(outcome.replan_count, 1)
+
+    def test_exclusive_and_numeric_fallbacks_surface_in_diagnostics(self) -> None:
+        clause = _leaf(
+            "clause-only",
+            "自动分析器室用于放置在线仪表。",
+            leaf_type="clause",
+            obligation="",
+            score=12,
+        )
+        concept = answer_from_hits("什么是自动分析器室", [clause], [])
+        self.assertEqual([item["leaf_id"] for item in concept["output"]["citations"]], ["clause-only"])
+        self.assertIn("exclusive_clause", get_last_select_diagnostics().get("fallback_fired") or [])
+
+        plain = _leaf(
+            "plain-no-digit",
+            "主要工艺处理系统包括储罐和泵。",
+            leaf_type="clause",
+            obligation="",
+            score=18,
+        )
+        numeric = answer_from_hits("主要工艺处理系统包括哪几个", [plain], [])
+        self.assertEqual([item["leaf_id"] for item in numeric["output"]["citations"]], ["plain-no-digit"])
+        self.assertIn("numeric_all", get_last_select_diagnostics().get("fallback_fired") or [])
+
+    def test_recall_limit_reaches_l2_executor_searches(self) -> None:
+        seen: list[int] = []
+        settings = SimpleNamespace(
+            l2_planner_enabled=True,
+            l2_executor_enabled=True,
+            l2_max_steps_per_demand=8,
+            l2_max_steps_per_task=16,
+            l2_replan_budget=1,
+            l2_retrieve_parallelism=2,
+            planner_attempts=1,
+        )
+
+        class Planner:
+            def plan(self, text, question_plan, preflight, *, ontology_pack=None):
+                return SimpleNamespace(plan=build_rule_fallback_plan(question_plan, goal=text))
+
+        def keyword_search(_text: str, *, limit: int) -> list[dict[str, object]]:
+            seen.append(limit)
+            return [_leaf("kw", "密封点按法兰核算。", score=12)]
+
+        result = answer_question(
+            "密封点确定原则",
+            recall_limit=12,
+            keyword_search=keyword_search,
+            vector_search=lambda _text, limit=5: [],
+            l2_planner=Planner(),
+            l2_settings=settings,
+        )
+        self.assertEqual(result["status"], "completed")
+        self.assertTrue(seen)
+        self.assertTrue(all(value == 12 for value in seen))
 
     def test_answer_question_uses_compound_executor_when_enabled(self) -> None:
         query = "储罐什么时候巡检、谁负责审批？"
