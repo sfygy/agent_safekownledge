@@ -73,6 +73,19 @@ def default_cut(text: str) -> list[str]:
     return list(_cutter(text))
 
 
+def active_cutter() -> Cutter:
+    """Return the segmenter the modes will use, resolving it once."""
+
+    default_cut("")
+    return _cutter or bigram_tokens
+
+
+def active_cutter_name() -> str:
+    """Name the active segmenter so an index build can report what it used."""
+
+    return "jieba" if active_cutter() is _jieba_cut else "bigram"
+
+
 def content_tokens(text: str, *, cut: Cutter | None = None) -> list[str]:
     """Return indexable tokens. Single characters and question words are omitted."""
 

@@ -25,9 +25,27 @@ from scripts.load_kb_leaves import (
     _insert_sql,
     _read_jsonl,
     _split_sql,
+    ensure_doc_locator_unique,
 )
 
 DEFAULT_SCHEMA = ROOT / "sql" / "kb_leaf.sql"
+DEFAULT_MIGRATION = ROOT / "sql" / "migrations" / "001_unique_doc_id_locator.sql"
+
+# A locator is unique inside one document, not across documents: two documents
+# may both have '第一条'. leaf_id stays globally unique.
+_CONFLICT_SQL = (
+    "SELECT leaf_id FROM kb.kb_leaf "
+    "WHERE leaf_id = ANY(%s) OR (doc_id = %s AND locator = ANY(%s)) LIMIT 1"
+)
+
+
+def _existing_conflict(connection, doc_id: str, records: list[dict[str, object]]) -> str | None:
+    """Return the leaf_id already stored for this document, if any."""
+
+    leaf_ids = [str(record["leaf_id"]) for record in records]
+    locators = [str(record["locator"]) for record in records]
+    conflict = connection.execute(_CONFLICT_SQL, (leaf_ids, doc_id, locators)).fetchone()
+    return str(conflict[0]) if conflict is not None else None
 
 
 def main() -> int:
@@ -35,10 +53,16 @@ def main() -> int:
     parser.add_argument("--jsonl", type=Path, action="append", required=True)
     parser.add_argument("--manifest", type=Path, action="append", required=True)
     parser.add_argument("--schema", type=Path, default=DEFAULT_SCHEMA)
+    parser.add_argument("--migration", type=Path, default=DEFAULT_MIGRATION)
     parser.add_argument(
         "--append",
         action="store_true",
         help="保留评测库已有叶子，只插入本次文档",
+    )
+    parser.add_argument(
+        "--apply-composite-unique-migration",
+        action="store_true",
+        help="评测库仍是单列 UNIQUE (locator) 时，先对该库执行 001_unique_doc_id_locator.sql",
     )
     args = parser.parse_args()
     if len(args.jsonl) != len(args.manifest):
@@ -61,10 +85,18 @@ def main() -> int:
     schema_sql = (args.schema if args.schema.is_absolute() else ROOT / args.schema).read_text(
         encoding="utf-8"
     )
+    migration_sql = (args.migration if args.migration.is_absolute() else ROOT / args.migration).read_text(
+        encoding="utf-8"
+    )
     target = _ensure_database()
     with _connect(target, autocommit=True) as connection:
         for statement in _split_sql(schema_sql):
             connection.execute(statement)
+        constraint_state = ensure_doc_locator_unique(
+            connection,
+            migration_sql=migration_sql,
+            apply_migration=args.apply_composite_unique_migration,
+        )
     with _connect(target, autocommit=False) as connection:
         before = int(connection.execute("SELECT count(*) FROM kb.kb_leaf").fetchone()[0])
         if not args.append:
@@ -79,14 +111,9 @@ def main() -> int:
             ).fetchone()
             if existing is not None:
                 raise SystemExit(f"评测库已有文档 {doc_id}，追加已停止")
-            leaf_ids = [str(record["leaf_id"]) for record in records]
-            locators = [str(record["locator"]) for record in records]
-            conflict = connection.execute(
-                "SELECT leaf_id FROM kb.kb_leaf WHERE leaf_id = ANY(%s) OR (doc_id = %s AND locator = ANY(%s)) LIMIT 1",
-                (leaf_ids, doc_id, locators),
-            ).fetchone()
+            conflict = _existing_conflict(connection, doc_id, records)
             if conflict is not None:
-                raise SystemExit(f"评测库已有叶子或定位 {conflict[0]}，追加已停止")
+                raise SystemExit(f"评测库已有叶子或定位 {conflict}，追加已停止")
             connection.execute(_document_sql(manifest).rstrip(";"))
             connection.execute(_batch_sql(records, manifest).rstrip(";"))
             for statement in _insert_sql(records):
@@ -97,7 +124,15 @@ def main() -> int:
     actual = int(count[0]) if count is not None else 0
     print(
         json.dumps(
-            {"database": target, "before": before, "added": loaded, "loaded": actual, "expected": before + loaded},
+            {
+                "database": target,
+                "before": before,
+                "added": loaded,
+                "loaded": actual,
+                "expected": before + loaded,
+                "unique_constraints": constraint_state["unique_constraints"],
+                "migrated": constraint_state["migrated"],
+            },
             ensure_ascii=False,
         )
     )

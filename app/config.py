@@ -20,6 +20,31 @@ DEFAULT_MILVUS_SEARCH_TIMEOUT_SECONDS = 10.0
 DEFAULT_L2_STEP_TIMEOUT_SECONDS = 30.0
 DEFAULT_A2A_SSE_TIMEOUT_SECONDS = 120.0
 
+# Retrieval engine switches. Each one is read from the environment at call
+# time, so an ablation run can change the engine without touching the code.
+# The defaults are the settings the 858-question ablation confirmed.
+# LNG_KEYWORD_MODE: legacy | zh | bm25
+DEFAULT_KEYWORD_MODE = "bm25"
+# LNG_KEYWORD_STRUCTURED: whether the layered modes also apply the parsed
+# clause/value/level filter. Off keeps layer 1 equal to the legacy
+# ``valid = '现行'`` predicate, so only the ranking engine changes.
+DEFAULT_KEYWORD_STRUCTURED = False
+# LNG_FUSION_MODE: legacy | rrf
+DEFAULT_FUSION_MODE = "rrf"
+DEFAULT_FUSION_RRF_K = 60
+DEFAULT_FUSION_KEYWORD_WEIGHT = 1.0
+DEFAULT_FUSION_VECTOR_WEIGHT = 1.0
+DEFAULT_FUSION_PRIORITY_WEIGHT = 0.5
+# LNG_FUSION_KEEP_RATIO: keep a candidate only when its fused score reaches
+# this fraction of the best one. 0 keeps every candidate, which is the
+# no-trim behaviour.
+DEFAULT_FUSION_KEEP_RATIO = 0.0
+# LNG_CONCEPT_EXCLUSIVE_MODE: exclusive | prefer
+DEFAULT_CONCEPT_EXCLUSIVE_MODE = "prefer"
+# LNG_VECTOR_GATE_MODE: strict | threshold
+DEFAULT_VECTOR_GATE_MODE = "threshold"
+DEFAULT_VECTOR_MIN_SCORE = 0.75
+
 
 def _load_dotenv(path: Path) -> None:
     """Load simple KEY=VALUE entries without exposing values in logs."""

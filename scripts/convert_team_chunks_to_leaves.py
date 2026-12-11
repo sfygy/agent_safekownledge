@@ -3,6 +3,25 @@
 Parent chapter/section containers are dropped. leaf_id follows
 kb-safety-2026-<12 hex> from document name, locator, and text.
 Platform chunk_id is not reused.
+
+``block_type`` is mapped to ``leaf_type`` as observed in the source, never
+defaulted to ``clause`` silently (LNG-019 design §5.2 / §5.4):
+
+- ``clause`` -> ``clause``; ``definition`` -> ``definition``;
+- ``table_row`` / ``table_block`` / ``appendix_normative`` -> ``clause`` because
+  the leaf schema has no table or appendix type; the original ``block_type`` is
+  kept in the sidecar manifest;
+- ``skeleton_section`` is an outline container and must be removed by the
+  container rule; a survivor fails the conversion;
+- any other value fails the conversion with file name, value and count.
+
+``status`` is ``待核实`` in this batch and ``citable_as_source`` is ``false``.
+Both are recorded in the sidecar manifest. Without ``--eval-override`` the
+stored ``valid`` is the honest mapping ``待核实`` -> ``待确认`` and uncitable
+rows are rejected; ``--eval-override`` is the explicit evaluation switch that
+stores ``现行`` (the 2026-12-07 eval baseline convention) and accepts
+``citable_as_source=false``. It is not a statement that the documents are in
+force.
 """
 
 from __future__ import annotations
@@ -15,6 +34,21 @@ from pathlib import Path
 from app.leaf_schema import LEAF_FIELDS, validate_leaf_record
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# LNG-019 design §5.2: closed set observed in the ten source documents.
+BLOCK_TYPE_TO_LEAF_TYPE = {
+    "clause": "clause",
+    "definition": "definition",
+    "table_row": "clause",
+    "table_block": "clause",
+    "appendix_normative": "clause",
+}
+# Container-only type. It must never become a leaf.
+CONTAINER_BLOCK_TYPES = frozenset({"skeleton_section"})
+KNOWN_BLOCK_TYPES = frozenset(BLOCK_TYPE_TO_LEAF_TYPE) | CONTAINER_BLOCK_TYPES
+# LNG-019 design §5.3: the only source status this converter supports.
+SOURCE_STATUS_TO_VALID = {"待核实": "待确认"}
+EVAL_OVERRIDE_VALID = "现行"
 
 
 def _doc_name(source_file: str) -> str:
@@ -45,6 +79,76 @@ def _doc_id(doc_name: str) -> str:
 
 def _compact(value: object) -> str:
     return "".join(str(value or "").split())
+
+
+def _source_file(row: dict[str, object]) -> str:
+    return str(row.get("_source_file") or "").strip() or "<未知文件>"
+
+
+def _count_by_source(rows: list[dict[str, object]], field: str, wanted: object) -> dict[tuple[str, str], int]:
+    counts: dict[tuple[str, str], int] = {}
+    for row in rows:
+        value = str(row.get(field) or "").strip() or "<空>"
+        if value in wanted:
+            continue
+        key = (_source_file(row), value)
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def _reject_unknown_block_types(rows: list[dict[str, object]]) -> None:
+    """Fail on any block_type outside the observed closed set (§5.4)."""
+
+    counts = _count_by_source(rows, "block_type", KNOWN_BLOCK_TYPES)
+    if counts:
+        lines = [
+            f"未知 block_type: 文件={name} 原值={value!r} 条数={count}"
+            for (name, value), count in sorted(counts.items())
+        ]
+        raise SystemExit("\n".join(lines))
+
+
+def _reject_container_leaves(leaves: list[dict[str, object]]) -> None:
+    """skeleton_section must be removed by the container rule, never converted."""
+
+    counts = _count_by_source(leaves, "block_type", BLOCK_TYPE_TO_LEAF_TYPE)
+    if counts:
+        lines = [
+            f"容器 block_type 未被丢弃: 文件={name} 原值={value!r} 条数={count}"
+            for (name, value), count in sorted(counts.items())
+        ]
+        raise SystemExit("\n".join(lines))
+
+
+def _reject_unsupported_statuses(rows: list[dict[str, object]]) -> None:
+    counts = _count_by_source(rows, "status", SOURCE_STATUS_TO_VALID)
+    if counts:
+        lines = [
+            f"不支持的 status: 文件={name} 原值={value!r} 条数={count}"
+            for (name, value), count in sorted(counts.items())
+        ]
+        raise SystemExit("\n".join(lines))
+
+
+def _reject_uncitable_rows(rows: list[dict[str, object]], *, eval_override: bool) -> None:
+    """citable_as_source=false is refused unless the eval override is explicit."""
+
+    if eval_override:
+        return
+    counts: dict[tuple[str, str], int] = {}
+    for row in rows:
+        value = row.get("citable_as_source")
+        if value is True:
+            continue
+        key = (_source_file(row), repr(value))
+        counts[key] = counts.get(key, 0) + 1
+    if counts:
+        lines = [
+            f"citable_as_source 不是 true: 文件={name} 原值={value} 条数={count}"
+            for (name, value), count in sorted(counts.items())
+        ]
+        lines.append("仅评测覆写（--eval-override）允许入库 citable_as_source=false 的资料")
+        raise SystemExit("\n".join(lines))
 
 
 def _container_parent_ids(rows: list[dict[str, object]]) -> set[str]:
@@ -113,11 +217,21 @@ def _locator(doc_name: str, article: str, heading_path: str, used: set[str], rep
     return candidate
 
 
-def convert_rows(rows: list[dict[str, object]]) -> tuple[list[dict[str, object]], dict[str, object]]:
+def convert_rows(
+    rows: list[dict[str, object]],
+    *,
+    eval_override: bool = False,
+) -> tuple[list[dict[str, object]], dict[str, object]]:
+    if not rows:
+        raise SystemExit("转换输入为空")
+    _reject_unknown_block_types(rows)
+    _reject_unsupported_statuses(rows)
+    _reject_uncitable_rows(rows, eval_override=eval_override)
     dropped = _container_parent_ids(rows)
     leaves = _dedupe_text([row for row in rows if str(row.get("chunk_id") or "") not in dropped])
     if not leaves:
         raise SystemExit("转换后没有条款叶子")
+    _reject_container_leaves(leaves)
     doc_name = _doc_name(str(leaves[0].get("_source_file") or "未命名文档"))
     doc_id = _doc_id(doc_name)
     labeled: list[tuple[dict[str, object], str]] = []
@@ -129,6 +243,9 @@ def convert_rows(rows: list[dict[str, object]]) -> tuple[list[dict[str, object]]
         labeled.append((row, article))
         article_counts[article] = article_counts.get(article, 0) + 1
     records: list[dict[str, object]] = []
+    sidecar: list[dict[str, object]] = []
+    block_type_counts: dict[str, int] = {}
+    leaf_type_counts: dict[str, int] = {}
     seen_ids: set[str] = set()
     used_locators: set[str] = set()
     for row, article in labeled:
@@ -139,13 +256,17 @@ def convert_rows(rows: list[dict[str, object]]) -> tuple[list[dict[str, object]]
         if leaf_id in seen_ids:
             raise SystemExit(f"leaf_id 冲突: {leaf_id}")
         seen_ids.add(leaf_id)
+        block_type = str(row.get("block_type") or "").strip()
+        leaf_type = BLOCK_TYPE_TO_LEAF_TYPE[block_type]
+        source_status = str(row.get("status") or "").strip()
+        valid = EVAL_OVERRIDE_VALID if eval_override else SOURCE_STATUS_TO_VALID[source_status]
         record = {
             "leaf_id": leaf_id,
             "doc_id": doc_id,
             "doc_name": doc_name,
             "title_name": _title_name(str(row.get("heading_path") or ""), doc_name, article),
             "locator": locator,
-            "leaf_type": "clause",
+            "leaf_type": leaf_type,
             "question_types": ["条款规定类"],
             "text": text,
             "keywords": [],
@@ -161,7 +282,7 @@ def convert_rows(rows: list[dict[str, object]]) -> tuple[list[dict[str, object]]
             "hazard": [],
             "safety_topic": [],
             "level": str(row.get("authority_level") or "企业标准").strip() or "企业标准",
-            "valid": "现行",
+            "valid": valid,
             "ontology_refs": [],
         }
         if set(record) != set(LEAF_FIELDS):
@@ -170,19 +291,48 @@ def convert_rows(rows: list[dict[str, object]]) -> tuple[list[dict[str, object]]
         if errors:
             raise SystemExit("\n".join(errors))
         records.append(record)
+        sidecar.append(
+            {
+                "leaf_id": leaf_id,
+                "locator": locator,
+                "block_type": block_type,
+                "leaf_type": leaf_type,
+                "source_status": source_status,
+                "stored_valid": valid,
+                "citable_as_source": row.get("citable_as_source"),
+                "revision_note": str(row.get("revision_note") or ""),
+            }
+        )
+        block_type_counts[block_type] = block_type_counts.get(block_type, 0) + 1
+        leaf_type_counts[leaf_type] = leaf_type_counts.get(leaf_type, 0) + 1
 
+    first = leaves[0]
     manifest = {
         "source_pdf": {
-            "path": str(leaves[0].get("_source_file") or doc_name),
+            "path": str(first.get("_source_file") or doc_name),
             "sha256": hashlib.sha256(
                 "\n".join(str(row["leaf_id"]) for row in records).encode("utf-8")
             ).hexdigest(),
             "doc_id": doc_id,
             "doc_name": doc_name,
             "level": records[0]["level"],
-            "valid": "现行",
+            "valid": records[0]["valid"],
             "pages": 0,
-        }
+            "source_status": str(first.get("status") or "").strip(),
+            "citable_as_source": first.get("citable_as_source"),
+            "revision_note": str(first.get("revision_note") or ""),
+            "eval_override": bool(eval_override),
+        },
+        "block_type_mapping": {
+            "raw_rows": len(rows),
+            "container_dropped": len(dropped),
+            "retained_leaves": len(records),
+            "block_type_counts": dict(sorted(block_type_counts.items())),
+            "leaf_type_counts": dict(sorted(leaf_type_counts.items())),
+            "block_type_to_leaf_type": dict(BLOCK_TYPE_TO_LEAF_TYPE),
+            "container_block_types": sorted(CONTAINER_BLOCK_TYPES),
+        },
+        "leaves": sidecar,
     }
     return records, manifest
 
@@ -265,13 +415,21 @@ def main() -> int:
     parser.add_argument("--jsonl", type=Path, required=True)
     parser.add_argument("--questions", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
+    parser.add_argument(
+        "--eval-override",
+        action="store_true",
+        help=(
+            "评测覆写开关：允许 citable_as_source=false，并把 status=待核实 的 valid 写成 现行。"
+            "默认关闭时 valid=待确认 且拒绝不可引用资料。"
+        ),
+    )
     args = parser.parse_args()
     rows = [
         json.loads(line)
         for line in args.jsonl.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-    records, manifest = convert_rows(rows)
+    records, manifest = convert_rows(rows, eval_override=args.eval_override)
     questions = questions_for_workbook(args.questions, records)
     out_dir = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -304,6 +462,12 @@ def main() -> int:
                 "questions": len(questions),
                 "slice_check": slice_summary,
                 "doc_id": manifest["source_pdf"]["doc_id"],
+                "eval_override": bool(args.eval_override),
+                "stored_valid": manifest["source_pdf"]["valid"],
+                "source_status": manifest["source_pdf"]["source_status"],
+                "citable_as_source": manifest["source_pdf"]["citable_as_source"],
+                "block_type_counts": manifest["block_type_mapping"]["block_type_counts"],
+                "leaf_type_counts": manifest["block_type_mapping"]["leaf_type_counts"],
                 "out": str(out_dir),
             },
             ensure_ascii=False,
