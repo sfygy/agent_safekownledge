@@ -12,6 +12,7 @@ from typing import Any, Literal
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, model_validator
 
 from app.a2a.machine import TaskState
+from app.config import MAX_QUESTION_LENGTH
 
 _CONTENT_FIELDS = ("text", "raw", "url", "data")
 _RAW_LIMIT = 2 * 1024 * 1024
@@ -37,7 +38,7 @@ class ChannelInput(BaseModel):
     session_id: str
     task_id: str | None = Field(min_length=1)
     user_id: str = Field(min_length=1)
-    text: str | None = None
+    text: str | None = Field(default=None, max_length=MAX_QUESTION_LENGTH)
     file: list[ChannelFile] = Field(default_factory=list)
 
 

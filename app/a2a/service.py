@@ -45,6 +45,7 @@ from app.a2a.models import (
     status_message,
 )
 from app.a2a.store import TaskStore
+from app.config import DEFAULT_A2A_SSE_TIMEOUT_SECONDS
 
 logger = logging.getLogger("app.a2a")
 
@@ -114,12 +115,19 @@ class TaskService:
         *,
         executor: Executor | None = None,
         wait_seconds: int = 90,
+        sse_timeout_seconds: float | None = None,
         ids: Callable[[], str] | None = None,
         settings: Any = None,
     ) -> None:
         self.store = store
         self.executor = executor or knowledge_executor
         self.wait_seconds = wait_seconds
+        configured_sse = (
+            sse_timeout_seconds
+            if sse_timeout_seconds is not None
+            else getattr(settings, "a2a_sse_timeout_seconds", DEFAULT_A2A_SSE_TIMEOUT_SECONDS)
+        )
+        self.sse_timeout_seconds = max(0.0, float(configured_sse))
         self._ids = ids or (lambda: str(uuid.uuid4()))
         self.settings = settings
 
@@ -309,10 +317,15 @@ class TaskService:
         if not submission.execute:
             return
         seen = len(submission.view.artifacts)
+        deadline = time.monotonic() + self.sse_timeout_seconds
         while True:
             events, seen, done = self._poll(submission.view.id, seen)
             yield from events
             if done:
+                return
+            if time.monotonic() >= deadline:
+                view = self._get(submission.view.id)
+                self._log(view, submission.message_id, "sse_deadline")
                 return
             time.sleep(0.01)
 
@@ -323,11 +336,16 @@ class TaskService:
         if not submission.execute:
             return
         seen = len(submission.view.artifacts)
+        deadline = time.monotonic() + self.sse_timeout_seconds
         while True:
             events, seen, done = await anyio.to_thread.run_sync(self._poll, submission.view.id, seen)
             for event in events:
                 yield event
             if done:
+                return
+            if time.monotonic() >= deadline:
+                view = await anyio.to_thread.run_sync(self._get, submission.view.id)
+                self._log(view, submission.message_id, "sse_deadline")
                 return
             await anyio.sleep(0.01)
 

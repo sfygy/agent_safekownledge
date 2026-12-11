@@ -1,9 +1,9 @@
 """Keep unit tests deterministic and offline by default.
 
-The application uses L2 as the default knowledge route, which means
-``load_settings()`` can hand the real Planner a question during a test. The
-L2 suites opt in explicitly through patched environment variables or injected
-settings; every other test runs the L1 path unless it says otherwise.
+L2 defaults to disabled in ``app.config``, and this file also pins both L2
+switches to ``false`` so a developer's local ``.env`` cannot turn live L2
+planning on during unrelated unit tests. The L2 suites opt in explicitly
+through patched environment variables or injected settings.
 """
 
 from __future__ import annotations

@@ -1782,6 +1782,7 @@ def _execute_l2_plan(
                 ontology_client=ontology_client,
                 ontology_pack=ontology_pack,
                 reporter=l1,
+                step_timeout_seconds=getattr(settings, "l2_step_timeout_seconds", None),
             )
         if planner is None and settings is not None:
             from app.l2.planner import L2Planner

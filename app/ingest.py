@@ -157,7 +157,7 @@ def ingest_reviewed(
 
     from app.retrieval import connect_kingbase
 
-    with connect_kingbase() as connection:
+    with connect_kingbase(readonly=False) as connection:
         existing_rows = connection.execute(
             f"SELECT {', '.join(LEAF_FIELDS)} FROM kb.kb_leaf WHERE leaf_id = ANY(%s)",
             ([str(record["leaf_id"]) for record in records],),

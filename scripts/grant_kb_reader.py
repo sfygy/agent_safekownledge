@@ -87,7 +87,7 @@ def _reader_denied(connection: psycopg.Connection, query: str, params: tuple[obj
 def main() -> int:
     _load_env_file()
     password = _password()
-    with connect_kingbase() as admin:
+    with connect_kingbase(readonly=False) as admin:
         action = _ensure_role(admin, password)
         host = os.getenv("KINGBASE_HOST", "127.0.0.1")
         port = int(os.getenv("KINGBASE_PORT", "54321"))

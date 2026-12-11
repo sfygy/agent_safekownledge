@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS kb.kb_leaf (
     doc_id varchar(64) NOT NULL REFERENCES kb.kb_document (doc_id),
     doc_name text NOT NULL,
     title_name text NOT NULL,
-    locator text NOT NULL UNIQUE,
+    locator text NOT NULL,
     leaf_type varchar(32) NOT NULL,
     question_types text[] NOT NULL,
     text text NOT NULL,
@@ -46,7 +46,8 @@ CREATE TABLE IF NOT EXISTS kb.kb_leaf (
     safety_topic text[] NOT NULL,
     level varchar(32) NOT NULL,
     valid varchar(16) NOT NULL,
-    ontology_refs jsonb NOT NULL
+    ontology_refs jsonb NOT NULL,
+    CONSTRAINT uq_kb_leaf_doc_id_locator UNIQUE (doc_id, locator)
 );
 
 COMMENT ON COLUMN kb.kb_leaf.title_name IS

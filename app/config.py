@@ -7,12 +7,18 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-# L2 is the default knowledge route: the planner publishes a plan and the
-# executor runs it. A deployment can opt out with L2_PLANNER_ENABLED=false
-# (use the L1 graph) or L2_EXECUTOR_ENABLED=false (publish the plan, then run
-# the L1 graph).
-DEFAULT_L2_PLANNER_ENABLED = True
-DEFAULT_L2_EXECUTOR_ENABLED = True
+# L2 is an optional knowledge route: disabled by default so the deterministic
+# L1 graph handles queries unless explicitly opted in via L2_PLANNER_ENABLED=true
+# and L2_EXECUTOR_ENABLED=true. When enabled, the planner publishes a plan and
+# the executor runs it with full Validator checks and L1 fallback.
+DEFAULT_L2_PLANNER_ENABLED = False
+DEFAULT_L2_EXECUTOR_ENABLED = False
+
+MAX_QUESTION_LENGTH = 500
+DEFAULT_KINGBASE_STATEMENT_TIMEOUT_MS = 5000
+DEFAULT_MILVUS_SEARCH_TIMEOUT_SECONDS = 10.0
+DEFAULT_L2_STEP_TIMEOUT_SECONDS = 30.0
+DEFAULT_A2A_SSE_TIMEOUT_SECONDS = 120.0
 
 
 def _load_dotenv(path: Path) -> None:
@@ -46,9 +52,9 @@ class Settings:
     a2a_sqlite_path: str
     a2a_bearer_token: str
     a2a_send_wait_seconds: int
-    # Direct Settings(...) construction stays conservative for callers that
-    # predate L2. load_settings() turns L2 on by default through the
-    # DEFAULT_L2_* constants below.
+    # L2 is optional and defaults to off in both direct Settings(...) construction
+    # and load_settings(). Explicit L2_PLANNER_ENABLED=true / L2_EXECUTOR_ENABLED=true
+    # turns the validated planning/execution pipeline on while keeping L1 fallback.
     l2_planner_enabled: bool = False
     # Gate D runs the validated plan instead of the one-shot L1 graph. It
     # requires the planner switch because the plan Artifact must be published
@@ -69,6 +75,11 @@ class Settings:
     # Empty backend: a non-empty DSN selects PostgreSQL, otherwise SQLite.
     a2a_postgres_dsn: str = ""
     a2a_store_backend: str = ""
+    admin_bearer_token: str = ""
+    kingbase_statement_timeout_ms: int = DEFAULT_KINGBASE_STATEMENT_TIMEOUT_MS
+    milvus_search_timeout_seconds: float = DEFAULT_MILVUS_SEARCH_TIMEOUT_SECONDS
+    l2_step_timeout_seconds: float = DEFAULT_L2_STEP_TIMEOUT_SECONDS
+    a2a_sse_timeout_seconds: float = DEFAULT_A2A_SSE_TIMEOUT_SECONDS
 
     @property
     def llm_configured(self) -> bool:
@@ -99,7 +110,7 @@ def load_settings(project_root: Path | None = None) -> Settings:
 
     return Settings(
         app_name=os.getenv("APP_NAME", "lng-safety-kb"),
-        app_env=os.getenv("APP_ENV", "local"),
+        app_env=os.getenv("APP_ENV", "local").strip() or "local",
         llm_base_url=os.getenv("LLM_BASE_URL", ""),
         llm_model=os.getenv("LLM_MODEL", ""),
         llm_api_key=os.getenv("LLM_API_KEY", ""),
@@ -127,6 +138,19 @@ def load_settings(project_root: Path | None = None) -> Settings:
         l2_redaction_strategy=os.getenv("L2_REDACTION_STRATEGY", "allowlisted_fields"),
         a2a_postgres_dsn=_text_env("A2A_POSTGRES_DSN"),
         a2a_store_backend=_text_env("A2A_STORE_BACKEND"),
+        admin_bearer_token=os.getenv("ADMIN_BEARER_TOKEN", ""),
+        kingbase_statement_timeout_ms=_int_env(
+            "KINGBASE_STATEMENT_TIMEOUT_MS", DEFAULT_KINGBASE_STATEMENT_TIMEOUT_MS
+        ),
+        milvus_search_timeout_seconds=_float_env(
+            "MILVUS_SEARCH_TIMEOUT_SECONDS", DEFAULT_MILVUS_SEARCH_TIMEOUT_SECONDS
+        ),
+        l2_step_timeout_seconds=_float_env(
+            "L2_STEP_TIMEOUT_SECONDS", DEFAULT_L2_STEP_TIMEOUT_SECONDS
+        ),
+        a2a_sse_timeout_seconds=_float_env(
+            "A2A_SSE_TIMEOUT_SECONDS", DEFAULT_A2A_SSE_TIMEOUT_SECONDS
+        ),
     )
 
 
@@ -166,6 +190,13 @@ def _int_env(name: str, default: int) -> int:
     if raw is None or raw == "":
         return default
     return int(raw)
+
+
+def _float_env(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None or raw == "":
+        return default
+    return float(raw)
 
 
 def _bool_env(name: str, default: bool) -> bool:

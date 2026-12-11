@@ -12,9 +12,10 @@ import anyio
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from app.a2a.auth import bearer_matches
+from app.a2a.auth import check_bearer_auth
 from app.a2a.card import CARD_CACHE_CONTROL, build_agent_card
 from app.a2a.errors import (
+    auth_not_configured,
     content_type_not_supported,
     deadline_exceeded,
     internal_error,
@@ -97,6 +98,7 @@ def mount_a2a(
         opened,
         executor=executor or knowledge_executor,
         wait_seconds=settings.a2a_send_wait_seconds,
+        sse_timeout_seconds=settings.a2a_sse_timeout_seconds,
         settings=settings,
     )
     app.include_router(build_router(service, settings))
@@ -258,7 +260,14 @@ def _gate(request: Request, settings: Settings, *, require_json: bool) -> JSONRe
         return _json(version_not_supported())
     if require_json and not _is_json(request.headers.get("content-type")):
         return _json(content_type_not_supported())
-    if not bearer_matches(request.headers.get("authorization"), settings.a2a_bearer_token):
+    auth_state = check_bearer_auth(
+        request.headers.get("authorization"),
+        settings.a2a_bearer_token,
+        app_env=settings.app_env,
+    )
+    if auth_state == "misconfigured":
+        return _json(auth_not_configured())
+    if auth_state == "unauthenticated":
         return _json(unauthenticated())
     return None
 
@@ -267,7 +276,7 @@ def _history_length(request: Request) -> tuple[int | None, JSONResponse | None]:
     raw = request.query_params.get("historyLength")
     if raw is None or raw == "":
         return None, None
-    if not raw.isdigit():
+    if not (raw.isascii() and raw.isdigit()):
         return None, _json(invalid_argument())
     return int(raw), None
 

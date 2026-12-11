@@ -11,10 +11,13 @@ from __future__ import annotations
 import json
 import inspect
 import logging
+import os
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable
+
+from app.config import DEFAULT_L2_STEP_TIMEOUT_SECONDS
 
 from app.l2.models import (
     ExecutionFact,
@@ -66,6 +69,23 @@ class RetryableExecutionError(RuntimeError):
     """A transient executor failure that may use one remaining L2 attempt."""
 
     code = "retryable_execution_failed"
+
+
+def _is_transient_execution_error(exc: BaseException) -> bool:
+    """Identify timeouts and transient store/network failures worth retrying."""
+
+    if isinstance(exc, (RetryableExecutionError, TimeoutError, FuturesTimeoutError, ConnectionError)):
+        return True
+    try:
+        import psycopg
+
+        if isinstance(exc, psycopg.OperationalError):
+            return True
+        if isinstance(exc, psycopg.errors.QueryCanceled):
+            return True
+    except Exception:
+        pass
+    return False
 
 
 class UnsupportedPlanStep(PlanExecutionError):
@@ -136,6 +156,7 @@ class PlanExecutor:
         fetch_leaves_fn: Callable[[list[str]], dict[str, dict[str, Any]]] | None = None,
         reporter: Any = None,
         parallelism: int | None = None,
+        step_timeout_seconds: float | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.keyword_search = keyword_search
@@ -145,6 +166,7 @@ class PlanExecutor:
         self.fetch_leaves_fn = fetch_leaves_fn
         self.reporter = reporter
         self.parallelism = parallelism
+        self.step_timeout_seconds = step_timeout_seconds
         self.clock = clock
         self._state = _ExecutionState()
         self._facts: dict[str, ExecutionFact] = {}
@@ -259,6 +281,7 @@ class PlanExecutor:
             fetch_leaves_fn=self.fetch_leaves_fn,
             reporter=self.reporter,
             parallelism=self.parallelism,
+            step_timeout_seconds=self.step_timeout_seconds,
             clock=self.clock,
         )
 
@@ -927,13 +950,26 @@ class PlanExecutor:
             else:
                 snapshot = dict(self._facts)
                 workers = max(1, min(self._parallelism(), len(knowledge)))
-                with ThreadPoolExecutor(max_workers=workers) as pool:
+                timeout = self._step_timeout()
+                pool = ThreadPoolExecutor(max_workers=workers)
+                timed_out = False
+                try:
                     futures = [
                         pool.submit(self._run_knowledge, step, snapshot)
                         for step in knowledge
                     ]
+                    deadline = self.clock() + timeout
                     for step, future in zip(knowledge, futures):
-                        outcomes[step.step_id] = future.result()
+                        remaining = max(0.0, deadline - self.clock())
+                        try:
+                            outcomes[step.step_id] = future.result(timeout=remaining)
+                        except (TimeoutError, FuturesTimeoutError) as exc:
+                            timed_out = True
+                            for pending_future in futures:
+                                pending_future.cancel()
+                            raise RetryableExecutionError(f"step_timeout: {step.step_id}") from exc
+                finally:
+                    pool.shutdown(wait=not timed_out, cancel_futures=timed_out)
         for step in control:
             outcomes[step.step_id] = self._run_control(step)
 
@@ -941,6 +977,14 @@ class PlanExecutor:
         for step, outcome in zip(batch, ordered):
             self._emit_end(step, outcome.fact)
         return ordered
+
+    def _step_timeout(self) -> float:
+        if self.step_timeout_seconds is not None:
+            return max(0.001, float(self.step_timeout_seconds))
+        raw = os.getenv("L2_STEP_TIMEOUT_SECONDS", "").strip()
+        if not raw:
+            return DEFAULT_L2_STEP_TIMEOUT_SECONDS
+        return max(0.001, float(raw))
 
     def _parallelism(self) -> int:
         if self.parallelism is not None:
@@ -1019,7 +1063,13 @@ class PlanExecutor:
         search = self.keyword_search or _default_search("search_keywords")
         try:
             hits = [dict(hit) for hit in search(self._step_query(step), limit=self._recall)]
-        except Exception:
+        except Exception as exc:
+            if _is_transient_execution_error(exc):
+                if isinstance(exc, RetryableExecutionError):
+                    raise
+                raise RetryableExecutionError(
+                    f"keyword_search_transient: {type(exc).__name__}"
+                ) from exc
             fact = self._fact(
                 step,
                 started,
@@ -1087,7 +1137,13 @@ class PlanExecutor:
         fetch = self.fetch_leaves_fn or _default_fetch_leaves
         try:
             rows = fetch(sorted(leaf_ids))
-        except Exception:
+        except Exception as exc:
+            if _is_transient_execution_error(exc):
+                if isinstance(exc, RetryableExecutionError):
+                    raise
+                raise RetryableExecutionError(
+                    f"leaf_verification_transient: {type(exc).__name__}"
+                ) from exc
             fact = self._fact(
                 step,
                 started,

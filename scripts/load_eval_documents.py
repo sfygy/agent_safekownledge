@@ -82,8 +82,8 @@ def main() -> int:
             leaf_ids = [str(record["leaf_id"]) for record in records]
             locators = [str(record["locator"]) for record in records]
             conflict = connection.execute(
-                "SELECT leaf_id FROM kb.kb_leaf WHERE leaf_id = ANY(%s) OR locator = ANY(%s) LIMIT 1",
-                (leaf_ids, locators),
+                "SELECT leaf_id FROM kb.kb_leaf WHERE leaf_id = ANY(%s) OR (doc_id = %s AND locator = ANY(%s)) LIMIT 1",
+                (leaf_ids, doc_id, locators),
             ).fetchone()
             if conflict is not None:
                 raise SystemExit(f"评测库已有叶子或定位 {conflict[0]}，追加已停止")

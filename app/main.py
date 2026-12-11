@@ -7,14 +7,15 @@ import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app.a2a.auth import check_bearer_auth
 from app.a2a.router import mount_a2a, mount_prefix
 from app.agent_invoke import AgentInvokeRequest, invoke_agent
-from app.config import load_settings
+from app.config import MAX_QUESTION_LENGTH, load_settings
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 _CONSOLE_CONFIG_MARKER = "<!-- a2a-ui-config -->"
@@ -77,13 +78,31 @@ def ready() -> dict[str, object]:
     }
 
 
+def _require_admin_auth(request: Request) -> None:
+    """Protect ingest and admin routes; fail closed outside APP_ENV=local."""
+
+    token = settings.admin_bearer_token or settings.a2a_bearer_token
+    auth_state = check_bearer_auth(
+        request.headers.get("authorization"),
+        token,
+        app_env=settings.app_env,
+    )
+    if auth_state == "misconfigured":
+        raise HTTPException(
+            status_code=503,
+            detail="非 local 环境未配置管理鉴权令牌（ADMIN_BEARER_TOKEN 或 A2A_BEARER_TOKEN）",
+        )
+    if auth_state == "unauthenticated":
+        raise HTTPException(status_code=401, detail="管理接口鉴权失败")
+
+
 class KnowledgeSearchRequest(BaseModel):
-    query: str = Field(min_length=1)
+    query: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH)
     limit: int = Field(default=5, ge=1, le=20)
 
 
 class KnowledgeQueryRequest(BaseModel):
-    query: str = Field(min_length=1)
+    query: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH)
     limit: int = Field(default=5, ge=1, le=5)
 
 
@@ -107,12 +126,12 @@ def kb_leaf(leaf_id: str) -> dict[str, object]:
 
 
 class MilvusSearchRequest(BaseModel):
-    query: str = Field(min_length=1)
+    query: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH)
     collection: str = "clause_chunks"
     limit: int = Field(default=5, ge=1, le=20)
 
 
-@app.get("/v1/admin/milvus/collections")
+@app.get("/v1/admin/milvus/collections", dependencies=[Depends(_require_admin_auth)])
 def milvus_collections() -> dict[str, object]:
     from fastapi.responses import JSONResponse
 
@@ -124,7 +143,7 @@ def milvus_collections() -> dict[str, object]:
         return JSONResponse(status_code=503, content={"status": "failed", "error": "milvus_unavailable"})
 
 
-@app.get("/v1/admin/milvus/collections/{name}/sample")
+@app.get("/v1/admin/milvus/collections/{name}/sample", dependencies=[Depends(_require_admin_auth)])
 def milvus_sample(name: str, limit: int = 5) -> dict[str, object]:
     from fastapi import HTTPException
     from fastapi.responses import JSONResponse
@@ -141,7 +160,7 @@ def milvus_sample(name: str, limit: int = 5) -> dict[str, object]:
     return sample
 
 
-@app.post("/v1/admin/milvus/search")
+@app.post("/v1/admin/milvus/search", dependencies=[Depends(_require_admin_auth)])
 def milvus_search(request: MilvusSearchRequest) -> dict[str, object]:
     from fastapi import HTTPException
     from fastapi.responses import JSONResponse
@@ -195,7 +214,7 @@ class IngestRequest(BaseModel):
     manifest_path: str | None = None
 
 
-@app.post("/v1/kb/ingest")
+@app.post("/v1/kb/ingest", dependencies=[Depends(_require_admin_auth)])
 def kb_ingest(request: IngestRequest | None = None) -> dict[str, object]:
     from fastapi import HTTPException
     from fastapi.responses import JSONResponse

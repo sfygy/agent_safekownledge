@@ -536,7 +536,7 @@
         <div class="panel-body">
           <label for="quick-question">快速生成一条问句</label>
           <div class="question-row">
-            <input id="quick-question" type="text" value="发生设备泄漏应该如何处置？">
+            <input id="quick-question" type="text" maxlength="500" value="发生设备泄漏应该如何处置？">
             <button class="small-button" id="generate-request" type="button">生成请求</button>
             <button class="small-button" id="generate-resume" type="button" disabled>生成续跑请求</button>
           </div>
@@ -1190,7 +1190,11 @@
     });
     document.getElementById("format-response").addEventListener("click", () => {
       if (responseEl.textContent) {
-        responseEl.textContent = JSON.stringify(JSON.parse(responseEl.textContent), null, 2);
+        try {
+          responseEl.textContent = JSON.stringify(JSON.parse(responseEl.textContent), null, 2);
+        } catch (error) {
+          requestErrorEl.textContent = "响应内容不是有效 JSON，无法格式化。";
+        }
       }
     });
     document.getElementById("generate-request").addEventListener("click", () => setRequest(questionEl.value.trim() || DEFAULT_QUESTION));

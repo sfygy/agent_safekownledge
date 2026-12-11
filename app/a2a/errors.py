@@ -66,6 +66,15 @@ def unauthenticated() -> dict[str, Any]:
     return _status(401, "UNAUTHENTICATED", "UNAUTHENTICATED", "Authentication failed")
 
 
+def auth_not_configured() -> dict[str, Any]:
+    return _status(
+        503,
+        "UNAVAILABLE",
+        "AUTH_NOT_CONFIGURED",
+        "Authentication is not configured for non-local environment",
+    )
+
+
 def deadline_exceeded() -> dict[str, Any]:
     return _status(504, "DEADLINE_EXCEEDED", "DEADLINE_EXCEEDED", "The wait timed out")
 

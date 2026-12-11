@@ -96,16 +96,20 @@ notepad .env
 
 | 变量 | 作用 |
 | --- | --- |
-| `KINGBASE_PASSWORD` | 必填。KingbaseES 的 `DB_PASSWORD`，也是应用连接口令 |
+| `APP_ENV` | 运行环境标识，默认 `local`。非 `local` 环境下若未配置鉴权令牌，A2A 任务接口与管理端点均失败关闭（返回 503） |
+| `KINGBASE_PASSWORD`、`KINGBASE_READONLY_PASSWORD` | KingbaseES 口令。只读检索优先使用 `KINGBASE_READONLY_PASSWORD`（`kb_reader`），未设时回退 `KINGBASE_PASSWORD`；入库写入必填 `KINGBASE_PASSWORD`。不再调用 `docker exec` 读取容器口令 |
 | `KINGBASE_HOST`、`KINGBASE_PORT`、`KINGBASE_USER` | 主机脚本使用。默认 `127.0.0.1`、`54321`、`system`。容器内会被改成服务名 `kingbase`、端口 `54321` |
+| `KINGBASE_STATEMENT_TIMEOUT_MS` | KingbaseES 只读查询语句超时（毫秒），默认 `5000` |
 | `KINGBASE_URL` | 只给 `/ready` 看是否写过，不参与真实连接 |
 | `BGE_MODEL_PATH` | 主机进程加载 bge-m3 的目录 |
 | `BGE_MODEL_HOST_PATH` | 只给 Compose 挂载。容器内固定为 `/models/bge-m3`。不设置时挂载 `./models/bge-m3` |
 | `LLM_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY` | 三项都有值时 `/ready` 的 `llm_configured` 为真。缺 API Key 时 `/ready` 为 `degraded`，关键词检索和引用原文仍可用 |
-| `L2_PLANNER_*`、`L2_EXECUTOR_ENABLED` | 默认开启 L2。`L2_PLANNER_ATTEMPTS=2` 表示同一次问答最多两次规划 |
-| `A2A_BEARER_TOKEN` | 留空则任务接口不校验 Bearer |
+| `L2_PLANNER_ENABLED`、`L2_EXECUTOR_ENABLED` | L2 自主规划与执行为可选模式，**默认关闭（`false`）**，默认走确定性 L1 链路；同时设为 `true` 可显式启用完整 L2 规划/执行与 L1 回退。`L2_PLANNER_ATTEMPTS=2` 表示启用 L2 时同一次问答最多两次规划，`L2_STEP_TIMEOUT_SECONDS=30` 为并行步骤超时（秒） |
+| `A2A_BEARER_TOKEN` | A2A 任务接口鉴权令牌。仅在 `APP_ENV=local` 且留空时免鉴权；非 `local` 环境留空时拒绝放行（返回 503），已设令牌时错误/缺失返回 401 |
+| `ADMIN_BEARER_TOKEN` | `/v1/kb/ingest` 与 `/v1/admin/*` 管理端点鉴权令牌；未设时回退到 `A2A_BEARER_TOKEN`，同样遵循非 `local` 失败关闭策略 |
+| `A2A_SSE_TIMEOUT_SECONDS` | `/message:stream` SSE 服务端最长流式推送超时（秒），默认 `120` |
 | `A2A_PUBLIC_URL` | 默认 `http://127.0.0.1:8000`，不要加路径前缀 |
-| `MILVUS_URI` | 主机默认 `http://127.0.0.1:19530`。容器内固定为 `http://milvus:19530` |
+| `MILVUS_URI`、`MILVUS_SEARCH_TIMEOUT_SECONDS` | 主机默认 `http://127.0.0.1:19530`（容器内固定为 `http://milvus:19530`）；向量检索超时默认 `10` 秒 |
 
 不要在 `.env` 里写 `KINGBASE_DB` 或 `MILVUS_COLLECTION`。`.env` 和进程都没设置时，库名是 `lng_kb`，集合名是 `clause_chunks`。当前 PowerShell 如果已经设置了 `KINGBASE_DB`，`docker compose` 会把这个值插进 app，覆盖 `lng_kb` 这个默认值。评测库和评测集合只在当前窗口临时设置，导入见第 5 节，评分见第 8 节。
 
@@ -503,7 +507,7 @@ docker exec kingbase bash -lc "export PGPASSWORD=`"`$DB_PASSWORD`"; /home/kingba
 
 `run_brain_a2a.py` 检查名片、鉴权、版本、错误体、阻塞 `message:send`、SSE、`tasks/{id}`、相同 `messageId` 重放、L2 计划、澄清续跑、越界分流和取消。`--expect-status completed` 时，完成结果里的每条引用都要有 `leaf_id`、`quote` 和 `locator`。T08 分别看阻塞 Send 和 SSE 的第一份计划，默认允许 `llm` 或 `rule_fallback`，两边可以不同。加上 `--require-llm-plan` 后，两边都必须是 `llm`，任一端为规则降级就在 T08 失败并退出 `1`。没有模型配置时不要加这个参数，退出 `1` 是预期，不是服务崩溃。
 
-`verify_brain_a2a.py` 的 `--base-url` 必填。`--expect-l2-plan` 要求流里出现 L2 计划，规则计划也可以通过。它还检查澄清重放、原任务续跑和取消。
+`verify_brain_a2a.py` 的 `--base-url` 必填。`--expect-l2-plan` 仅在服务端显式开启 `L2_PLANNER_ENABLED=true` 时适用（默认关闭 L2 时可省略该参数），要求流里出现 L2 计划，规则计划也可以通过。它还检查澄清重放、原任务续跑和取消。
 
 退出码：`0` 是检查通过，`1` 是某个检查失败，`2` 是参数错误。失败 JSON 里的 `failed_check` 和 `error` 指明断点。成功 JSON 的 `ok` 为 `true`。脚本自己的限制写在输出的 `limits` 里：`task_plan` 只说明计划已发布，不能证明执行器已经跑完检索。
 

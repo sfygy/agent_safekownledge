@@ -8,7 +8,6 @@ A vector hit whose leaf id is missing from KingbaseES is discarded.
 from __future__ import annotations
 
 import os
-import subprocess
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -17,9 +16,17 @@ import psycopg
 from psycopg.rows import dict_row
 from pymilvus import MilvusClient
 
-from app.config import load_settings
+from app.config import (
+    DEFAULT_KINGBASE_STATEMENT_TIMEOUT_MS,
+    DEFAULT_MILVUS_SEARCH_TIMEOUT_SECONDS,
+    load_settings,
+)
 from app.storage_mapping import KINGBASE_LEAF_FIELDS, MILVUS_COLLECTION, MILVUS_PRIMARY_KEY
 from app.text_embedder import BgeTextEmbedder
+
+
+class KingbaseConfigError(RuntimeError):
+    """Raised when required KingbaseES connection credentials are not configured."""
 
 
 LEAF_COLUMNS = (
@@ -102,30 +109,90 @@ WHERE leaf_id = %(leaf_id)s AND valid = '现行'
 """.format(columns=", ".join(KINGBASE_LEAF_FIELDS))
 
 
+def _kingbase_statement_timeout_ms() -> int:
+    raw = os.getenv("KINGBASE_STATEMENT_TIMEOUT_MS", "").strip()
+    if not raw:
+        return DEFAULT_KINGBASE_STATEMENT_TIMEOUT_MS
+    return max(0, int(raw))
+
+
+def _milvus_search_timeout_seconds() -> float:
+    raw = os.getenv("MILVUS_SEARCH_TIMEOUT_SECONDS", "").strip()
+    if not raw:
+        return DEFAULT_MILVUS_SEARCH_TIMEOUT_SECONDS
+    value = float(raw)
+    if value <= 0:
+        return DEFAULT_MILVUS_SEARCH_TIMEOUT_SECONDS
+    return value
+
+
+def _kingbase_credentials(*, readonly: bool = True) -> tuple[str, str]:
+    """Resolve KingbaseES credentials strictly from environment variables.
+
+    Read-only queries prefer the dedicated ``kb_reader`` account when
+    ``KINGBASE_READONLY_PASSWORD`` is configured and otherwise fall back to
+    ``KINGBASE_USER`` / ``KINGBASE_PASSWORD``. Write/admin callers require
+    ``KINGBASE_PASSWORD``. Never spawns external container commands.
+    """
+
+    if readonly:
+        readonly_password = os.getenv("KINGBASE_READONLY_PASSWORD", "").strip()
+        if readonly_password:
+            readonly_user = os.getenv("KINGBASE_READONLY_USER", "kb_reader").strip() or "kb_reader"
+            return readonly_user, readonly_password
+        password = os.getenv("KINGBASE_PASSWORD", "").strip()
+        if password:
+            user = os.getenv("KINGBASE_USER", "system").strip() or "system"
+            return user, password
+        raise KingbaseConfigError(
+            "未配置 KingbaseES 口令：请设置环境变量 KINGBASE_PASSWORD（或只读查询口令 KINGBASE_READONLY_PASSWORD）"
+        )
+
+    password = os.getenv("KINGBASE_PASSWORD", "").strip()
+    if password:
+        user = os.getenv("KINGBASE_USER", "system").strip() or "system"
+        return user, password
+    raise KingbaseConfigError("未配置 KingbaseES 写入口令：请设置环境变量 KINGBASE_PASSWORD")
+
+
 def _kingbase_password() -> str:
-    configured = os.getenv("KINGBASE_PASSWORD", "")
-    if configured:
-        return configured
-    completed = subprocess.run(
-        ["docker", "exec", "kingbase", "bash", "-lc", 'printf %s "$DB_PASSWORD"'],
-        check=True,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
-    return completed.stdout
+    _, password = _kingbase_credentials(readonly=False)
+    return password
 
 
-def connect_kingbase() -> psycopg.Connection:
-    return psycopg.connect(
-        host=os.getenv("KINGBASE_HOST", "127.0.0.1"),
-        port=int(os.getenv("KINGBASE_PORT", "54321")),
-        user=os.getenv("KINGBASE_USER", "system"),
-        password=_kingbase_password(),
-        dbname=os.getenv("KINGBASE_DB", "lng_kb"),
-        row_factory=dict_row,
-        connect_timeout=10,
+def _kingbase_options(statement_timeout_ms: int | None) -> str | None:
+    existing = os.getenv("PGOPTIONS", "").strip()
+    parts = [existing] if existing else []
+    if statement_timeout_ms is not None and statement_timeout_ms > 0 and "statement_timeout" not in existing:
+        parts.append(f"-c statement_timeout={int(statement_timeout_ms)}")
+    combined = " ".join(parts).strip()
+    return combined or None
+
+
+def connect_kingbase(
+    *,
+    readonly: bool = True,
+    statement_timeout_ms: int | None = None,
+) -> psycopg.Connection:
+    user, password = _kingbase_credentials(readonly=readonly)
+    effective_timeout = (
+        _kingbase_statement_timeout_ms()
+        if statement_timeout_ms is None and readonly
+        else statement_timeout_ms
     )
+    kwargs: dict[str, Any] = {
+        "host": os.getenv("KINGBASE_HOST", "127.0.0.1"),
+        "port": int(os.getenv("KINGBASE_PORT", "54321")),
+        "user": user,
+        "password": password,
+        "dbname": os.getenv("KINGBASE_DB", "lng_kb"),
+        "row_factory": dict_row,
+        "connect_timeout": 10,
+    }
+    options = _kingbase_options(effective_timeout)
+    if options is not None:
+        kwargs["options"] = options
+    return psycopg.connect(**kwargs)
 
 
 def _public_hit(row: dict[str, Any], *, path: str, score: float) -> dict[str, Any]:
@@ -191,6 +258,7 @@ def search_vectors(query: str, limit: int = 5) -> list[dict[str, Any]]:
         data=[vector],
         limit=limit,
         output_fields=[MILVUS_PRIMARY_KEY],
+        timeout=_milvus_search_timeout_seconds(),
     )
     ranked: list[tuple[str, float]] = []
     for hit in hits[0]:

@@ -129,12 +129,15 @@ def search_collection(
         from app.retrieval import _embedder
 
         encode = _embedder().encode
+    from app.retrieval import _milvus_search_timeout_seconds
+
     vector = encode([query.strip()])[0]
     hits = milvus.search(
         collection_name=name,
         data=[vector],
         limit=limit,
         output_fields=[MILVUS_PRIMARY_KEY],
+        timeout=_milvus_search_timeout_seconds(),
     )
     ranked = []
     for hit in hits[0]:

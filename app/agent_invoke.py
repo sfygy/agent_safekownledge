@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.config import MAX_QUESTION_LENGTH
 from app.query import answer_question
 
 
@@ -33,7 +34,7 @@ class OntologyPack(BaseModel):
 
 class StepInput(BaseModel):
     mode: Literal["answer", "slice"]
-    question: str = Field(min_length=1)
+    question: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH)
     question_type: str | None = None
     entities: StepEntities = Field(default_factory=StepEntities)
     ontology_pack: OntologyPack = Field(default_factory=OntologyPack)
