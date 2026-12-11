@@ -14,7 +14,6 @@ import os
 import re
 from contextvars import ContextVar
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.config import (
@@ -601,7 +600,15 @@ def merge_hits(
     keyword_hits: list[dict[str, Any]],
     vector_hits: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Keep one row per leaf id and record which paths found it."""
+    """Keep one row per leaf id and record which paths found it.
+
+    ``vector_rank`` is the position inside the ``vector_hits`` list this call
+    receives. The callers that gate path 3 (``agent_graph.compose``,
+    ``PlanExecutor._merge_result``, ``EvidenceObserver.observe``) pass the
+    admitted leaves from ``filter_vector_hits`` first, so there ``vector_rank``
+    is the rank after the gate and a dropped vector leaf takes no position.
+    Nothing after this call reorders a path.
+    """
 
     merged: dict[str, dict[str, Any]] = {}
     for hit in keyword_hits:
@@ -622,8 +629,10 @@ def merge_hits(
         if "vector" not in existing["paths"]:
             existing["paths"].append("vector")
         existing["vector_score"] = float(hit.get("score") or 0)
-    # Positions are a property of each path, not of the merged pool, so a
-    # later pool filter cannot distort them.
+    # Positions are a property of the list each path passed in, not of the
+    # merged pool, so the pool filters inside select_citations cannot distort
+    # them. A vector gate applied before this call is part of the list: its
+    # admitted leaves are ranked 1..n and the dropped ones hold no position.
     keyword_positions = rank_positions(keyword_hits)
     vector_positions = rank_positions(vector_hits)
     for leaf_id, row in merged.items():
@@ -822,6 +831,26 @@ def _competitive(pool: list[dict[str, Any]], scores: dict[str, float]) -> list[d
     ]
 
 
+def _fusion_rrf_k() -> int:
+    """Read `LNG_FUSION_RRF_K`, keeping it at 1 or more.
+
+    A misconfigured value must not raise out of the answer path: `fusion_scores`
+    rejects a k below 1, so 0 and negatives fall back to 1 and a value that is
+    not a finite number falls back to the default.
+    """
+
+    raw = _env_float("LNG_FUSION_RRF_K", DEFAULT_FUSION_RRF_K)
+    try:
+        k = int(raw)
+    except (OverflowError, ValueError):
+        logger.warning("LNG_FUSION_RRF_K=%s is not a whole number, using %s", raw, DEFAULT_FUSION_RRF_K)
+        return int(DEFAULT_FUSION_RRF_K)
+    if k < 1:
+        logger.warning("LNG_FUSION_RRF_K=%s is below 1, using 1", raw)
+        return 1
+    return k
+
+
 def _fused_scores(
     hits: list[dict[str, Any]],
     boost: frozenset[str],
@@ -843,7 +872,7 @@ def _fused_scores(
     scores, _order = fusion_scores(
         keyword_rows,
         vector_rows,
-        k=int(_env_float("LNG_FUSION_RRF_K", DEFAULT_FUSION_RRF_K)),
+        k=_fusion_rrf_k(),
         keyword_weight=_env_float("LNG_FUSION_KEYWORD_WEIGHT", DEFAULT_FUSION_KEYWORD_WEIGHT),
         vector_weight=_env_float("LNG_FUSION_VECTOR_WEIGHT", DEFAULT_FUSION_VECTOR_WEIGHT),
         priority_ids=priority_ids,

@@ -815,7 +815,11 @@ class CitationModuleSplitTest(unittest.TestCase):
 
 
 class RetrievalEngineSwitchTest(unittest.TestCase):
-    """The three engine switches keep their legacy behaviour by default."""
+    """The engine switches and their defaults: RRF, concept prefer, 0.75 gate.
+
+    Each case pins only the switch it verifies. Nothing here pins the four
+    switches to their legacy values; ``AnswerAssemblyTest`` does that.
+    """
 
     def test_merge_hits_records_each_path_position(self) -> None:
         merged = merge_hits(
@@ -954,6 +958,83 @@ class RetrievalEngineSwitchTest(unittest.TestCase):
             self.assertEqual(fusion_mode(), "rrf")
             self.assertEqual(concept_exclusive_mode(), "prefer")
             self.assertEqual(vector_gate_mode(), "threshold")
+
+    def test_rrf_k_below_one_is_clamped_instead_of_raising(self) -> None:
+        merged = merge_hits([leaf(leaf_id="a")], [])
+        for value in ("0", "-5", "nan", "inf"):
+            with self.subTest(value=value):
+                with patch.dict(
+                    os.environ, {"LNG_FUSION_MODE": "rrf", "LNG_FUSION_RRF_K": value}, clear=False
+                ):
+                    with self.assertLogs("app.query", level="WARNING"):
+                        chosen = select_citations(merged, "条款规定类", 5, "密封点确定原则")
+                self.assertEqual([item["leaf_id"] for item in chosen], ["a"])
+
+    def test_default_switches_answer_a_recall_only_question(self) -> None:
+        from app.l2.executor import PlanExecutor
+        from app.l2.validator import build_rule_fallback_plan
+        from app.query import concept_exclusive_mode, fusion_mode, vector_gate_mode
+        from app.question_pipeline import understand_question
+
+        # Nothing pins the four switches here, so the code defaults decide.
+        for name in LEGACY_SWITCHES:
+            saved = os.environ.pop(name, None)
+            if saved is not None:
+                self.addCleanup(os.environ.__setitem__, name, saved)
+        self.assertEqual(fusion_mode(), "rrf")
+        self.assertEqual(concept_exclusive_mode(), "prefer")
+        self.assertEqual(vector_gate_mode(), "threshold")
+
+        question = "LNG储罐的防火间距是多少？"
+        keyword_leaf = leaf(
+            leaf_id="limit-keyword",
+            leaf_type="limit",
+            locator="第十二条",
+            text="储罐区防火间距不应小于30米。",
+            obligation="shall",
+            limit_name="防火间距",
+            limit_value="30",
+            limit_unit="m",
+            limit_condition="储罐区",
+            score=20,
+        )
+        confident = dict(
+            keyword_leaf,
+            leaf_id="limit-confident",
+            locator="第十三条",
+            text="储罐区防火间距不应小于25米。",
+            path="vector",
+            score=0.9,
+        )
+        weak = dict(
+            keyword_leaf,
+            leaf_id="limit-weak",
+            locator="第十四条",
+            text="储罐区防火间距不应小于20米。",
+            path="vector",
+            score=0.4,
+        )
+        plan = build_rule_fallback_plan(understand_question(question), goal=question)
+        outcome = PlanExecutor(
+            keyword_search=lambda _text, limit=5: [keyword_leaf],
+            vector_search=lambda _text, limit=5: [confident, weak],
+        ).run(plan, query=question)
+
+        self.assertEqual(outcome.result["status"], "completed")
+        self.assertEqual(outcome.result["output"]["answer_status"], "answered")
+        cited = [item["leaf_id"] for item in outcome.result["output"]["citations"]]
+        self.assertIn("limit-keyword", cited)
+        # The default gate is the 0.75 cosine floor, so a confident vector-only
+        # leaf is cited and a weak one stays out.
+        self.assertIn("limit-confident", cited)
+        self.assertNotIn("limit-weak", cited)
+
+        gated = filter_vector_hits("数值参数类", [keyword_leaf], [confident, weak])
+        tail = answer_from_hits(question, [keyword_leaf], gated)
+        self.assertEqual(tail["output"]["answer_status"], "answered")
+        self.assertEqual(get_last_select_diagnostics()["fusion_mode"], "rrf")
+        quotes = [item["quote"] for item in tail["output"]["citations"]]
+        self.assertEqual(unquoted_residue(tail["speech"], quotes), "")
 
 
 if __name__ == "__main__":

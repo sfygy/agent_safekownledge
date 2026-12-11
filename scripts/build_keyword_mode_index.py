@@ -1,8 +1,9 @@
 """Build the side indexes for the Chinese and BM25 keyword modes.
 
 This never rewrites kb.kb_leaf. It creates and refills only the three
-decoupled side tables from sql/keyword_modes.sql. Run it again after a leaf
-reload; until then the modes still read the previous tokens.
+decoupled side tables from sql/keyword_modes.sql, from the current
+(``valid = '现行'``) leaves. Run it again after a leaf reload; until then the
+modes still read the previous tokens.
 
 The target database is whatever KINGBASE_DB names, reported back from the
 live connection. Writing to the production database lng_kb is refused unless
@@ -77,6 +78,9 @@ def build(
         "kb_leaf_before": before_leaves,
         "kb_leaf_after": after_leaves,
         "kb_leaf_unchanged": before_leaves == after_leaves,
+        # The build indexes exactly the valid = '现行' leaves, so both side
+        # tables must hold kb_leaf_current rows even when the database also
+        # carries repealed leaves.
         "index_matches_current_leaves": after_index["kb_leaf_zh_doc"] == after_leaves["kb_leaf_current"]
         and after_index["kb_leaf_bm25_stat"] == after_leaves["kb_leaf_current"],
     }

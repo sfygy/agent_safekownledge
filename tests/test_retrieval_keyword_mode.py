@@ -6,6 +6,8 @@ import os
 import unittest
 from unittest.mock import patch
 
+import psycopg
+
 from app import retrieval
 from app.keyword_modes.pipeline import KeywordModeIndexMissing
 from app.retrieval import LEAF_COLUMNS, keyword_mode, keyword_structured, search_keywords
@@ -36,6 +38,61 @@ class _LegacyConnection:
 
     def __exit__(self, *_exc: object) -> bool:
         return False
+
+
+class _SideIndexConnection:
+    """Answers the side-index coverage probe and, when asked, the legacy scorer.
+
+    ``uncovered`` is the row the probe finds, so ``None`` means the side table
+    covers every current leaf. ``probe_error`` makes the probe itself fail.
+    """
+
+    def __init__(
+        self,
+        *,
+        uncovered: dict[str, object] | None = None,
+        legacy_rows: list[dict[str, object]] | None = None,
+        probe_error: Exception | None = None,
+    ) -> None:
+        self.uncovered = uncovered
+        self.legacy_rows = list(legacy_rows or [])
+        self.probe_error = probe_error
+        self.calls: list[tuple[str, object]] = []
+
+    def execute(self, sql: str, params: object = None) -> _Result:
+        self.calls.append((sql, params))
+        if "NOT EXISTS" not in sql:
+            return _Result(self.legacy_rows)
+        if self.probe_error is not None:
+            raise self.probe_error
+        return _Result([] if self.uncovered is None else [self.uncovered])
+
+    def __enter__(self) -> "_SideIndexConnection":
+        return self
+
+    def __exit__(self, *_exc: object) -> bool:
+        return False
+
+
+class _EmptyLayeredSearch:
+    """A layered search that ran against a healthy index and found nothing."""
+
+    def __init__(self, _strategy: object) -> None:
+        pass
+
+    def search(self, _query: str, **_kwargs: object) -> list[dict[str, object]]:
+        return []
+
+
+class _FailingLayeredSearch:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def __call__(self, _strategy: object) -> "_FailingLayeredSearch":
+        return self
+
+    def search(self, _query: str, **_kwargs: object) -> list[dict[str, object]]:
+        raise self.error
 
 
 def legacy_row(leaf_id: str) -> dict[str, object]:
@@ -110,10 +167,15 @@ class KeywordModeSwitchTest(unittest.TestCase):
             def search(self, query: str, **_kwargs: object) -> list[dict[str, object]]:
                 return []
 
+        # An empty answer is confirmed against the side index before it is
+        # returned, so the probe connection reports full coverage.
+        connection = _SideIndexConnection()
         with patch.dict(os.environ, {"LNG_KEYWORD_MODE": "bm25"}, clear=False):
             with patch("app.keyword_modes.pipeline.LayeredKeywordSearch", StubSearch):
-                self.assertEqual(search_keywords("密封点确定原则", limit=5), [])
+                with patch.object(retrieval, "connect_kingbase", return_value=connection):
+                    self.assertEqual(search_keywords("密封点确定原则", limit=5), [])
         self.assertEqual(captured["strategy"].name, "bm25")
+        self.assertEqual(len(connection.calls), 1)
 
     def test_missing_side_index_degrades_to_the_legacy_scorer(self) -> None:
         connection = _LegacyConnection([legacy_row("kb-legacy")])
@@ -132,6 +194,88 @@ class KeywordModeSwitchTest(unittest.TestCase):
         self.assertEqual([hit["leaf_id"] for hit in hits], ["kb-legacy"])
         self.assertEqual(hits[0]["path"], "keyword")
         self.assertIn("strpos", connection.calls[0][0])
+
+    def test_missing_side_index_logs_a_warning_before_degrading(self) -> None:
+        connection = _LegacyConnection([legacy_row("kb-legacy")])
+        missing = _FailingLayeredSearch(KeywordModeIndexMissing("index missing"))
+
+        with patch.dict(os.environ, {"LNG_KEYWORD_MODE": "bm25"}, clear=False):
+            with patch("app.keyword_modes.pipeline.LayeredKeywordSearch", missing):
+                with patch.object(retrieval, "connect_kingbase", return_value=connection):
+                    with self.assertLogs("app.retrieval", level="WARNING") as logs:
+                        hits = search_keywords("密封点确定原则", limit=5)
+        self.assertEqual([hit["leaf_id"] for hit in hits], ["kb-legacy"])
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("bm25", logs.output[0])
+        self.assertIn("scripts/build_keyword_mode_index.py", logs.output[0])
+
+    def test_unreadable_side_table_logs_a_warning_and_degrades(self) -> None:
+        connection = _LegacyConnection([legacy_row("kb-legacy")])
+        denied = _FailingLayeredSearch(
+            psycopg.errors.InsufficientPrivilege("permission denied for table kb_leaf_bm25_stat")
+        )
+
+        with patch.dict(os.environ, {"LNG_KEYWORD_MODE": "bm25"}, clear=False):
+            with patch("app.keyword_modes.pipeline.LayeredKeywordSearch", denied):
+                with patch.object(retrieval, "connect_kingbase", return_value=connection):
+                    with self.assertLogs("app.retrieval", level="WARNING") as logs:
+                        hits = search_keywords("密封点确定原则", limit=5)
+        self.assertEqual([hit["leaf_id"] for hit in hits], ["kb-legacy"])
+        self.assertEqual(hits[0]["path"], "keyword")
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("bm25", logs.output[0])
+        self.assertIn("InsufficientPrivilege", logs.output[0])
+
+    def test_stale_side_index_logs_a_warning_and_degrades(self) -> None:
+        connection = _SideIndexConnection(
+            uncovered={"leaf_id": "kb-reloaded"},
+            legacy_rows=[legacy_row("kb-legacy")],
+        )
+
+        with patch.dict(os.environ, {"LNG_KEYWORD_MODE": "bm25"}, clear=False):
+            with patch("app.keyword_modes.pipeline.LayeredKeywordSearch", _EmptyLayeredSearch):
+                with patch.object(retrieval, "connect_kingbase", return_value=connection):
+                    with self.assertLogs("app.retrieval", level="WARNING") as logs:
+                        hits = search_keywords("密封点确定原则", limit=5)
+        self.assertEqual([hit["leaf_id"] for hit in hits], ["kb-legacy"])
+        self.assertEqual(hits[0]["path"], "keyword")
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("kb-reloaded", logs.output[0])
+        self.assertIn("scripts/build_keyword_mode_index.py", logs.output[0])
+        probe_sql = connection.calls[0][0]
+        self.assertIn("kb.kb_leaf_bm25_stat", probe_sql)
+        self.assertIn("valid = '现行'", probe_sql)
+        self.assertIn("LIMIT 1", probe_sql)
+
+    def test_complete_side_index_keeps_a_real_empty_answer(self) -> None:
+        connection = _SideIndexConnection()
+
+        with patch.dict(os.environ, {"LNG_KEYWORD_MODE": "bm25"}, clear=False):
+            with patch("app.keyword_modes.pipeline.LayeredKeywordSearch", _EmptyLayeredSearch):
+                with patch.object(retrieval, "connect_kingbase", return_value=connection):
+                    with self.assertNoLogs("app.retrieval", level="WARNING"):
+                        hits = search_keywords("密封点确定原则", limit=5)
+        self.assertEqual(hits, [])
+        # Only the coverage probe ran; the legacy scorer was never reached.
+        self.assertEqual(len(connection.calls), 1)
+        self.assertIn("NOT EXISTS", connection.calls[0][0])
+
+    def test_failed_coverage_check_logs_a_warning_and_degrades(self) -> None:
+        connection = _SideIndexConnection(
+            legacy_rows=[legacy_row("kb-legacy")],
+            probe_error=psycopg.errors.InsufficientPrivilege(
+                "permission denied for table kb_leaf_bm25_stat"
+            ),
+        )
+
+        with patch.dict(os.environ, {"LNG_KEYWORD_MODE": "bm25"}, clear=False):
+            with patch("app.keyword_modes.pipeline.LayeredKeywordSearch", _EmptyLayeredSearch):
+                with patch.object(retrieval, "connect_kingbase", return_value=connection):
+                    with self.assertLogs("app.retrieval", level="WARNING") as logs:
+                        hits = search_keywords("密封点确定原则", limit=5)
+        self.assertEqual([hit["leaf_id"] for hit in hits], ["kb-legacy"])
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("InsufficientPrivilege", logs.output[0])
 
     def test_short_question_never_searches(self) -> None:
         with patch.object(retrieval, "connect_kingbase", side_effect=AssertionError("connected")):

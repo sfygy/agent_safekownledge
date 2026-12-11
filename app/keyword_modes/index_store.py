@@ -155,13 +155,19 @@ def write_index(connection: Any, compiled: list[LeafIndex]) -> dict[str, int]:
 
 
 def build_keyword_mode_index(connection: Any, *, cut: Any = None) -> dict[str, int]:
-    """Create the side tables and refill them from the current leaves."""
+    """Create the side tables and refill them from the current leaves.
+
+    Only ``valid = '现行'`` leaves are indexed, the same predicate the live
+    modes filter on, so the side tables reconcile with ``kb_leaf_current``
+    even when the database also holds repealed leaves.
+    """
 
     apply_ddl(connection)
     rows = connection.execute(
         """
         SELECT leaf_id, title_name, locator, keywords, limit_name, text
         FROM kb.kb_leaf
+        WHERE valid = '现行'
         """
     ).fetchall()
     compiled = [compile_leaf(row, cut=cut) for row in rows]

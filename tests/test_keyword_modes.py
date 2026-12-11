@@ -291,6 +291,7 @@ class _FakeCursor:
     def executemany(self, sql: str, rows: list[dict[str, object]]) -> None:
         self.connection.statements.append((sql, rows))
         self.connection.batches.append((sql, len(rows)))
+        self.connection.indexed.update(str(row["leaf_id"]) for row in rows)
 
 
 class BuildIndexConnection:
@@ -302,12 +303,20 @@ class BuildIndexConnection:
         self.statements: list[tuple[str, object]] = []
         self.batches: list[tuple[str, int]] = []
         self.tables: set[str] = set()
+        self.indexed: set[str] = set()
         self.committed = 0
         self.closed = False
+
+    @property
+    def current(self) -> list[dict[str, object]]:
+        return [row for row in self.leaves if row.get("valid") == "现行"]
 
     def execute(self, sql: str, params: object = None) -> _FakeResult:
         self.statements.append((sql, params))
         text = " ".join(sql.split())
+        if text.startswith("DELETE"):
+            self.indexed.clear()
+            return _FakeResult([])
         if text.startswith(("CREATE TABLE", "CREATE INDEX", "CREATE SCHEMA")):
             for name in ("kb.kb_leaf_zh_doc", "kb.kb_leaf_bm25_stat", "kb.kb_leaf_bm25_posting"):
                 if name.split(".")[-1] in text:
@@ -327,13 +336,15 @@ class BuildIndexConnection:
         if "pg_constraint" in text:
             return _FakeResult([{"conname": "uq_kb_leaf_doc_id_locator"}])
         if "count(DISTINCT leaf_id)" in text:
-            return _FakeResult([{"n": len(self.leaves)}])
+            return _FakeResult([{"n": len(self.indexed)}])
         if "count(*) AS n FROM kb.kb_leaf_" in text:
-            return _FakeResult([{"n": len(self.leaves)}])
+            return _FakeResult([{"n": len(self.indexed)}])
         if "count(*) AS n FROM kb.kb_leaf" in text:
-            return _FakeResult([{"n": len(self.leaves)}])
-        if "FROM kb.kb_leaf" in text and not text.startswith("DELETE"):
-            return _FakeResult(list(self.leaves))
+            rows = self.current if "valid = '现行'" in text else self.leaves
+            return _FakeResult([{"n": len(rows)}])
+        if "FROM kb.kb_leaf" in text:
+            rows = self.current if "valid = '现行'" in text else self.leaves
+            return _FakeResult(list(rows))
         return _FakeResult([])
 
     def cursor(self) -> _FakeCursor:
@@ -355,6 +366,7 @@ BUILD_LEAVES = [
         "limit_name": "氧含量",
         "leaf_type": "clause",
         "text": "单独一对法兰为一个密封点。",
+        "valid": "现行",
     },
     {
         "leaf_id": "leaf-2",
@@ -364,6 +376,7 @@ BUILD_LEAVES = [
         "limit_name": None,
         "leaf_type": "definition",
         "text": "逸散性泄漏指气体泄漏。",
+        "valid": "现行",
     },
 ]
 
@@ -431,6 +444,33 @@ class BuildScriptTest(unittest.TestCase):
                 "kb_leaf_bm25_posting_leaves": 0,
             },
         )
+
+    def test_repealed_leaves_are_not_indexed_and_still_reconcile(self) -> None:
+        repealed = dict(BUILD_LEAVES[0], leaf_id="leaf-repealed", valid="废止")
+        connection = BuildIndexConnection([*BUILD_LEAVES, repealed])
+        with patch.dict(
+            os.environ, {"KINGBASE_PASSWORD": "x", "KINGBASE_DB": "lng_kb_eval"}, clear=False
+        ):
+            payload = build(connection=connection)
+        self.assertEqual(payload["kb_leaf_after"]["kb_leaf_total"], 3)
+        self.assertEqual(payload["kb_leaf_after"]["kb_leaf_current"], 2)
+        self.assertEqual(payload["index_after"]["kb_leaf_zh_doc"], 2)
+        self.assertEqual(payload["index_after"]["kb_leaf_bm25_stat"], 2)
+        self.assertTrue(payload["kb_leaf_unchanged"])
+        self.assertTrue(payload["index_matches_current_leaves"])
+        build_sql = next(
+            sql
+            for sql, _params in connection.statements
+            if "SELECT leaf_id, title_name" in " ".join(sql.split())
+        )
+        self.assertIn("valid = '现行'", build_sql)
+        written = {
+            str(row["leaf_id"])
+            for _sql, rows in connection.statements
+            if isinstance(rows, list)
+            for row in rows
+        }
+        self.assertEqual(written, {"leaf-1", "leaf-2"})
 
     def test_forced_bigram_is_reported(self) -> None:
         connection = BuildIndexConnection(BUILD_LEAVES)
