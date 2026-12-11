@@ -15,24 +15,33 @@ from dataclasses import dataclass
 from typing import Any
 
 import anyio
+from pydantic import ValidationError
 
 from app.a2a.adapter import (
+    ChannelFileNotSupported,
     FAILED_SPEECH,
+    OUTPUT_SCHEMA,
     WorkerAdaptation,
     WorkerInputError,
     adapt_worker,
+    channel_answer,
+    channel_to_worker,
+    prior_turn_from_history,
     validate_worker_input,
+    worker_progress_text,
 )
 from app.a2a.events import artifact_frame, status_frame, task_frame
 from app.a2a.machine import MachineError, TaskState, TaskView
 from app.a2a.models import (
+    CHANNEL_OUTPUT_SCHEMA,
     Artifact,
-    InboundMessage,
+    ChannelInput,
     Message,
     SendMessageRequest,
     StreamEvent,
     Task,
     TaskStatus,
+    TaskStatusUpdateEvent,
     status_message,
 )
 from app.a2a.store import TaskStore
@@ -40,7 +49,7 @@ from app.a2a.store import TaskStore
 logger = logging.getLogger("app.a2a")
 
 AGENT_ID = "safety_experience_kb"
-WORKING_TEXT = "正在检索安全经验知识。"
+DELEGATE_TEXT = "本轮问题超出安全知识问答范围。"
 _SETTLED = {
     TaskState.COMPLETED,
     TaskState.FAILED,
@@ -54,7 +63,7 @@ Executor = Callable[[Mapping[str, Any]], WorkerAdaptation]
 class ServiceError(Exception):
     """A task operation cannot continue.
 
-    ``code`` matches ``MachineError`` or is ``deadline`` or ``invalid_argument``.
+    ``code`` identifies the state-machine, input, or transport error.
     """
 
     def __init__(self, code: str, task_id: str | None = None) -> None:
@@ -116,12 +125,19 @@ class TaskService:
 
     def submit(self, request: SendMessageRequest) -> Submission:
         message = request.message
-        data = _worker_data(message)
         try:
+            channel = ChannelInput.model_validate(message.parts[0].data)
+            data = channel_to_worker(channel, trace_id=self._ids())
             trace_id, _actor = validate_worker_input(data)
-        except WorkerInputError as exc:
+        except ChannelFileNotSupported as exc:
+            raise ServiceError("content_type_not_supported") from exc
+        except (ValidationError, WorkerInputError) as exc:
             raise ServiceError("invalid_argument") from exc
+        if channel.task_id is not None:
+            raise ServiceError("business_template_required", message.taskId)
+
         body = message.model_dump(mode="json", exclude_none=True)
+        body["parts"][0]["data"] = channel.model_dump(mode="json", by_alias=True)
         try:
             step = self.store.begin(
                 message.messageId,
@@ -148,17 +164,25 @@ class TaskService:
         elif step.effect == "continued":
             execute = view.state is TaskState.WORKING
             reason = step.effect
+            if execute:
+                prior = prior_turn_from_history(
+                    self.store.read_history(view.id),
+                    current_message_id=message.messageId,
+                    delegate_text=DELEGATE_TEXT,
+                )
+                if prior is not None:
+                    data["step_input"]["prior_turn"] = prior
         elif step.effect == "replayed":
             reason = step.effect
         else:
             raise ServiceError("invalid_state", view.id)
-        self._log(view, message.messageId, reason)
-        return Submission(view, dict(data), message.messageId, execute)
+        self._log(view, message.messageId, reason, session_id=channel.session_id)
+        return Submission(view, data, message.messageId, execute)
 
     def run(self, task_id: str, data: Mapping[str, Any]) -> TaskView:
         """Execute after ``WORKING`` is committed. A canceled task drops the result.
 
-        A store rejection or unexpected error still leaves a failed artifact when
+        A store rejection or unexpected error still records a failure when
         the task is working, so the thread does not exit with the task stuck.
         """
 
@@ -173,8 +197,9 @@ class TaskService:
         if current.state is not TaskState.WORKING:
             self._log(current, _last_message_id(current), "discarded")
             return current
+
         def publish(body: Mapping[str, Any]) -> None:
-            self.store.append_working(task_id, dict(body))
+            self.store.append_working(task_id, dict(body), status_text=worker_progress_text(body))
 
         def l2_abort() -> bool:
             try:
@@ -194,11 +219,27 @@ class TaskService:
             self._log(current, _last_message_id(current), "discarded")
             return current
         try:
-            step = self.store.finish(task_id, adapted.task_outcome, adapted.artifact_data)
-        except MachineError:
-            current = self._get(task_id)
-            self._log(current, _last_message_id(current), "discarded")
-            return current
+            worker = adapted.artifact_data
+            if adapted.task_outcome is TaskState.COMPLETED:
+                step = self.store.finish(
+                    task_id,
+                    adapted.task_outcome,
+                    worker,
+                    channel_output=channel_answer(worker, business_task_id=current.business_task_id),
+                )
+            elif adapted.task_outcome is TaskState.INPUT_REQUIRED:
+                if worker.get("status") == "need_delegate":
+                    status_text = DELEGATE_TEXT
+                else:
+                    speech = worker.get("speech")
+                    status_text = (
+                        speech if isinstance(speech, str) and speech.strip() else "请补充问题信息。"
+                    )
+                step = self.store.finish(task_id, adapted.task_outcome, worker, status_text=status_text)
+            else:
+                speech = worker.get("speech")
+                status_text = speech if isinstance(speech, str) and speech.strip() else FAILED_SPEECH
+                step = self.store.finish(task_id, adapted.task_outcome, worker, status_text=status_text)
         except Exception:
             self._log(current, _last_message_id(current), "finish_rejected")
             return self._mark_failed(task_id)
@@ -218,6 +259,7 @@ class TaskService:
                 task_id,
                 TaskState.FAILED,
                 _failed_adaptation(current.trace_id).artifact_data,
+                status_text=FAILED_SPEECH,
             )
         except Exception:
             logger.exception("a2a internal")
@@ -248,6 +290,7 @@ class TaskService:
         return self._get(task_id)
 
     def cancel(self, task_id: str) -> TaskView:
+        self._get(task_id)
         try:
             step = self.store.cancel(task_id)
         except MachineError as exc:
@@ -290,48 +333,60 @@ class TaskService:
 
     def _poll(self, task_id: str, seen: int) -> tuple[list[StreamEvent], int, bool]:
         view = self._get(task_id)
-        if len(view.artifacts) > seen:
-            frames = [
-                artifact_frame(view.id, view.context_id, Artifact.model_validate(artifact))
-                for artifact in view.artifacts[seen:]
-            ]
-            return frames, len(view.artifacts), False
-        if view.state in _SETTLED:
-            return [status_frame(self.as_task(view))], seen, True
-        return [], seen, False
+        frames = []
+        for artifact in view.artifacts[seen:]:
+            data = _artifact_data(artifact)
+            if data.get("schema") == CHANNEL_OUTPUT_SCHEMA:
+                frames.append(artifact_frame(view.id, view.context_id, Artifact.model_validate(artifact)))
+            elif (text := worker_progress_text(data)) is not None:
+                message = status_message(
+                    message_id=artifact["artifactId"],
+                    task_id=view.id,
+                    context_id=view.context_id,
+                    text=text,
+                )
+                frames.append(StreamEvent(statusUpdate=TaskStatusUpdateEvent(
+                    taskId=view.id,
+                    contextId=view.context_id,
+                    status=TaskStatus(state=TaskState.WORKING, message=message),
+                )))
+        done = view.state in _SETTLED
+        if done:
+            frames.append(status_frame(self.as_task(view)))
+        return frames, len(view.artifacts), done
 
     def as_task(self, view: TaskView) -> Task:
-        if view.status_message is not None:
-            message = Message.model_validate(view.status_message)
-        else:
-            message = status_message(
-                message_id=self._ids(),
-                task_id=view.id,
-                context_id=view.context_id,
-                text=_status_text(view),
-            )
+        message = Message.model_validate(view.status_message) if view.status_message else None
         return Task(
             id=view.id,
             contextId=view.context_id,
             status=TaskStatus(state=view.state, message=message),
-            artifacts=[Artifact.model_validate(item) for item in view.artifacts],
+            artifacts=[
+                Artifact.model_validate(item)
+                for item in view.artifacts
+                if _artifact_data(item).get("schema") == CHANNEL_OUTPUT_SCHEMA
+            ],
         )
 
     def _get(self, task_id: str) -> TaskView:
         try:
-            return self.store.get(task_id)
+            view = self.store.get(task_id)
         except MachineError as exc:
             raise ServiceError(exc.code, task_id) from exc
+        if not view.is_channel:
+            raise ServiceError("not_found", task_id)
+        return view
 
-    def _log(self, view: TaskView, message_id: str, reason: str) -> None:
+    def _log(self, view: TaskView, message_id: str, reason: str, *, session_id: str = "") -> None:
         logger.info(
-            "agent_id=%s messageId=%s task.id=%s trace_id=%s state=%s reason=%s",
+            "agent_id=%s messageId=%s task.id=%s trace_id=%s state=%s reason=%s session_id=%r",
             view.agent_id or AGENT_ID,
             message_id,
             view.id,
             view.trace_id or "",
             view.state.value,
             reason,
+            session_id,
         )
 
 
@@ -354,24 +409,8 @@ def _worker_data_with_l1(
     return body
 
 
-def _worker_data(message: InboundMessage) -> dict[str, Any]:
-    for part in message.parts:
-        if part.data is not None and part.mediaType == "application/json":
-            return part.data
-    raise ServiceError("invalid_argument")
-
-
-def _status_text(view: TaskView) -> str:
-    if view.state in {TaskState.SUBMITTED, TaskState.WORKING}:
-        return WORKING_TEXT
-    if not view.artifacts:
-        return ""
-    parts = view.artifacts[-1].get("parts")
-    if not isinstance(parts, list) or not parts or not isinstance(parts[-1], dict):
-        return ""
-    data = parts[-1].get("data")
-    speech = data.get("speech") if isinstance(data, dict) else None
-    return speech if isinstance(speech, str) else ""
+def _artifact_data(artifact: dict) -> dict[str, Any]:
+    return artifact["parts"][0]["data"]
 
 
 def _last_message_id(view: TaskView) -> str:
@@ -384,7 +423,7 @@ def _failed_adaptation(trace_id: str | None) -> WorkerAdaptation:
     return WorkerAdaptation(
         task_outcome=TaskState.FAILED,
         artifact_data={
-            "schema": "lng.station.worker.output/v1",
+            "schema": OUTPUT_SCHEMA,
             "status": "failed",
             "output": {"error": "worker_failed"},
             "progress": {"link": "", "milestone": "", "percent": 0},

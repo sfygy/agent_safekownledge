@@ -66,6 +66,9 @@ class Settings:
     l2_replan_budget: int = 1
     l2_retrieve_parallelism: int = 2
     l2_redaction_strategy: str = "allowlisted_fields"
+    # Empty backend: a non-empty DSN selects PostgreSQL, otherwise SQLite.
+    a2a_postgres_dsn: str = ""
+    a2a_store_backend: str = ""
 
     @property
     def llm_configured(self) -> bool:
@@ -122,7 +125,29 @@ def load_settings(project_root: Path | None = None) -> Settings:
         l2_replan_budget=_int_env("L2_REPLAN_BUDGET", 1),
         l2_retrieve_parallelism=_int_env("L2_RETRIEVE_PARALLELISM", 2),
         l2_redaction_strategy=os.getenv("L2_REDACTION_STRATEGY", "allowlisted_fields"),
+        a2a_postgres_dsn=_text_env("A2A_POSTGRES_DSN"),
+        a2a_store_backend=_text_env("A2A_STORE_BACKEND"),
     )
+
+
+def resolve_a2a_store_backend(settings: Settings) -> str:
+    """Return ``postgres`` or ``sqlite`` from the backend switch and DSN.
+
+    ``postgres`` requires a non-empty DSN. ``sqlite`` keeps the SQLite file even
+    when a DSN is also present. An empty switch follows the DSN.
+    """
+
+    backend = settings.a2a_store_backend.strip().lower()
+    dsn = settings.a2a_postgres_dsn.strip()
+    if backend == "postgres":
+        if not dsn:
+            raise ValueError("A2A_STORE_BACKEND=postgres 时 A2A_POSTGRES_DSN 不能为空")
+        return "postgres"
+    if backend == "sqlite":
+        return "sqlite"
+    if backend == "":
+        return "postgres" if dsn else "sqlite"
+    raise ValueError("A2A_STORE_BACKEND 必须是 postgres、sqlite 或留空")
 
 
 def _a2a_sqlite_path(root: Path) -> Path:
@@ -130,6 +155,10 @@ def _a2a_sqlite_path(root: Path) -> Path:
     if configured.is_absolute():
         return configured
     return root / configured
+
+
+def _text_env(name: str) -> str:
+    return os.getenv(name, "").strip()
 
 
 def _int_env(name: str, default: int) -> int:

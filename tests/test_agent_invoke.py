@@ -35,6 +35,25 @@ class AgentInvokeTest(unittest.TestCase):
         self.assertIn("/v1/agent/safety_experience_kb/invoke", paths)
         self.assertNotIn("/v1/brain/tasks", paths)
 
+    def test_prior_turn_is_forwarded_with_the_current_question(self) -> None:
+        seen: dict[str, object] = {}
+
+        def answer(question: str, **kwargs: object) -> dict[str, object]:
+            seen["question"] = question
+            seen["prior_turn"] = kwargs.get("prior_turn")
+            return {
+                "status": "completed",
+                "speech": "按原文回答。",
+                "output": {"answer_status": "answered", "citations": [], "suggest_intent": None},
+                "cards": [],
+            }
+
+        prior = {"question": "储罐安全阀校验周期是多久？", "user_texts": ["储罐安全阀校验周期是多久？"]}
+        result = invoke_agent(_request(question="LNG 储罐", prior_turn=prior), answer=answer)
+        self.assertEqual(seen["question"], "LNG 储罐")
+        self.assertEqual(seen["prior_turn"], prior)
+        self.assertEqual(result["status"], "completed")
+
     def test_answer_echoes_task_metadata(self) -> None:
         seen: dict[str, object] = {}
 

@@ -31,9 +31,9 @@ class TaskState(StrEnum):
 _TERMINAL = {TaskState.COMPLETED, TaskState.FAILED, TaskState.CANCELED, TaskState.REJECTED}
 _CANCELABLE = {TaskState.SUBMITTED, TaskState.WORKING, TaskState.INPUT_REQUIRED}
 _OUTCOME_STATUS = {
-    TaskState.COMPLETED: {"completed", "need_clarify", "need_delegate"},
+    TaskState.COMPLETED: {"completed", "need_clarify"},
     TaskState.FAILED: {"failed"},
-    TaskState.INPUT_REQUIRED: {"need_clarify"},
+    TaskState.INPUT_REQUIRED: {"need_clarify", "need_delegate"},
 }
 _INTERIM_SCHEMAS = frozenset({"lng.local.task_path/v0", "lng.local.task_progress/v0"})
 _INTERIM_WORKER_STATUS = frozenset({"task_path", "progress"})
@@ -64,6 +64,8 @@ class TaskView:
     trace_id: str | None = None
     cancel_requested: bool = False
     error_code: str | None = None
+    is_channel: bool = False
+    business_task_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -137,19 +139,19 @@ def _interim_payload_allowed(payload: dict) -> bool:
     return False
 
 
-def apply_append(task: _Task, artifact: dict) -> str:
+def apply_append(task: _Task, artifact: dict, *, channel_output: bool = False) -> str:
     """Append one interim Artifact while the task stays ``WORKING``.
 
     ``CANCELED`` tasks ignore the write. Existing path, progress, and plan
-    Worker envelopes are accepted as interim payloads.
+    Worker envelopes are accepted as interim payloads. The store validates any
+    complete channel output before applying the append.
     """
 
     if task.state is TaskState.CANCELED:
         return "ignored"
     if task.state is not TaskState.WORKING:
         raise MachineError("invalid_state")
-    payload = _append_payload(artifact)
-    if not _interim_payload_allowed(payload):
+    if not channel_output and not _interim_payload_allowed(_append_payload(artifact)):
         raise MachineError("invalid_state")
     task.artifacts.append(copy.deepcopy(artifact))
     return "appended"
@@ -158,9 +160,9 @@ def apply_append(task: _Task, artifact: dict) -> str:
 def apply_finish(task: _Task, outcome: TaskState, artifact: dict) -> str:
     """Append ``artifact`` and leave ``WORKING``, unless the task was canceled.
 
-    ``TASK_STATE_COMPLETED`` accepts ``completed``, ``need_clarify``, or
-    ``need_delegate``. ``TASK_STATE_FAILED`` accepts only ``failed``.
-    ``TASK_STATE_INPUT_REQUIRED`` accepts only ``need_clarify``.
+    ``TASK_STATE_COMPLETED`` accepts ``completed`` or ``need_clarify``.
+    ``TASK_STATE_FAILED`` accepts only ``failed``. ``TASK_STATE_INPUT_REQUIRED``
+    accepts ``need_clarify`` and ``need_delegate``.
     """
 
     if task.state is TaskState.CANCELED:

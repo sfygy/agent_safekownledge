@@ -1,8 +1,7 @@
-"""Map a station worker payload onto one knowledge-base answer.
+"""Adapt the station channel to the knowledge-base worker.
 
-The A2A envelope and task identifiers stay outside this module. Callers pass
-the worker ``data`` object and receive worker output plus the A2A 1.0 task
-state that output enters.
+The worker still receives its own data object and returns worker output plus
+the task state. The A2A service owns the envelope and task identifiers.
 """
 
 from __future__ import annotations
@@ -15,6 +14,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.a2a.machine import TaskState
+from app.a2a.models import CHANNEL_OUTPUT_SCHEMA, ChannelInput, ChannelOutput, TextBlock
 from app.agent_invoke import StepInput
 
 
@@ -28,6 +28,10 @@ class WorkerInputError(ValueError):
     """The worker payload cannot be executed."""
 
 
+class ChannelFileNotSupported(WorkerInputError):
+    """The knowledge-base endpoint has no attachment consumer."""
+
+
 @dataclass(frozen=True)
 class WorkerAdaptation:
     """One finished worker step and the A2A 1.0 task state it enters."""
@@ -38,11 +42,98 @@ class WorkerAdaptation:
     actor: dict[str, Any]
 
 
+def channel_to_worker(channel: ChannelInput, *, trace_id: str) -> dict[str, Any]:
+    """Translate only the current user's supported input to the worker."""
+
+    if channel.file:
+        raise ChannelFileNotSupported("安全经验知识问答不支持附件")
+    if channel.text is None or not channel.text.strip():
+        raise WorkerInputError("text 必须包含问句")
+    if not channel.user_id.strip() or (channel.task_id is not None and not channel.task_id.strip()):
+        raise WorkerInputError("user_id 和非空 task_id 必须包含有效字符")
+    return {
+        "schema": INPUT_SCHEMA,
+        "trace_id": trace_id,
+        "actor": {"user_id": channel.user_id},
+        "contract": {},
+        "step_input": {"mode": "answer", "question": channel.text},
+    }
+
+
+def prior_turn_from_history(
+    history: Mapping[str, Any],
+    *,
+    current_message_id: str,
+    delegate_text: str,
+    clarify_fallback: str = "请补充问题信息。",
+) -> dict[str, Any] | None:
+    """Read earlier user questions and the prompts that asked for them.
+
+    The message now being answered is omitted. A task with no earlier user
+    text returns None, so a newly created task does not gain a prior turn.
+    """
+
+    users: list[str] = []
+    for item in history.get("messages") or []:
+        if not isinstance(item, dict) or item.get("message_id") == current_message_id:
+            continue
+        role = str(item.get("role") or "ROLE_USER").upper()
+        if "USER" not in role:
+            continue
+        text = item.get("text")
+        if isinstance(text, str) and text.strip():
+            users.append(text.strip())
+    if not users:
+        return None
+    followups: list[str] = []
+    for payload in history.get("artifacts") or []:
+        if not isinstance(payload, dict):
+            continue
+        status = payload.get("status")
+        speech = payload.get("speech")
+        spoken = speech.strip() if isinstance(speech, str) else ""
+        if status == "need_delegate":
+            followups.append(delegate_text)
+        elif status == "need_clarify":
+            followups.append(spoken or clarify_fallback)
+    return {
+        "question": users[0],
+        "user_texts": users,
+        "followup": followups[-1] if followups else "",
+        "followups": followups,
+    }
+
+
 def validate_worker_input(data: Mapping[str, Any]) -> tuple[str | None, dict[str, Any]]:
-    """Raise ``WorkerInputError`` before a task is stored. This does not answer."""
+    """Validate the internal inputs before storing a task."""
 
     _step, trace_id, actor = _validated_input(data)
     return trace_id, actor
+
+
+def channel_answer(worker: Mapping[str, Any], *, business_task_id: str | None) -> ChannelOutput:
+    """Use the worker's rendered answer, including its verified source lines."""
+
+    if business_task_id is not None:
+        raise ValueError("办理业务任务需要登记任务视图模板")
+    return ChannelOutput(
+        schema=CHANNEL_OUTPUT_SCHEMA,
+        task_id=business_task_id,
+        blocks=[TextBlock(type="text", style="body", content=worker["speech"])],
+    )
+
+
+def worker_progress_text(data: Mapping[str, Any]) -> str | None:
+    """Use existing progress milestones for process messages."""
+
+    schema = data.get("schema")
+    if schema != "lng.local.task_progress/v0" and (
+        schema != OUTPUT_SCHEMA or data.get("status") not in ("task_path", "progress")
+    ):
+        return None
+    progress = data.get("progress")
+    milestone = progress.get("milestone") if isinstance(progress, dict) else None
+    return milestone if isinstance(milestone, str) and milestone.strip() else None
 
 
 Publish = Callable[[dict[str, Any]], None]
@@ -185,26 +276,32 @@ def _answer(
             conclude=configured_conclude(),
             l1=l1,
             l2_settings=l2_settings,
+            prior_turn=step.prior_turn,
         )
     kwargs: dict[str, Any] = {
         "ontology_pack": pack,
         "object_ids": object_ids,
         "l1": l1,
     }
-    if l2_settings is not None and _accepts_l2_settings(answer):
+    if step.prior_turn and _accepts_keyword(answer, "prior_turn"):
+        kwargs["prior_turn"] = step.prior_turn
+    if l2_settings is not None and _accepts_keyword(answer, "l2_settings"):
         kwargs["l2_settings"] = l2_settings
     return answer(step.question, **kwargs)
 
 
-def _accepts_l2_settings(answer: Any) -> bool:
+def _accepts_keyword(answer: Any, name: str) -> bool:
     try:
         signature = inspect.signature(answer)
     except (TypeError, ValueError):
         return False
-    return "l2_settings" in signature.parameters or any(
-        parameter.kind is inspect.Parameter.VAR_KEYWORD
-        for parameter in signature.parameters.values()
+    return name in signature.parameters or any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in signature.parameters.values()
     )
+
+
+def _accepts_l2_settings(answer: Any) -> bool:
+    return _accepts_keyword(answer, "l2_settings")
 
 
 def _adapt_result(result: Any) -> tuple[TaskState, dict[str, Any]]:
@@ -220,7 +317,7 @@ def _adapt_result(result: Any) -> tuple[TaskState, dict[str, Any]]:
         if output.get("answer_status") == "out_of_scope":
             delegate = output.get("suggest_intent")
             delegate_to = delegate if isinstance(delegate, str) and delegate else None
-            return TaskState.COMPLETED, _artifact("need_delegate", output, speech, options, delegate_to)
+            return TaskState.INPUT_REQUIRED, _artifact("need_delegate", output, speech, options, delegate_to)
         return TaskState.COMPLETED, _artifact("completed", output, speech, options, None)
     if status == "need_clarify":
         clarify_output = output if isinstance(output, dict) else {}

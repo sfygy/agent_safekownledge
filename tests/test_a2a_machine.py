@@ -195,7 +195,7 @@ class TaskMachineTest(unittest.TestCase):
             answer=answer,
         )
         finished = machine.finish("task-1", adapted.task_outcome, adapted.artifact_data)
-        self.assertEqual(finished.task.state, TaskState.COMPLETED)
+        self.assertEqual(finished.task.state, TaskState.INPUT_REQUIRED)
         self.assertEqual(finished.task.artifacts[0]["status"], "need_delegate")
         self.assertEqual(finished.task.artifacts[0]["delegate_to"], "emergency")
 
@@ -247,7 +247,7 @@ class TaskMachineTest(unittest.TestCase):
             (TaskState.COMPLETED, "failed"),
             (TaskState.FAILED, "completed"),
             (TaskState.FAILED, "need_clarify"),
-            (TaskState.INPUT_REQUIRED, "need_delegate"),
+            (TaskState.INPUT_REQUIRED, "failed"),
         )
         for outcome, status in pairs:
             with self.subTest(outcome=outcome, status=status):

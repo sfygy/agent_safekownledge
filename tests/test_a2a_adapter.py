@@ -5,8 +5,16 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from app.a2a.adapter import WorkerAdaptation, WorkerInputError, _accepts_l2_settings, adapt_worker
+from app.a2a.adapter import (
+    ChannelFileNotSupported,
+    WorkerAdaptation,
+    WorkerInputError,
+    _accepts_l2_settings,
+    adapt_worker,
+    channel_to_worker,
+)
 from app.a2a.machine import TaskState
+from app.a2a.models import ChannelInput
 
 
 def _data(**step: object) -> dict[str, object]:
@@ -30,6 +38,60 @@ def _data(**step: object) -> dict[str, object]:
 
 def _completed(output: dict[str, object], speech: str = "按原文回答。") -> dict[str, object]:
     return {"status": "completed", "speech": speech, "output": output, "cards": []}
+
+
+class ChannelAdapterTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.data = {
+            "schema": "lng.station.channel.input/v1",
+            "session_id": "session-1",
+            "task_id": "business-1",
+            "user_id": "operator",
+            "text": "  什么是逸散性泄漏？  ",
+        }
+
+    def test_forwards_prior_turn_and_keeps_the_current_question(self) -> None:
+        seen: dict[str, object] = {}
+
+        def answer(question: str, **kwargs: object) -> dict[str, object]:
+            seen["question"] = question
+            seen["prior_turn"] = kwargs.get("prior_turn")
+            return _completed({"answer_status": "answered"})
+
+        prior = {"question": "储罐安全阀校验周期是多久？", "user_texts": ["储罐安全阀校验周期是多久？"]}
+        result = adapt_worker(_data(question="LNG 储罐", prior_turn=prior), answer=answer)
+        self.assertEqual(result.task_outcome, TaskState.COMPLETED)
+        self.assertEqual(seen["question"], "LNG 储罐")
+        self.assertEqual(seen["prior_turn"], prior)
+
+    def test_maps_current_text_and_actor_into_existing_worker(self) -> None:
+        seen = []
+
+        def answer(question, *, ontology_pack, object_ids, l1):
+            seen.append((question, ontology_pack, object_ids))
+            return _completed({"answer_status": "answered"})
+
+        channel = ChannelInput.model_validate(self.data)
+        worker = channel_to_worker(channel, trace_id="local-trace")
+        result = adapt_worker(worker, answer=answer)
+        self.assertEqual(result.task_outcome, TaskState.COMPLETED)
+        self.assertEqual(result.trace_id, "local-trace")
+        self.assertEqual(result.actor, {"user_id": "operator"})
+        self.assertEqual(seen, [(self.data["text"], {"posts": [], "equipment": [], "leaf_ids": []}, [])])
+        self.assertNotIn("business-1", repr(worker))
+        self.assertNotIn("session-1", repr(worker))
+
+    def test_rejects_blank_text_and_files_even_in_a_mixed_request(self) -> None:
+        for text in (None, "", " \t\n"):
+            missing = ChannelInput.model_validate({**self.data, "text": text})
+            with self.subTest(text=text), self.assertRaises(WorkerInputError):
+                channel_to_worker(missing, trace_id="local-trace")
+
+        files = [{"url": "https://files.example/brief.pdf?signature=sample", "mediaType": "application/pdf", "filename": "brief.pdf"}]
+        for text in (None, self.data["text"]):
+            attachment = ChannelInput.model_validate({**self.data, "text": text, "file": files})
+            with self.subTest(text=text), self.assertRaises(ChannelFileNotSupported):
+                channel_to_worker(attachment, trace_id="local-trace")
 
 
 class WorkerAdapterTest(unittest.TestCase):
@@ -103,7 +165,7 @@ class WorkerAdapterTest(unittest.TestCase):
             )
 
         result = adapt_worker(_data(question="这边漏了！"), answer=answer)
-        self.assertEqual(result.task_outcome, TaskState.COMPLETED)
+        self.assertEqual(result.task_outcome, TaskState.INPUT_REQUIRED)
         self.assertEqual(result.artifact_data["status"], "need_delegate")
         self.assertEqual(result.artifact_data["delegate_to"], "emergency")
         self.assertEqual(result.artifact_data["output"]["suggest_intent"], "emergency")

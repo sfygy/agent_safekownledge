@@ -8,36 +8,14 @@ from pathlib import Path
 
 from app.a2a.adapter import WorkerAdaptation, adapt_worker
 from app.a2a.machine import TaskState
-from app.a2a.models import SendMessageRequest
+from app.a2a.models import SendMessageRequest, wire_dump
 from app.a2a.service import TaskService, _worker_data_with_l1
 from app.a2a.store import SqliteTaskStore
+from tests.a2a_fixtures import channel_message, text_output
 
 
 def _request(question: str = "什么是逸散性泄漏？") -> SendMessageRequest:
-    return SendMessageRequest.model_validate(
-        {
-            "message": {
-                "messageId": "msg-l1",
-                "role": "ROLE_USER",
-                "parts": [
-                    {
-                        "mediaType": "application/json",
-                        "data": {
-                            "schema": "lng.station.worker.input/v1",
-                            "trace_id": "trace-l1",
-                            "actor": {"user_id": "user-001"},
-                            "contract": {"intent": "knowledge_qa"},
-                            "step_input": {
-                                "mode": "answer",
-                                "question": question,
-                                "question_type": "概念原理类",
-                            },
-                        },
-                    }
-                ],
-            }
-        }
-    )
+    return SendMessageRequest.model_validate({"message": channel_message("msg-l1", question)})
 
 
 def _artifact_payload(artifact: dict) -> dict:
@@ -61,9 +39,10 @@ class L1A2AStreamTest(unittest.TestCase):
             "leaf_id": "leaf-1",
             "doc_name": "细则",
             "locator": "第1条",
-            "quote": "逸散性泄漏指在密闭空间之外逐渐泄漏。",
-            "path_used": "keyword",
-            "keyword_score": 20,
+            "leaf_type": "definition",
+            "text": "逸散性泄漏指在密闭空间之外逐渐泄漏。",
+            "level": "集团级",
+            "score": 20,
         }
 
         def keyword_search(query: str, *, limit: int) -> list[dict]:
@@ -97,10 +76,21 @@ class L1A2AStreamTest(unittest.TestCase):
         self.assertGreaterEqual(len(progress), 2)
         for item in progress:
             self.assertLess(item.get("progress", {}).get("percent", 0), 100)
-        final = payloads[-1]
+        final = payloads[-2]
         self.assertEqual(final.get("schema"), "lng.station.worker.output/v1")
         self.assertEqual(final.get("progress", {}).get("percent"), 100)
         self.assertLess(schemas.index("lng.local.task_path/v0"), schemas.index("lng.station.worker.output/v1"))
+        self.assertIn("出处：《细则》第1条。", final["speech"])
+        frames = [wire_dump(event) for event in service.iter_events(submission)]
+        updates = [frame["artifactUpdate"]["artifact"] for frame in frames if "artifactUpdate" in frame]
+        self.assertEqual(updates, service.as_task(view).wire()["artifacts"])
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0]["parts"][0]["data"], text_output(final["speech"]))
+        milestones = [
+            frame["statusUpdate"]["status"]["message"]["parts"][0]["data"]
+            for frame in frames if "statusUpdate" in frame and "message" in frame["statusUpdate"]["status"]
+        ]
+        self.assertEqual(milestones, [{"text": item["progress"]["milestone"]} for item in progress])
 
     def test_emergency_still_invokes_graph_and_reaches_delegate(self) -> None:
         def executor(data: dict) -> WorkerAdaptation:
@@ -174,7 +164,7 @@ class L1A2AStreamTest(unittest.TestCase):
             ),
         )
         self.assertTrue(any(item.get("schema") == "lng.local.task_path/v0" for item in captured))
-        self.assertEqual(adapted.task_outcome, TaskState.COMPLETED)
+        self.assertEqual(adapted.task_outcome, TaskState.INPUT_REQUIRED)
 
 
 if __name__ == "__main__":
