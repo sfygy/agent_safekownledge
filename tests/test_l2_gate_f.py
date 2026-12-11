@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from app.config import load_settings
 from app.l2.planner import PlannerUnavailable
 from app.l2.validator import build_rule_fallback_plan
 from app.question_pipeline import understand_question
@@ -53,7 +54,8 @@ class GateFEvaluationTest(unittest.TestCase):
             comparison = self.compare()
 
         self.assertTrue(comparison["passed"])
-        self.assertEqual(planner.call_count, 2)
+        expected_calls = 2 * max(1, load_settings().planner_attempts)
+        self.assertEqual(planner.call_count, expected_calls)
         self.assertEqual(comparison["l1"]["question_accuracy"], comparison["l2"]["question_accuracy"])
         self.assertEqual(comparison["l2"]["plan_valid_rate"], 1.0)
         self.assertEqual(comparison["l2"]["required_path_recall"], 1.0)

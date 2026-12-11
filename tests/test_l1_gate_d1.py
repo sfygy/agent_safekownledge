@@ -17,7 +17,11 @@ from tests.a2a_fixtures import channel_message
 _LEAF = {
     "leaf_id": "leaf-1",
     "doc_name": "细则",
+    "title_name": "术语与定义",
     "locator": "第1条",
+    "leaf_type": "definition",
+    "level": "集团级",
+    "obligation": "",
     "text": "逸散性泄漏指在密闭空间之外逐渐泄漏。",
     "quote": "逸散性泄漏指在密闭空间之外逐渐泄漏。",
     "path_used": "keyword",
