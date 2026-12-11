@@ -34,9 +34,6 @@ COPY sql ./sql
 COPY web ./web
 COPY tests ./tests
 COPY docs ./docs
-COPY 00输入 ./00输入
-COPY PLAN.MD ./PLAN.MD
-COPY PLAN_安全经验知识智能体独立建设调整.md ./PLAN_安全经验知识智能体独立建设调整.md
 COPY artifacts/phase2/leaves.jsonl artifacts/phase2/leaf_manifest.json ./artifacts/phase2/
 COPY .env.example ./.env.example
 
