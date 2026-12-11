@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import unittest
 from types import SimpleNamespace
@@ -175,10 +176,11 @@ class PlanExecutorTest(unittest.TestCase):
             text="储罐区防火间距不应小于50米。",
         )
 
-        outcome = PlanExecutor(
-            keyword_search=lambda text, limit=5: [distance_leaf()],
-            vector_search=lambda text, limit=5: [vector_leaf],
-        ).run(plan, query=question)
+        with patch.dict(os.environ, {"LNG_VECTOR_GATE_MODE": "strict"}, clear=False):
+            outcome = PlanExecutor(
+                keyword_search=lambda text, limit=5: [distance_leaf()],
+                vector_search=lambda text, limit=5: [vector_leaf],
+            ).run(plan, query=question)
 
         citations = outcome.result["output"]["citations"]
         self.assertEqual([item["leaf_id"] for item in citations], ["limit-keyword"])

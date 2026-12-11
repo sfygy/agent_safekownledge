@@ -2,6 +2,11 @@
 
 The collection keeps leaf_id and the embedding of text. The sentence is read
 back from KingbaseES after a vector hit.
+
+``--embedding-text context`` encodes ``doc_name + title_name + locator + text``
+instead of the bare ``text``. Only the embedding input changes: Milvus still
+stores leaf_id and the vector only, and the cited sentence is still re-read from
+KingbaseES.
 """
 
 from __future__ import annotations
@@ -31,6 +36,31 @@ from scripts.load_guards import guard_milvus_load, kingbase_database_name
 
 
 DEFAULT_JSONL = ROOT / "artifacts" / "phase2" / "leaves.jsonl"
+EMBEDDING_TEXT_MODES = ("text", "context")
+CONTEXT_FIELDS = ("doc_name", "title_name", "locator", MILVUS_VECTOR_SOURCE_FIELD)
+CONTEXT_SEPARATOR = "\n"
+
+
+def build_embedding_text(record: dict[str, object], mode: str = "text") -> str:
+    """Return the string that is encoded into the leaf vector.
+
+    ``text`` is the historical input. ``context`` prefixes the document name,
+    the title path and the locator so a short clause keeps its document and
+    article context in the vector.
+    """
+
+    if mode == "text":
+        return str(record[MILVUS_VECTOR_SOURCE_FIELD])
+    if mode == "context":
+        parts = [str(record.get(field) or "").strip() for field in CONTEXT_FIELDS]
+        return CONTEXT_SEPARATOR.join(part for part in parts if part)
+    raise ValueError(f"unsupported embedding text mode: {mode!r}")
+
+
+def vector_dimension_errors(vectors: list[list[float]]) -> list[int]:
+    """Indexes of vectors whose length differs from the Milvus schema."""
+
+    return [index for index, vector in enumerate(vectors) if len(vector) != MILVUS_VECTOR_DIMENSION]
 
 
 def _read_leaves(path: Path) -> list[dict[str, object]]:
@@ -97,15 +127,24 @@ def main() -> int:
         action="store_true",
         help="保留已有向量，只插入本次 JSONL",
     )
+    parser.add_argument(
+        "--embedding-text",
+        choices=EMBEDDING_TEXT_MODES,
+        default="text",
+        help="text=只编码正文（默认）；context=编码 doc_name + title_name + locator + text",
+    )
     args = parser.parse_args()
     collection = guard_milvus_load(allow_baseline=args.allow_baseline)
     jsonl_path = args.jsonl if args.jsonl.is_absolute() else ROOT / args.jsonl
     records = _read_leaves(jsonl_path)
     settings = load_settings(ROOT)
     embedder = BgeTextEmbedder(Path(settings.bge_model_path))
-    vectors = embedder.encode([str(record[MILVUS_VECTOR_SOURCE_FIELD]) for record in records])
-    if any(len(vector) != MILVUS_VECTOR_DIMENSION for vector in vectors):
-        raise SystemExit("embedding dimension does not match the Milvus schema")
+    vectors = embedder.encode([build_embedding_text(record, args.embedding_text) for record in records])
+    dimension_errors = vector_dimension_errors(vectors)
+    if dimension_errors:
+        raise SystemExit(
+            f"embedding dimension does not match the Milvus schema: {dimension_errors[:5]}"
+        )
 
     client = MilvusClient(uri=settings.milvus_uri, token=settings.milvus_token or None)
     before = _ensure_collection(client, collection, append=args.append)
@@ -147,6 +186,8 @@ def main() -> int:
                 "added": len(records),
                 "entity_count": stats.get("row_count", stats),
                 "device": str(embedder.device),
+                "embedding_text": args.embedding_text,
+                "vector_dimension": len(vectors[0]) if vectors else 0,
                 "sample_leaf_id": hit_id,
                 "kingbase_text_matches": matched,
             },

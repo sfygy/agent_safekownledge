@@ -1,40 +1,108 @@
 """Build the side indexes for the Chinese and BM25 keyword modes.
 
-This does not rewrite kb.kb_leaf. Run it again after a leaf reload; until
-then the modes still read the previous tokens.
+This never rewrites kb.kb_leaf. It creates and refills only the three
+decoupled side tables from sql/keyword_modes.sql, from the current
+(``valid = '现行'``) leaves. Run it again after a leaf reload; until then the
+modes still read the previous tokens.
+
+The target database is whatever KINGBASE_DB names, reported back from the
+live connection. Writing to the production database lng_kb is refused unless
+--allow-baseline is passed explicitly.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.keyword_modes.connection import connect_kingbase
-from app.keyword_modes.index_store import build_keyword_mode_index
+from app.keyword_modes.connection import connect_kingbase  # noqa: E402
+from app.keyword_modes.index_store import (  # noqa: E402
+    build_keyword_mode_index,
+    index_snapshot,
+    leaf_snapshot,
+)
+from app.keyword_modes.tokenize import active_cutter_name, bigram_tokens  # noqa: E402
+from scripts.load_guards import guard_kingbase_load  # noqa: E402
+
+INDEX_TABLES = (
+    "kb.kb_leaf_zh_doc",
+    "kb.kb_leaf_bm25_stat",
+    "kb.kb_leaf_bm25_posting",
+)
 
 
-def main() -> int:
-    with connect_kingbase() as connection:
-        written = build_keyword_mode_index(connection)
-    print(
-        json.dumps(
-            {
-                "database": "lng_kb",
-                "tables": [
-                    "kb.kb_leaf_zh_doc",
-                    "kb.kb_leaf_bm25_stat",
-                    "kb.kb_leaf_bm25_posting",
-                ],
-                **written,
-            },
-            ensure_ascii=False,
-        )
+def build(
+    *,
+    allow_baseline: bool = False,
+    cut: Any = None,
+    connection: Any = None,
+) -> dict[str, Any]:
+    """Rebuild the side index and return what changed.
+
+    ``connection`` lets a caller supply an already open write connection; the
+    command line path always opens one with ``readonly=False``.
+    """
+
+    target_db = guard_kingbase_load(allow_baseline=allow_baseline)
+    own_connection = connection is None
+    if own_connection:
+        connection = connect_kingbase(readonly=False)
+    try:
+        before_leaves = leaf_snapshot(connection)
+        before_index = index_snapshot(connection)
+        written = build_keyword_mode_index(connection, cut=cut)
+        # psycopg3 rolls back on close, so the rebuild must be committed here
+        # or the side tables would vanish with the connection.
+        connection.commit()
+        after_index = index_snapshot(connection)
+        after_leaves = leaf_snapshot(connection)
+        live_db = connection.execute("SELECT current_database() AS db").fetchone()
+    finally:
+        if own_connection:
+            connection.close()
+    return {
+        "database": str(live_db["db"]),
+        "guard_database": target_db,
+        "tables": list(INDEX_TABLES),
+        "cutter": "bigram" if cut is bigram_tokens else active_cutter_name(),
+        **written,
+        "index_before": before_index,
+        "index_after": after_index,
+        "kb_leaf_before": before_leaves,
+        "kb_leaf_after": after_leaves,
+        "kb_leaf_unchanged": before_leaves == after_leaves,
+        # The build indexes exactly the valid = '现行' leaves, so both side
+        # tables must hold kb_leaf_current rows even when the database also
+        # carries repealed leaves.
+        "index_matches_current_leaves": after_index["kb_leaf_zh_doc"] == after_leaves["kb_leaf_current"]
+        and after_index["kb_leaf_bm25_stat"] == after_leaves["kb_leaf_current"],
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--allow-baseline",
+        action="store_true",
+        help="允许写入生产库 lng_kb（须同时显式设置 KINGBASE_DB=lng_kb）",
     )
+    parser.add_argument(
+        "--cut",
+        choices=("auto", "bigram"),
+        default="auto",
+        help="auto=有 jieba 用 jieba，否则 bigram；bigram=强制内置 bigram 分词",
+    )
+    args = parser.parse_args(argv)
+    cut = bigram_tokens if args.cut == "bigram" else None
+    payload = build(allow_baseline=args.allow_baseline, cut=cut)
+    print(json.dumps(payload, ensure_ascii=False))
     return 0
 
 
