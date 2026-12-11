@@ -371,7 +371,7 @@ class A2ARouteTest(unittest.TestCase):
             "The specified task ID does not exist or is not accessible",
         )
 
-    def test_channel_payload_errors_and_unregistered_business_template(self) -> None:
+    def test_channel_payload_errors_reject_invalid_and_unsupported_inputs(self) -> None:
         client = self._client(executor=fake_executor)
         legacy = _payload("legacy")
         legacy["message"]["parts"][0]["data"]["schema"] = "lng.station.worker.input/v1"
@@ -389,18 +389,119 @@ class A2ARouteTest(unittest.TestCase):
             (no_business_key, "INVALID_ARGUMENT"),
             (mixed_parts, "INVALID_ARGUMENT"),
             (_payload("blank", question="  "), "INVALID_ARGUMENT"),
+            (_payload("blank-business", business_task_id="   "), "INVALID_ARGUMENT"),
             (attachment, "CONTENT_TYPE_NOT_SUPPORTED"),
-            (_payload("business", business_task_id="business-1"), "UNSUPPORTED_OPERATION"),
         ):
             msg_id = payload["message"]["messageId"]
             with self.subTest(msg_id=msg_id):
                 response = client.post("/message:stream", json=payload, headers=_headers())
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.json()["error"]["details"][0]["reason"], reason)
-                if msg_id == "business":
-                    self.assertIn("registered task-view template", response.json()["error"]["message"])
                 with self.assertRaises(MachineError):
                     self.store.get_by_message(msg_id)
+
+    def test_brain_non_empty_business_task_id_streams_sends_and_continues(self) -> None:
+        business_id = "c8d2f1bb-2e33-4f01-8b22-77d1e3f5a303"
+        client = self._client(executor=fake_executor)
+        brain_stream_body = {
+            "message": {
+                "messageId": f"{business_id}:qa_agent:0",
+                "role": "ROLE_USER",
+                "parts": [
+                    {
+                        "data": {
+                            "schema": "lng.station.channel.input/v1",
+                            "session_id": "sess-brain-001",
+                            "task_id": business_id,
+                            "user_id": "op-1102",
+                            "text": "泄漏风险等级分为几级？分别叫什么？",
+                            "file": [],
+                        },
+                        "mediaType": "application/json",
+                    }
+                ],
+            }
+        }
+        streamed = client.post("/message:stream", json=brain_stream_body, headers=_headers())
+        self.assertEqual(streamed.status_code, 200)
+        self.assertIn("text/event-stream", streamed.headers["content-type"])
+        frames = _frames(streamed.text)
+        self.assertEqual([set(frame) for frame in frames], [{"task"}, {"artifactUpdate"}, {"statusUpdate"}])
+        task_id = frames[0]["task"]["id"]
+        expected_output = {
+            "schema": "lng.station.channel.output/v1",
+            "task_id": business_id,
+            "text": "按原文回答。",
+            "blocks": [{"type": "text", "style": "body", "content": "按原文回答。"}],
+        }
+        self.assertEqual(
+            frames[1]["artifactUpdate"]["artifact"]["parts"],
+            [{"mediaType": "application/json", "data": expected_output}],
+        )
+        self.assertEqual(frames[2]["statusUpdate"]["status"]["state"], "TASK_STATE_COMPLETED")
+        fetched = client.get(f"/tasks/{task_id}", headers=_headers())
+        self.assertEqual(fetched.status_code, 200)
+        self.assertEqual(fetched.json()["artifacts"][0]["parts"][0]["data"], expected_output)
+
+        sent = client.post(
+            "/message:send",
+            json=_payload("msg-biz-send", business_task_id=business_id),
+            headers=_headers(),
+        )
+        self.assertEqual(sent.status_code, 200)
+        sent_task = sent.json()["task"]
+        self.assertEqual(sent_task["status"]["state"], "TASK_STATE_COMPLETED")
+        self.assertEqual(sent_task["artifacts"][-1]["parts"][0]["data"], expected_output)
+
+        calls = {"count": 0}
+
+        def clarify_then_answer(data: dict) -> object:
+            calls["count"] += 1
+            completed = fake_executor(data)
+            if calls["count"] == 1:
+                return type(completed)(
+                    task_outcome=TaskState.INPUT_REQUIRED,
+                    artifact_data={
+                        **completed.artifact_data,
+                        "status": "need_clarify",
+                        "speech": "请补充设备位号。",
+                    },
+                    trace_id=completed.trace_id,
+                    actor=completed.actor,
+                )
+            return completed
+
+        multi_client = self._client(executor=clarify_then_answer)
+        first = multi_client.post(
+            "/message:send",
+            json=_payload("msg-biz-turn-1", business_task_id=business_id, question="那台泵的校验周期是多久？"),
+            headers=_headers(),
+        )
+        self.assertEqual(first.status_code, 200)
+        waiting = first.json()["task"]
+        self.assertEqual(waiting["status"]["state"], "TASK_STATE_INPUT_REQUIRED")
+
+        mismatched = multi_client.post(
+            "/message:send",
+            json=_payload("msg-biz-mismatch", task_id=waiting["id"], business_task_id="other-business-id", question="LNG 储罐"),
+            headers=_headers(),
+        )
+        self.assertEqual(mismatched.status_code, 400)
+        self.assertEqual(mismatched.json()["error"]["details"][0]["reason"], "INVALID_ARGUMENT")
+
+        resumed = multi_client.post(
+            "/message:stream",
+            json=_payload("msg-biz-turn-2", task_id=waiting["id"], business_task_id=business_id, question="LNG 储罐"),
+            headers=_headers(),
+        )
+        self.assertEqual(resumed.status_code, 200)
+        resumed_frames = _frames(resumed.text)
+        self.assertEqual(resumed_frames[0]["task"]["id"], waiting["id"])
+        self.assertEqual(resumed_frames[-1]["statusUpdate"]["status"]["state"], "TASK_STATE_COMPLETED")
+        self.assertEqual(
+            resumed_frames[1]["artifactUpdate"]["artifact"]["parts"][0]["data"],
+            expected_output,
+        )
 
     def test_stream_ignores_return_immediately_and_stops_after_input_required(self) -> None:
         def executor(data: dict) -> object:

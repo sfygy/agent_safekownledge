@@ -5,12 +5,15 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
+from pydantic import ValidationError
+
 from app.a2a.adapter import (
     ChannelFileNotSupported,
     WorkerAdaptation,
     WorkerInputError,
     _accepts_l2_settings,
     adapt_worker,
+    channel_answer,
     channel_to_worker,
 )
 from app.a2a.machine import TaskState
@@ -92,6 +95,30 @@ class ChannelAdapterTest(unittest.TestCase):
             attachment = ChannelInput.model_validate({**self.data, "text": text, "file": files})
             with self.subTest(text=text), self.assertRaises(ChannelFileNotSupported):
                 channel_to_worker(attachment, trace_id="local-trace")
+
+    def test_channel_answer_supports_null_and_non_empty_business_task_id(self) -> None:
+        worker = {"speech": "按原文回答。\n出处：《细则》第1条。"}
+        session_out = channel_answer(worker, business_task_id=None).wire()
+        self.assertEqual(
+            session_out,
+            {
+                "schema": "lng.station.channel.output/v1",
+                "task_id": None,
+                "blocks": [{"type": "text", "style": "body", "content": worker["speech"]}],
+            },
+        )
+        business_out = channel_answer(worker, business_task_id="c8d2f1bb-2e33-4f01-8b22-77d1e3f5a303").wire()
+        self.assertEqual(
+            business_out,
+            {
+                "schema": "lng.station.channel.output/v1",
+                "task_id": "c8d2f1bb-2e33-4f01-8b22-77d1e3f5a303",
+                "text": worker["speech"],
+                "blocks": [{"type": "text", "style": "body", "content": worker["speech"]}],
+            },
+        )
+        with self.assertRaises(ValidationError):
+            channel_answer(worker, business_task_id="   ")
 
 
 class WorkerAdapterTest(unittest.TestCase):

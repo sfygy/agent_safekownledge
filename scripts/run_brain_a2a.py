@@ -135,7 +135,9 @@ def status_text(code: str, status: dict[str, Any], task_id: str, context_id: str
     return data["text"]
 
 
-def output_artifacts(code: str, task: dict[str, Any]) -> list[dict[str, Any]]:
+def output_artifacts(
+    code: str, task: dict[str, Any], *, expected_task_id: str | None = None
+) -> list[dict[str, Any]]:
     artifacts = task.get("artifacts", [])
     _require(code, isinstance(artifacts, list), "artifacts 应为数组")
     seen = set()
@@ -148,8 +150,8 @@ def output_artifacts(code: str, task: dict[str, Any]) -> list[dict[str, Any]]:
         _require(
             code,
             data is not None and data.get("schema") == OUTPUT_SCHEMA
-            and "task_id" in data and data["task_id"] is None and "template" not in data,
-            "会话产物需要单个 channel.output/v1 JSON data Part，且业务 task_id 为 null",
+            and "task_id" in data and data["task_id"] == expected_task_id and "template" not in data,
+            f"产物需要单个 channel.output/v1 JSON data Part，且业务 task_id 为 {expected_task_id!r}",
         )
         assert data is not None
         blocks = data.get("blocks")
@@ -175,11 +177,13 @@ def _task_state(task: dict[str, Any]) -> str:
     return state if isinstance(state, str) else ""
 
 
-def assert_result(code: str, task: dict[str, Any], *, state: str) -> list[dict[str, Any]]:
+def assert_result(
+    code: str, task: dict[str, Any], *, state: str, expected_task_id: str | None = None
+) -> list[dict[str, Any]]:
     _require(code, bool(task.get("id") and task.get("contextId")), "响应缺少 Task ID 或 Context ID")
     actual = _task_state(task)
     _require(code, actual == state, f"预期 {state}，实际 {actual}")
-    artifacts = output_artifacts(code, task)
+    artifacts = output_artifacts(code, task, expected_task_id=expected_task_id)
     text = status_text(code, task["status"], task["id"], task["contextId"])
     if state == "TASK_STATE_COMPLETED":
         _require(code, bool(artifacts), "完成的问答应包含文字产物")
@@ -585,15 +589,30 @@ def run(args: argparse.Namespace) -> int:
             checks[stage] = check_content_type(client)
             stage = "E02"
             checks[stage] = check_missing_task(client)
-            stage = "E04"
-            business = build_channel_message(
-                f"brain-business-{uuid.uuid4()}", args.question, user_id=args.user_id, business_task_id="business-smoke"
-            )
-            rejected = client.request("POST", "/message:send", code=stage, json={"message": business}, headers=client.headers())
-            assert_error(stage, rejected, 400, "UNSUPPORTED_OPERATION", token)
-            checks[stage] = {"business_template_required": 400}
-
             state = STATE_FOR_STATUS[args.expect_status]
+            stage = "E04"
+            business_task_id = "business-smoke"
+            business = build_channel_message(
+                f"brain-business-{uuid.uuid4()}", args.question, user_id=args.user_id, business_task_id=business_task_id
+            )
+            business_task = client.send(business, code=stage)
+            business_artifacts = assert_result(stage, business_task, state=state, expected_task_id=business_task_id)
+            if state == "TASK_STATE_COMPLETED":
+                business_data = _json_data(business_artifacts[-1].get("parts"))
+                _require(
+                    stage,
+                    business_data is not None
+                    and isinstance(business_data.get("text"), str)
+                    and bool(business_data["text"].strip()),
+                    "携带非空业务 task_id 的完成产物应包含非空 text",
+                )
+            checks[stage] = {
+                "task_id": business_task["id"],
+                "business_task_id": business_task_id,
+                "state": state,
+                "artifacts": len(business_artifacts),
+            }
+
             stage = "T04"
             question = build_channel_message(f"brain-send-{uuid.uuid4()}", args.question, user_id=args.user_id)
             sent = client.send(question, code=stage)

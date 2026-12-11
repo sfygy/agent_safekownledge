@@ -192,15 +192,30 @@ class A2AClientAcceptanceTest(unittest.TestCase):
         self.assertEqual(settled.json()["status"]["state"], "TASK_STATE_COMPLETED")
         self.assertEqual(_artifact(settled.json()), text_output("分为三级。"))
 
-    def test_non_null_business_id_requires_a_template(self) -> None:
+    def test_non_null_business_id_completes_and_echoes_task_id(self) -> None:
         client = self._client()
         message = channel_message("business-message", ANSWERED, business_task_id="business-001")
         self.assertNotIn("taskId", message)
         self.assertEqual(message["parts"][0]["data"]["task_id"], "business-001")
+        expected = {
+            "schema": "lng.station.channel.output/v1",
+            "task_id": "business-001",
+            "text": "分为三级。",
+            "blocks": [{"type": "text", "style": "body", "content": "分为三级。"}],
+        }
         with client.open_stream(message) as response:
-            self.assertEqual(response.status_code, 400)
-            response.read()
-            self.assertEqual(response.json()["error"]["details"][0]["reason"], "UNSUPPORTED_OPERATION")
+            self.assertEqual(response.status_code, 200)
+            frames = list(A2AClient.iter_frames(response))
+        self.assertEqual([_event_keys(frame) for frame in frames], [{"task"}, {"artifactUpdate"}, {"statusUpdate"}])
+        self.assertEqual(frames[1]["artifactUpdate"]["artifact"]["parts"][0]["data"], expected)
+        self.assertEqual(frames[2]["statusUpdate"]["status"]["state"], "TASK_STATE_COMPLETED")
+        fetched = client.get_task(frames[0]["task"]["id"])
+        self.assertEqual(fetched.status_code, 200)
+        self.assertEqual(_artifact(fetched.json()), expected)
+
+        sent = client.send(channel_message("business-send", ANSWERED, business_task_id="business-001"))
+        self.assertEqual(sent.status_code, 200)
+        self.assertEqual(_artifact(sent.json()["task"]), expected)
 
     def test_get_recovers_the_task_when_the_client_stops_reading_frames(self) -> None:
         client = self._client()

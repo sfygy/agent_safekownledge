@@ -15,6 +15,7 @@
 | 路由 | 支持部署前缀（`A2A_PUBLIC_URL`），工作台与服务端路径一致 |
 | 状态映射 | `need_delegate` 映射为 `TASK_STATE_INPUT_REQUIRED` 纯文字状态，不返回卡片或选项 |
 | 续跑上下文 | `prior_turn` 续跑：同 Task 内保留历史，补充/澄清沿用原 `taskId`/`contextId` 并换新 `messageId` |
+| 非空业务 `task_id` 兼容 | `LNG-030`：`/message:stream` 与 `/message:send` 放开非空 `channel.task_id`，纯文字 `ChannelOutput` 原样回传 `task_id` 并附 `text` 供大脑 `_from_task` 提取；保留 `task_id=null` 纯会话问答与同 Task 续跑兼容 |
 | 设备控制分流 | `answer_question` 入口先分类再拼接历史；控制意图不再被知识问答历史掩盖 |
 | 工作台 | `web/a2a.html` 修复 404 清空、90 秒滑动租约、SSE 错误展示、`lastChunk` 展示等 |
 | 联调与归档 | `LNG-018` 本地大脑联调完成，`LNG-023` 文档与截图已归档至本目录 |
@@ -72,6 +73,12 @@ A2A 任务、消息和 Artifact 可写入本地 PostgreSQL。`SqliteTaskStore` �
 | 容器 | `lng-postgres`，`postgres:16.15`，`127.0.0.1:5432`，库 `lng_kb`。建表前 `public` 下没有用户表。 |
 | 重启实测 | 临时进程 `127.0.0.1:18765`。`那台泵的校验周期是多久？` 停在 `INPUT_REQUIRED`，状态文案为「无法确定所指的泵，请补充位号或设备类型。」。进程停止后另有一条 channel `WORKING` 任务。第二个进程启动并执行 `recover_interrupted(channel_only=True)` 后，`GET` 仍返回原 `INPUT_REQUIRED` 与原文；`WORKING` 变为 `FAILED`，文案为「任务因服务重启中断」。用原 `taskId`/`contextId` 与新 `messageId` 补充「LNG储罐」后，同一任务进入 `COMPLETED`，日志为 `reason=continued`，消息按 `seq` 保留原问句和补充。测试行已删除，三张表保留。 |
 
+### 3.1.1 LNG-030：大脑非空 `channel.task_id` 兼容性边界
+
+- **入站兼容**：`POST /message:stream` 与 `POST /message:send` 均接收 `lng.station.channel.input/v1` 中非空 `data.task_id`（如大脑传入的业务 UUID），同时保留 `data.task_id=null` 的纯会话问答兼容；缺失 `task_id` 键、空串 `""`、纯空白串及非字符串仍按 `400 INVALID_ARGUMENT` 拒收。
+- **出站口径**：`ChannelOutput`（`lng.station.channel.output/v1`）保持纯文字（仅允许 `type: "text"` 内容块，不输出 `template` 或交互卡片）；`task_id` 原样回传请求值；携带非空 `business_task_id` 时同步填充 `text` 字段（与文字块正文一致），供大脑 `_from_task` 直接提取 `speech` 与文字卡片，避免被 SSE 过程进度句覆盖；`business_task_id=null` 时维持原无 `text` 字段形状。
+- **同 Task 续跑与隔离**：`TASK_STATE_INPUT_REQUIRED` 同 Task 续跑继续兼容缺省 `contextId` 与 `prior_turn` 历史读取；若续跑传入与建任务时不一致的 `data.task_id`，存储层仍以 `business_task_mismatch`（`400 INVALID_ARGUMENT`）拒收。不绕过 L2 Validator、L1 回退与 KingbaseES 现行原文回查红线。
+
 ### 3.2 大脑联调阻塞
 
 待大脑组对齐 [LNG-018 联调反馈](./L2交互搭建后/LNG-018-联调反馈.md) 中记录的 6 项大脑侧问题：
@@ -110,11 +117,13 @@ $env:L2_EXECUTOR_ENABLED = "false"
 $env:MILVUS_URI = "http://127.0.0.1:9"
 ```
 
-定向 pytest（`-B` 不写 .pyc，`-p no:cacheprovider` 不写缓存目录）：
+定向 unittest（本工作树 `.venv` 默认使用标准库 `unittest`，`-B` 不写 `.pyc`）：
 
 ```powershell
-G:\实习工作\lng_fastapi\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider tests/test_query.py tests/test_a2a_prior_and_scope.py tests/test_a2a_store.py tests/test_a2a_postgres_store.py tests/test_a2a_postgres_integration.py tests/test_a2a_adapter.py tests/test_agent_invoke.py tests/test_a2a_page.py tests/test_a2a_routes.py tests/test_a2a_service.py
+G:\实习工作\lng_fastapi-a2a-v1\.venv\Scripts\python.exe -B -m unittest tests.test_a2a_models tests.test_a2a_adapter tests.test_a2a_machine tests.test_a2a_store tests.test_a2a_postgres_store tests.test_a2a_postgres_integration tests.test_a2a_service tests.test_a2a_routes tests.test_a2a_client tests.test_a2a_prior_and_scope tests.test_a2a_page tests.test_brain_a2a_smoke tests.test_l1_a2a_stream tests.test_l2_a2a tests.test_query
 ```
+
+（若目标环境安装了 `pytest`，也可在同等环境变量下以 `-p no:cacheprovider` 运行上述测试文件。）
 
 未设置 `A2A_POSTGRES_TEST_DSN` 时，`tests/test_a2a_postgres_integration.py` 会跳过，不连接数据库。复测本机 `lng-postgres` 时，只在当前进程设置 `A2A_POSTGRES_TEST_DSN`（主机 `127.0.0.1`，端口 `5432`，库 `lng_kb`），不要把口令写入仓库，然后单独执行该文件。检索若会连到 Kingbase，给该进程加上 `PGOPTIONS=-c default_transaction_read_only=on`；A2A 这条 PostgreSQL 连接会在会话内关掉只读。
 

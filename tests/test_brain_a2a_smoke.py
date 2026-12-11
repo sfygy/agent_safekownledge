@@ -199,7 +199,9 @@ class BrainA2ASmokeTest(unittest.TestCase):
         checks = payload["checks"]
         self.assertEqual(checks["T02"]["rejected"], 401)
         self.assertEqual(checks["E01"]["invalid_channel_input"], 400)
-        self.assertEqual(checks["E04"]["business_template_required"], 400)
+        self.assertEqual(checks["E04"]["business_task_id"], "business-smoke")
+        self.assertEqual(checks["E04"]["state"], "TASK_STATE_COMPLETED")
+        self.assertEqual(checks["E04"]["artifacts"], 1)
         self.assertEqual(checks["T04"]["artifacts"], 1)
         self.assertGreater(checks["T05"]["progress_messages"], 0)
         self.assertNotEqual(checks["T04"]["task_id"], checks["T05"]["task_id"])
@@ -218,9 +220,51 @@ class BrainA2ASmokeTest(unittest.TestCase):
     def test_live_independent_smoke_accepts_plain_text_clarification(self) -> None:
         code, payload, text = self._run_independent("--question", "那台泵检修要注意什么？", "--expect-status", "need_clarify")
         self.assertEqual(code, 0, text)
+        self.assertEqual(payload["checks"]["E04"]["business_task_id"], "business-smoke")
+        self.assertEqual(payload["checks"]["E04"]["state"], "TASK_STATE_INPUT_REQUIRED")
+        self.assertEqual(payload["checks"]["E04"]["artifacts"], 0)
         self.assertEqual(payload["checks"]["T04"]["state"], "TASK_STATE_INPUT_REQUIRED")
         self.assertEqual(payload["checks"]["T04"]["artifacts"], 0)
         self.assertEqual(payload["checks"]["T06"]["state"], "TASK_STATE_INPUT_REQUIRED")
+
+    def test_live_brain_payload_with_uuid_task_id_streams_text_and_blocks(self) -> None:
+        business_task_id = "c8d2f1bb-2e33-4f01-8b22-77d1e3f5a303"
+        body = {
+            "message": {
+                "messageId": f"{business_task_id}:qa_agent:0",
+                "role": "ROLE_USER",
+                "parts": [
+                    {
+                        "data": {
+                            "schema": "lng.station.channel.input/v1",
+                            "session_id": "sess-brain-live",
+                            "task_id": business_task_id,
+                            "user_id": "op-1102",
+                            "text": "什么是突发性泄漏？",
+                            "file": [],
+                        },
+                        "mediaType": "application/json",
+                    }
+                ],
+            }
+        }
+        headers = {
+            "A2A-Version": "1.0",
+            "Authorization": f"Bearer {TOKEN}",
+            "Accept": "text/event-stream",
+        }
+        with httpx.Client(base_url=self.base_url, timeout=10, trust_env=False) as http:
+            with http.stream("POST", "/message:stream", json=body, headers=headers) as response:
+                self.assertEqual(response.status_code, 200)
+                frames = list(run_brain_a2a.parse_sse(response, TOKEN))
+        artifact_frames = [frame["artifactUpdate"]["artifact"] for frame in frames if "artifactUpdate" in frame]
+        self.assertEqual(len(artifact_frames), 1)
+        data = artifact_frames[0]["parts"][0]["data"]
+        self.assertEqual(data["schema"], "lng.station.channel.output/v1")
+        self.assertEqual(data["task_id"], business_task_id)
+        self.assertIn("突发性泄漏", data["text"])
+        self.assertEqual(data["blocks"], [{"type": "text", "style": "body", "content": data["text"]}])
+        self.assertEqual(frames[-1]["statusUpdate"]["status"]["state"], "TASK_STATE_COMPLETED")
 
     def test_live_repository_client_smoke_passes(self) -> None:
         with patch.dict("os.environ", {"A2A_BEARER_TOKEN": TOKEN}):
