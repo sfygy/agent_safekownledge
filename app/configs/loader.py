@@ -158,5 +158,8 @@ def load_leaf_splitter_config(path: Path | None = None) -> LeafSplitterConfig:
 def clear_config_cache() -> None:
     """Forget cached configuration so tests can reload or switch paths."""
 
+    from app.configs.question_rules import _question_rules_config
+
     _agent_card_config.cache_clear()
     _leaf_splitter_config.cache_clear()
+    _question_rules_config.cache_clear()

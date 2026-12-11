@@ -12,12 +12,15 @@ from app.config import Settings
 from app.configs import (
     CONFIG_DIR,
     LEAF_SPLITTER_FILE,
+    QUESTION_RULES_FILE,
     AgentCardConfig,
     ConfigError,
     LeafSplitterConfig,
+    QuestionRulesConfig,
     clear_config_cache,
     load_agent_card_config,
     load_leaf_splitter_config,
+    load_question_rules_config,
 )
 
 EXPECTED_CARD = {
@@ -323,6 +326,208 @@ class LeafSplitterConfigTest(unittest.TestCase):
         clear_config_cache()
         self.assertEqual(load_leaf_splitter_config(path).doc_name, "修订细则")
         self.assertEqual(load_leaf_splitter_config().doc_name, "国家管网集团站场设备设施泄漏管理细则")
+
+
+VALID_RULES_YAML = """
+entities:
+  work_types: ["动火"]
+  equipment: ["阀门"]
+  hazards: ["泄漏"]
+  posts: ["站长"]
+  areas: ["储罐区"]
+  env_conditions: ["雷雨"]
+  clarify_equipment: ["流量计"]
+  equipment_catalog:
+    - {id: "equipment-type:valve", label: "阀门", aliases: ["阀门"]}
+  unspecified_card: {id: "equipment-type:unspecified", label: "请补充位号或设备类型"}
+reading:
+  compound_cues: ["什么"]
+  false_negation: ["能不能"]
+  negative_markers: ["不能"]
+  asks_for_conditions: ["什么情况下"]
+  premise_cues: ["是不是"]
+  procedure_cues: ["怎么办"]
+  ventilation_absent: ["没有强制通风设施"]
+  ventilation_present: "具有强制通风设施"
+paths:
+  path3_mode:
+    条款规定类: "recall_only"
+    数值参数类: "recall_only"
+    流程步骤类: "required"
+    职责归属类: "optional"
+    是否判定类: "optional"
+    概念原理类: "required"
+    比较差异类: "required"
+    查找定位类: "optional"
+    物料设备属性类: "recall_only"
+    案例经验类: "required"
+  path1_never: ["概念原理类"]
+  path1_always: ["职责归属类"]
+intent:
+  emergency_markers: ["着火"]
+  realtime_markers: ["现在"]
+  knowledge_cues: ["如何"]
+  opening_question_cues: ["谁"]
+  full_question_cues: ["？"]
+  equipment_hints: ["阀门"]
+  out_of_scope_speech:
+    emergency: "这个问题交给应急处置。"
+    realtime_query: "这个问题交给实时或统计查询。"
+    equipment_control: "本轮问题超出安全知识问答范围。"
+question_types:
+  - {type: "案例经验类", markers: ["案例"]}
+  - {type: "比较差异类", markers: ["区别"]}
+  - {type: "查找定位类", markers: ["哪一条"]}
+  - {type: "职责归属类", markers: ["职责"]}
+  - {type: "是否判定类", markers: ["能否"]}
+  - {type: "数值参数类", markers: ["多少"]}
+  - {type: "流程步骤类", markers: ["步骤"]}
+  - {type: "物料设备属性类", markers: ["材质"]}
+  - {type: "概念原理类", markers: ["什么是"]}
+selection:
+  exclusive_leaf_types:
+    概念原理类: ["definition"]
+  boost_leaf_types:
+    流程步骤类: ["step"]
+  vector_recall_only: ["条款规定类", "数值参数类", "物料设备属性类"]
+  max_citations: 5
+  strong_keyword_score: 15
+  recall_floor: 8
+"""
+
+
+class QuestionRulesConfigTest(unittest.TestCase):
+    def setUp(self) -> None:
+        clear_config_cache()
+        self.addCleanup(clear_config_cache)
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+
+    def _write(self, text: str, name: str = "question_rules.yaml") -> Path:
+        path = self.tmp / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_default_file_keeps_the_previous_rule_data(self) -> None:
+        from app.query import (
+            _OUT_OF_SCOPE_SPEECH,
+            _QUESTION_TYPE_RULES,
+            _RECALL_FLOOR,
+            _STRONG_KEYWORD_SCORE,
+            _VECTOR_RECALL_ONLY,
+            MAX_CITATIONS,
+        )
+        from app.question_pipeline import _EQUIPMENT_CATALOG, _PATH3_MODE, _WORK_TYPES
+
+        self.assertTrue((CONFIG_DIR / QUESTION_RULES_FILE).is_file())
+        config = load_question_rules_config()
+        self.assertIsInstance(config, QuestionRulesConfig)
+        self.assertEqual(tuple(config.entities.work_types), _WORK_TYPES)
+        self.assertEqual(len(config.entities.env_conditions), 22)
+        self.assertEqual(
+            tuple((item.id, item.label, tuple(item.aliases)) for item in config.entities.equipment_catalog),
+            _EQUIPMENT_CATALOG,
+        )
+        self.assertEqual(
+            config.entities.unspecified_card.model_dump(),
+            {"id": "equipment-type:unspecified", "label": "请补充位号或设备类型"},
+        )
+        self.assertEqual(dict(config.paths.path3_mode), _PATH3_MODE)
+        self.assertEqual(len(config.question_types), 9)
+        self.assertEqual(
+            tuple((rule.type, tuple(rule.markers)) for rule in config.question_types),
+            _QUESTION_TYPE_RULES,
+        )
+        self.assertEqual(dict(config.intent.out_of_scope_speech), _OUT_OF_SCOPE_SPEECH)
+        self.assertEqual(frozenset(config.selection.vector_recall_only), _VECTOR_RECALL_ONLY)
+        self.assertEqual(config.selection.max_citations, MAX_CITATIONS)
+        self.assertEqual(config.selection.strong_keyword_score, _STRONG_KEYWORD_SCORE)
+        self.assertEqual(config.selection.recall_floor, _RECALL_FLOOR)
+
+    def test_missing_file_reports_its_path(self) -> None:
+        missing = self.tmp / "missing.yaml"
+        with self.assertRaises(ConfigError) as caught:
+            load_question_rules_config(missing)
+        self.assertIn("配置文件不存在", str(caught.exception))
+        self.assertIn(str(missing), str(caught.exception))
+
+    def test_invalid_yaml_and_non_mapping_document_are_rejected(self) -> None:
+        broken = self._write('entities: "未闭合\nreading: [\n', name="broken.yaml")
+        with self.assertRaises(ConfigError) as caught:
+            load_question_rules_config(broken)
+        self.assertIn("YAML 语法错误", str(caught.exception))
+
+        listing = self._write("- entities\n- reading\n", name="listing.yaml")
+        with self.assertRaises(ConfigError) as caught:
+            load_question_rules_config(listing)
+        self.assertIn("顶层必须是映射", str(caught.exception))
+
+    def test_missing_required_field_is_rejected(self) -> None:
+        for field, line in (
+            ("entities", "entities:\n"),
+            ("hazards", '  hazards: ["泄漏"]\n'),
+            ("reading", "reading:\n"),
+            ("paths", "paths:\n"),
+            ("intent", "intent:\n"),
+            ("question_types", "question_types:\n"),
+            ("selection", "selection:\n"),
+            ("recall_floor", "  recall_floor: 8\n"),
+        ):
+            if field in {"entities", "reading", "paths", "intent", "question_types", "selection"}:
+                kept: list[str] = []
+                skipping = False
+                for raw in VALID_RULES_YAML.splitlines(keepends=True):
+                    if raw.startswith(f"{field}:"):
+                        skipping = True
+                        continue
+                    if skipping and (raw.startswith(" ") or not raw.strip()):
+                        continue
+                    skipping = False
+                    kept.append(raw)
+                text = "".join(kept)
+            else:
+                text = VALID_RULES_YAML.replace(line, "")
+            path = self._write(text, name=f"missing_{field}.yaml")
+            with self.subTest(field=field), self.assertRaises(ConfigError) as caught:
+                load_question_rules_config(path)
+            self.assertIn("字段校验失败", str(caught.exception))
+            self.assertIn(field, str(caught.exception))
+
+    def test_unknown_field_blank_term_and_bad_value_are_rejected(self) -> None:
+        cases = {
+            "extra.yaml": VALID_RULES_YAML + 'bearer_token: "secret"\n',
+            "blank.yaml": VALID_RULES_YAML.replace('work_types: ["动火"]', 'work_types: ["动火", " "]'),
+            "empty.yaml": VALID_RULES_YAML.replace('hazards: ["泄漏"]', "hazards: []"),
+            "mode.yaml": VALID_RULES_YAML.replace('条款规定类: "recall_only"', '条款规定类: "maybe"'),
+            "type.yaml": VALID_RULES_YAML.replace('path1_never: ["概念原理类"]', 'path1_never: ["未知题型"]'),
+            "recall.yaml": VALID_RULES_YAML.replace(
+                'vector_recall_only: ["条款规定类", "数值参数类", "物料设备属性类"]',
+                'vector_recall_only: ["条款规定类", "物料设备属性类"]',
+            ),
+            "limit.yaml": VALID_RULES_YAML.replace("max_citations: 5", "max_citations: 0"),
+            "ten.yaml": VALID_RULES_YAML.replace('  - {type: "概念原理类", markers: ["什么是"]}\n', ""),
+        }
+        for name, text in cases.items():
+            path = self._write(text, name=name)
+            with self.subTest(case=name), self.assertRaises(ConfigError) as caught:
+                load_question_rules_config(path)
+            self.assertIn("字段校验失败", str(caught.exception))
+            self.assertIn(str(path), str(caught.exception))
+
+    def test_custom_path_is_cached_until_the_cache_is_cleared(self) -> None:
+        path = self._write(VALID_RULES_YAML)
+        first = load_question_rules_config(path)
+        self.assertEqual(first.entities.work_types, ["动火"])
+        self.assertEqual(first.selection.recall_floor, 8)
+
+        path.write_text(VALID_RULES_YAML.replace("recall_floor: 8", "recall_floor: 12"), encoding="utf-8")
+        self.assertIs(load_question_rules_config(path), first)
+        self.assertEqual(load_question_rules_config().selection.recall_floor, 8)
+
+        clear_config_cache()
+        self.assertEqual(load_question_rules_config(path).selection.recall_floor, 12)
+        self.assertEqual(load_question_rules_config().selection.recall_floor, 8)
 
 
 if __name__ == "__main__":

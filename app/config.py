@@ -6,6 +6,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.env import _bool_env, _float_env, _int_env, _load_dotenv, _text_env
+
 
 # L2 is an optional knowledge route: disabled by default so the deterministic
 # L1 graph handles queries unless explicitly opted in via L2_PLANNER_ENABLED=true
@@ -44,22 +46,6 @@ DEFAULT_CONCEPT_EXCLUSIVE_MODE = "prefer"
 # LNG_VECTOR_GATE_MODE: strict | threshold
 DEFAULT_VECTOR_GATE_MODE = "threshold"
 DEFAULT_VECTOR_MIN_SCORE = 0.75
-
-
-def _load_dotenv(path: Path) -> None:
-    """Load simple KEY=VALUE entries without exposing values in logs."""
-
-    if not path.exists():
-        return
-
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip().strip('"').strip("'")
-        os.environ.setdefault(key, value)
 
 
 @dataclass(frozen=True)
@@ -204,33 +190,3 @@ def _a2a_sqlite_path(root: Path) -> Path:
     if configured.is_absolute():
         return configured
     return root / configured
-
-
-def _text_env(name: str) -> str:
-    return os.getenv(name, "").strip()
-
-
-def _int_env(name: str, default: int) -> int:
-    raw = os.getenv(name)
-    if raw is None or raw == "":
-        return default
-    return int(raw)
-
-
-def _float_env(name: str, default: float) -> float:
-    raw = os.getenv(name)
-    if raw is None or raw == "":
-        return default
-    return float(raw)
-
-
-def _bool_env(name: str, default: bool) -> bool:
-    raw = os.getenv(name)
-    if raw is None or raw == "":
-        return default
-    normalized = raw.strip().lower()
-    if normalized in {"1", "true", "yes", "on"}:
-        return True
-    if normalized in {"0", "false", "no", "off"}:
-        return False
-    raise ValueError(f"{name} 必须是布尔值")

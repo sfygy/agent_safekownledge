@@ -37,7 +37,7 @@
 | `client.py` | `A2AClient` 与渠道消息构造 |
 | `card.py` | 从 `app/configs/agent_card.yaml` 组装名片 |
 
-`app/configs/`：`loader.py`（YAML + Pydantic 校验 + 缓存）、`agent_card.yaml`、`leaf_splitter.yaml`、`__init__.py`。
+`app/configs/`：`loader.py`（YAML + Pydantic 校验 + 缓存）、`question_rules.py`（问题规则模型与加载）、`agent_card.yaml`、`leaf_splitter.yaml`、`question_rules.yaml`、`__init__.py`。
 
 ## 第 2 批之后的结构
 
@@ -56,13 +56,26 @@
 | `app/l2/models/` | `contracts.py`、`plan.py`、`facts.py`、`redaction.py`、`payloads.py` |
 | `app/l2/observer/` | `observation.py`、`paths.py`、`observer.py` |
 | `app/keyword_modes/filters.py` | 关键词检索 layer 1：结构化过滤与 SQL 谓词 |
+| `app/keyword_modes/index_audit.py` | 侧表构建前后的只读快照（`leaf_snapshot`、`index_snapshot`） |
+
+## 第 3 批之后的结构
+
+| 模块 | 职责 |
+| --- | --- |
+| `app/question_pipeline/` | `rules.py`（YAML 规则数据）、`entities.py`、`decomposer.py`、`classifiers.py`、`path_router.py`、`planner.py` |
+| `app/retrieval/` | `connection.py`、`leaves.py`、`keyword_search.py`、`layered_modes.py`、`vector_search.py` |
+| `app/agent_graph/` | `state.py`、`nodes.py`、`paths.py`、`graph.py` |
+| `app/query/` | `rules.py`、`switches.py`、`intent.py`、`question_types.py`、`vector_gate.py`、`ranking.py`、`selection.py`、`composer.py`、`context.py`、`semantics.py`、`preflight.py`、`graph_bridge.py`、`compound.py`、`parts.py`、`l2_abort.py`、`l2_attempts.py`、`l2_planning.py`、`l2_plan_parse.py`、`l2_execution.py`、`orchestrator.py` |
+| `app/knowledge_routes.py` | 知识、叶子、Milvus 管理与入库路由（`APIRouter`） |
+| `app/env.py` | 进程环境变量与 `.env` 读取 |
+| `app/ingest_store.py` | 入库的 Kingbase 写入语句 |
 
 ## 验收
 
 ```powershell
-# 行数门禁
-G:\实习工作\lng_fastapi\.venv\Scripts\python.exe -B -X utf8 -c "import pathlib; bad=[(len(p.read_text(encoding='utf-8').splitlines()), p.as_posix()) for d in ('app/configs','app/a2a','app/leaf_splitter','app/l2','app/keyword_modes') for p in pathlib.Path(d).rglob('*.py') if len(p.read_text(encoding='utf-8').splitlines())>220]; print(bad or 'OK')"
+# 行数门禁：app/ 下不得有超过 220 行的文件
+G:\实习工作\lng_fastapi\.venv\Scripts\python.exe -B -X utf8 -c "import pathlib; bad=[(len(p.read_text(encoding='utf-8').splitlines()), p.as_posix()) for p in pathlib.Path('app').rglob('*.py') if len(p.read_text(encoding='utf-8').splitlines())>220]; print(bad or 'OK')"
 
 # 全量脱机单测
-G:\实习工作\lng_fastapi\.venv\Scripts\python.exe -B -X utf8 -m pytest -p no:cacheprovider -q --ignore=tests/test_g1_data_contract.py
+G:\实习工作\lng_fastapi\.venv\Scripts\python.exe -B -X utf8 -m pytest -p no:cacheprovider -q --ignore=tests/test_g1_data_contract.py --deselect tests/test_a2a_postgres_integration.py
 ```

@@ -12,10 +12,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
-from psycopg.types.json import Json
-
+from app.ingest_store import count_leaves, insert_batch, upsert_document, upsert_leaves
 from app.leaf_schema import LEAF_FIELDS, validate_leaf_record
 from app.storage_mapping import MILVUS_COLLECTION, MILVUS_PRIMARY_KEY, MILVUS_VECTOR_FIELD
 
@@ -122,24 +120,6 @@ def _read_review_status(path: Path) -> dict[str, str]:
         workbook.close()
 
 
-def _leaf_row(record: dict[str, Any]) -> tuple[Any, ...]:
-    rendered: list[Any] = []
-    for name in LEAF_FIELDS:
-        value = record[name]
-        rendered.append(Json(value) if name == "ontology_refs" else value)
-    return tuple(rendered)
-
-
-def _upsert_sql() -> str:
-    columns = ", ".join(LEAF_FIELDS)
-    placeholders = ", ".join(["%s"] * len(LEAF_FIELDS))
-    assignments = ", ".join(f"{name} = EXCLUDED.{name}" for name in LEAF_FIELDS if name != "leaf_id")
-    return (
-        f"INSERT INTO kb.kb_leaf ({columns}) VALUES ({placeholders}) "
-        f"ON CONFLICT (leaf_id) DO UPDATE SET {assignments}"
-    )
-
-
 def ingest_reviewed(
     leaves_path: Path | None = None,
     review_path: Path | None = None,
@@ -166,41 +146,10 @@ def ingest_reviewed(
         plan = plan_ingest(records, review_status, existing)
         to_write = plan.inserted + plan.updated
         if to_write:
-            connection.execute(
-                """
-                INSERT INTO kb.kb_document (doc_id, doc_name, level, valid, source_sha256, page_count)
-                VALUES (%s, %s, %s, %s, %s, %s)
-                ON CONFLICT (doc_id) DO UPDATE SET
-                    doc_name = EXCLUDED.doc_name,
-                    level = EXCLUDED.level,
-                    valid = EXCLUDED.valid,
-                    source_sha256 = EXCLUDED.source_sha256,
-                    page_count = EXCLUDED.page_count
-                """,
-                (
-                    source["doc_id"],
-                    source["doc_name"],
-                    source["level"],
-                    source["valid"],
-                    source["sha256"],
-                    int(source["pages"]),
-                ),
-            )
-            connection.execute(
-                """
-                INSERT INTO kb.kb_ingest_batch (batch_id, doc_id, leaf_count, source_file)
-                VALUES (%s, %s, %s, %s)
-                """,
-                (
-                    f"batch-{uuid4().hex[:12]}",
-                    source["doc_id"],
-                    plan.approved_count,
-                    str(leaves_file.relative_to(PROJECT_ROOT)),
-                ),
-            )
-        if to_write:
-            connection.executemany(_upsert_sql(), [_leaf_row(record) for record in to_write])
-        leaf_count = connection.execute("SELECT count(*) AS n FROM kb.kb_leaf").fetchone()["n"]
+            upsert_document(connection, source)
+            insert_batch(connection, source, plan.approved_count, str(leaves_file.relative_to(PROJECT_ROOT)))
+            upsert_leaves(connection, to_write)
+        leaf_count = count_leaves(connection)
         connection.commit()
 
     milvus_upserted = 0

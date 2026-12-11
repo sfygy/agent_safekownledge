@@ -492,8 +492,13 @@ class R07A02L02TimeoutsAndRetryTest(unittest.TestCase):
 
 class R14NoDockerExecFallbackTest(unittest.TestCase):
     def test_source_files_have_no_docker_exec_password_fallback(self) -> None:
-        for rel in ("app/retrieval.py", "app/keyword_modes/connection.py"):
-            source = (ROOT / rel).read_text(encoding="utf-8")
+        # app/retrieval.py is now the app/retrieval/ package; every file in it
+        # is scanned, so the check covers more source than the single module did.
+        sources = sorted((ROOT / "app" / "retrieval").rglob("*.py"))
+        sources.append(ROOT / "app" / "keyword_modes" / "connection.py")
+        self.assertGreaterEqual(len(sources), 2)
+        for path in sources:
+            source = path.read_text(encoding="utf-8")
             self.assertNotIn("docker", source)
             self.assertNotIn("subprocess", source)
 
