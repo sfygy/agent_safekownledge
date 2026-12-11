@@ -141,8 +141,6 @@ class TaskService:
             raise ServiceError("content_type_not_supported") from exc
         except (ValidationError, WorkerInputError) as exc:
             raise ServiceError("invalid_argument") from exc
-        if channel.task_id is not None:
-            raise ServiceError("business_template_required", message.taskId)
 
         body = message.model_dump(mode="json", exclude_none=True)
         body["parts"][0]["data"] = channel.model_dump(mode="json", by_alias=True)

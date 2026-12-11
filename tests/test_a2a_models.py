@@ -321,6 +321,12 @@ class ProtocolModelTest(unittest.TestCase):
     def test_artifact_enforces_one_full_text_only_channel_output(self) -> None:
         data = text_output("按原文回答。")
         part = {"data": data, "mediaType": "application/json"}
+        business_data = {**data, "task_id": "business-1", "text": "按原文回答。"}
+        business_artifact = Artifact.model_validate(
+            {"artifactId": "art-biz", "parts": [{"data": business_data, "mediaType": "application/json"}]}
+        )
+        self.assertEqual(wire_dump(business_artifact)["parts"][0]["data"], business_data)
+
         invalid_parts = [
             [],
             [part, part],
@@ -329,7 +335,9 @@ class ProtocolModelTest(unittest.TestCase):
             [{**part, "data": {**data, "schema": "lng.station.worker.output/v1"}}],
             [{**part, "data": {**data, "blocks": [{"type": "confirm", "content": "旧选项"}]}}],
             [{**part, "data": {**data, "blocks": [{"style": "body", "content": "缺少 type"}]}}],
-            [{**part, "data": {**data, "task_id": "business-1"}}],
+            [{**part, "data": {**data, "task_id": ""}}],
+            [{**part, "data": {**data, "task_id": "   "}}],
+            [{**part, "data": {**data, "task_id": 42}}],
             [{**part, "data": {"schema": data["schema"], "blocks": data["blocks"]}}],
         ]
         for parts in invalid_parts:

@@ -123,3 +123,28 @@ class TaskServiceTest(unittest.TestCase):
         self.assertNotIn("secret", str(view.artifacts))
         self.assertEqual(service.as_task(view).status.message.parts[0].data, {"text": "这一步没有完成。"})
         self.assertEqual(service.as_task(view).artifacts, [])
+
+    def test_non_empty_business_task_id_echoes_task_id_and_text_in_channel_output(self) -> None:
+        business_id = "c8d2f1bb-2e33-4f01-8b22-77d1e3f5a303"
+        request = SendMessageRequest.model_validate(
+            {
+                "message": channel_message(
+                    "msg-biz-1",
+                    "什么是逸散性泄漏？",
+                    business_task_id=business_id,
+                    session_id="sess-brain-1",
+                )
+            }
+        )
+        submission = self.service.submit(request)
+        self.assertTrue(submission.execute)
+        self.assertEqual(submission.view.business_task_id, business_id)
+        view = self.service.run(submission.view.id, submission.data)
+        self.assertEqual(view.state, TaskState.COMPLETED)
+        expected = {
+            "schema": "lng.station.channel.output/v1",
+            "task_id": business_id,
+            "text": "按原文回答。",
+            "blocks": [{"type": "text", "style": "body", "content": "按原文回答。"}],
+        }
+        self.assertEqual(self.service.as_task(view).wire()["artifacts"][-1]["parts"][0]["data"], expected)

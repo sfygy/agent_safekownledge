@@ -65,14 +65,20 @@ class TextBlock(BaseModel):
 
 
 class ChannelOutput(BaseModel):
-    """Text results for the session Q&A profile with no registered task-view template."""
+    """Text results for the station channel Q&A profile."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     schema_id: Literal["lng.station.channel.output/v1"] = Field(alias="schema")
-    task_id: None
+    task_id: str | None = Field(min_length=1)
     text: str | None = None
     blocks: list[TextBlock] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def non_blank_task_id(self) -> ChannelOutput:
+        if self.task_id is not None and not self.task_id.strip():
+            raise ValueError("非空 task_id 必须包含有效字符")
+        return self
 
     def wire(self) -> dict[str, Any]:
         data = self.model_dump(mode="json", by_alias=True, exclude_none=True)

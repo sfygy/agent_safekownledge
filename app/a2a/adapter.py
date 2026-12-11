@@ -114,12 +114,12 @@ def validate_worker_input(data: Mapping[str, Any]) -> tuple[str | None, dict[str
 def channel_answer(worker: Mapping[str, Any], *, business_task_id: str | None) -> ChannelOutput:
     """Use the worker's rendered answer, including its verified source lines."""
 
-    if business_task_id is not None:
-        raise ValueError("办理业务任务需要登记任务视图模板")
+    speech = worker["speech"]
     return ChannelOutput(
         schema=CHANNEL_OUTPUT_SCHEMA,
         task_id=business_task_id,
-        blocks=[TextBlock(type="text", style="body", content=worker["speech"])],
+        text=speech if business_task_id is not None else None,
+        blocks=[TextBlock(type="text", style="body", content=speech)],
     )
 
 
