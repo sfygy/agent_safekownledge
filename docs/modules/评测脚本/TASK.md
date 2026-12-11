@@ -1,12 +1,12 @@
 # 评测脚本接手说明
 
-后续 Agent 只读本文件和本层文档即可接手，不必依赖聊天记录。当前状态：阶段 A 第一刀已验收并合入 `main`；阶段 B 阶段 1（`LNG-034`）已完成本地提交，**未推送**；第 2 步 `LNG-035` 尚未开派。
+后续 Agent 只读本文件和本层文档即可接手，不必依赖聊天记录。当前状态：阶段 A 第一刀已验收并合入 `main`；阶段 B 阶段 1（`LNG-034`）与阶段 2（`LNG-035`）都已完成本地提交，**未推送**；`LNG-035` 合回 `main` 前仍需 Claude Code 独立交叉审查。
 
 ## 分支基线
 
 - 工作树：`G:/orca/workspaces/lng_fastapi/retrieval-foundation-engine`
 - 分支：`ygysf/retrieval-foundation-engine`
-- 基线：`bd5821dcf679bd79d2739623c1eadbbeddcdd72e`（`main`）
+- 基线：`bd5821dcf679bd79d2739623c1eadbbeddcdd72e`（`main`）；`LNG-035` 的起点是 `LNG-034` 的 `acb283b6f5886ffd910b254cb0c58a205cff4171`
 - 归属：LNG-012 / 事项 14
 - 主工作树 `G:\实习工作\lng_fastapi` 保持 `main` @ `bd5821d`，不要改它，也不要 `git push`
 
@@ -37,10 +37,20 @@
 
 这组数字**只代表 `--l2-mode off` 的检索命中**。它不是回答正确率，也不能外推成生产默认 L2 开启已经验证。
 
+`LNG-035` 在同一口径下把 `hit@5` 提到：
+
+| 档位 | recall 8 | recall 12 | qggw02062（r8 / r12） |
+| --- | ---: | ---: | --- |
+| Arm A 复现（`LNG-034 @ acb283b`） | 777 | 784 | 40/57、40/57 |
+| Final Default（BM25 关键词 + RRF + 概念题 prefer + 向量门控 0.75） | 844 | 843 | 52/57、50/57 |
+
+消融矩阵、逐题增益 / 回归与 zh 模式诊断见 [知识检索评测/lng-035/](知识检索评测/lng-035/README.md)。
+
 ## 当前实库状态
 
 - `lng_kb_eval`：903 条，892 `clause` + 11 `definition`，`valid` 全为 `现行`，约束 `uq_kb_leaf_doc_id_locator`。
 - `clause_chunks_eval`：903 条，纯 `text` 向量（Arm B 已回滚）。
+- 侧索引（只在本评测库建）：`kb.kb_leaf_zh_doc` 903、`kb.kb_leaf_bm25_stat` 903、`kb.kb_leaf_bm25_posting` 85488 行（覆盖 903 个 `leaf_id`），分词器为内置 bigram；`kb.kb_leaf` 的 903 条与三个约束建前建后一致。
 - 重载前备份：`C:\Users\10650\AppData\Local\Temp\lng034_eval\backup_before\`。恢复脚本在同目录的 `tools\`。
 
 ## 必须守住的红线
@@ -51,6 +61,7 @@
 - 不写生产库 `lng_kb`，不写生产集合。评测进程使用只读事务（`PGOPTIONS=-c default_transaction_read_only=on`），并拒绝库名 `lng_kb`。
 - 不把明文密码、Token、API Key 或数据库连接串写入仓库。凭据只留在主工作树本机 `.env`，由脚本在进程内读取。
 - 不执行 `scripts/import_lng_kb_eval.ps1`，它会把评测库覆盖成 105 条基线。
+- 侧索引只允许建在评测库。`scripts/build_keyword_mode_index.py` 指向 `lng_kb` 会直接退出，除非人工 `--allow-baseline` 且显式 `KINGBASE_DB=lng_kb`；本次没有对生产库建索引。
 
 ## 已知保留项
 
@@ -67,13 +78,23 @@
 - `question_types` 仍是转换时写死的 `条款规定类`。
 - `tests/test_g1_data_contract.py` 的 2 项失败是既有问题：它读被 gitignore 的 `处理文件lng_kb/`，该目录不在工作树里。
 
+来自 `LNG-035`：
+
+- 默认关键词引擎是 BM25，依赖侧索引。目标库没有索引时自动退化为 legacy 打分，不会崩，但没有 BM25 收益；叶子重载后必须重建索引。
+- 引用精确率从 `0.2149 / 0.2168` 降到 `0.1992 / 0.1984`，原因是 RRF 去掉 strong 截断后每题引用从 `4.23` 条升到 `4.95` 条，属机械性变化。
+- `LNG_KEYWORD_MODE=zh` 保留为可切换模式但不默认（`hit@5` `560 / 621`，是排序问题不是召回问题）。`LNG_FUSION_KEEP_RATIO`、`LNG_KEYWORD_STRUCTURED` 默认关闭，打开都有回退。
+- 延迟不能跨臂比较：命中完全相同的三个臂延迟相差一倍以上，机器可用内存约 2.5 GB。
+- 合回 `main` 前仍需 Claude Code 独立交叉审查。
+
 ## 后续待排期（暂停）
 
 等负责人后续指令后再开派，现在不要自行开工：
 
-1. `LNG-035`：换检索引擎；修概念题 exclusive 过滤；`question_type` 守卫、`classify_v2` 分流例外、分词与长度归一化、`scope=v2`、复合问诊断透传。
+1. `LNG-035` 剩余项（审查后再排）：`question_type` 守卫、`classify_v2` 分流例外、分词与长度归一化、`scope=v2`、复合问诊断透传。
 2. 补跑默认 L2 开启对照。
 3. 回答正确率人工抽测。
+4. 未见文档盲测与拒答题实跑（方案见 [知识检索评测/lng-035/未见文档盲测与拒答题验证方案.md](知识检索评测/lng-035/未见文档盲测与拒答题验证方案.md)，尚未执行）。
+5. 生产库 `lng_kb` 是否建侧索引，需要负责人决定，本次未做。
 
 ## 验收命令
 
@@ -83,6 +104,12 @@
 
 ```text
 python -m pytest tests/test_convert_team_chunks.py tests/test_load_eval_documents.py tests/test_load_milvus_vectors.py tests/test_load_kb_sql.py tests/test_loader_guards.py -q
+```
+
+检索引擎定向单测（不连库）：
+
+```text
+python -m pytest tests/test_fusion.py tests/test_retrieval_keyword_mode.py tests/test_keyword_modes.py tests/test_query.py -q
 ```
 
 全量脱机单测：
@@ -95,6 +122,12 @@ python -m pytest -q --deselect tests/test_a2a_postgres_integration.py
 
 ```text
 python scripts/run_lng_kb_eval_fresh.py --fresh --l2-mode off --recall-limits 8 12 --out <本地新目录>
+```
+
+建侧索引（会写 `lng_kb_eval` 的三张解耦表，不改 `kb.kb_leaf`；先设 `KINGBASE_DB=lng_kb_eval`，写口令用环境变量 `KINGBASE_PASSWORD` 提供，不进仓库）：
+
+```text
+python scripts/build_keyword_mode_index.py --cut bigram
 ```
 
 提交前另跑 `git diff --check`，确认没有空白错误。

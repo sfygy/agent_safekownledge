@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from app.query import (
     answer_from_hits,
@@ -13,9 +16,21 @@ from app.query import (
     filter_vector_hits,
     get_last_select_diagnostics,
     has_numeric_expression,
+    merge_hits,
     select_citations,
     unquoted_residue,
 )
+
+
+# The switches that reproduce the pre-LNG-035 answer assembly. Tests that
+# verify those mechanisms pin them so the new defaults do not change what
+# they assert. The new defaults are covered by RetrievalEngineSwitchTest.
+LEGACY_SWITCHES = {
+    "LNG_KEYWORD_MODE": "legacy",
+    "LNG_FUSION_MODE": "legacy",
+    "LNG_CONCEPT_EXCLUSIVE_MODE": "exclusive",
+    "LNG_VECTOR_GATE_MODE": "strict",
+}
 
 
 def leaf(**overrides: object) -> dict[str, object]:
@@ -40,6 +55,13 @@ def leaf(**overrides: object) -> dict[str, object]:
 
 
 class AnswerAssemblyTest(unittest.TestCase):
+    """The pre-LNG-035 mechanisms, with the legacy engine switches pinned."""
+
+    def setUp(self) -> None:
+        legacy = patch.dict(os.environ, LEGACY_SWITCHES, clear=False)
+        legacy.start()
+        self.addCleanup(legacy.stop)
+
     def test_speech_quotes_obligation_words(self) -> None:
         result = answer_from_hits("能不能超温", [leaf()], [])
         speech = result["speech"]
@@ -757,6 +779,181 @@ class PriorTurnAndControlScopeTest(unittest.TestCase):
             {"user_texts": ["LNG储罐的安全阀校验周期是多久？"]},
         )
         self.assertEqual(standalone, "谁负责审批")
+
+
+class CitationModuleSplitTest(unittest.TestCase):
+    """The citation layer moved to app.citations without breaking app.query."""
+
+    def test_moved_names_are_still_importable_from_app_query(self) -> None:
+        import app.citations as citations
+        import app.query as query
+
+        for name in (
+            "find_conflicts",
+            "compose_speech",
+            "unquoted_residue",
+            "_citation",
+            "_quote_block",
+            "_order_for_speech",
+            "_stricter",
+            "_bound_kind",
+            "_as_decimal",
+            "_BOILERPLATE",
+            "_PREMISE_SENTENCE",
+            "_LOWER_BOUND",
+            "_UPPER_BOUND",
+        ):
+            with self.subTest(name=name):
+                self.assertIs(getattr(query, name), getattr(citations, name))
+
+    def test_citations_module_does_not_import_query(self) -> None:
+        import app.citations as citations
+
+        source = Path(citations.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("import app.query", source)
+        self.assertNotIn("from app.query", source)
+
+
+class RetrievalEngineSwitchTest(unittest.TestCase):
+    """The three engine switches keep their legacy behaviour by default."""
+
+    def test_merge_hits_records_each_path_position(self) -> None:
+        merged = merge_hits(
+            [leaf(leaf_id="a"), leaf(leaf_id="b")],
+            [leaf(leaf_id="b", path="vector"), leaf(leaf_id="c", path="vector")],
+        )
+        by_id = {str(row["leaf_id"]): row for row in merged}
+        self.assertEqual(by_id["a"]["keyword_rank"], 1)
+        self.assertIsNone(by_id["a"]["vector_rank"])
+        self.assertEqual(by_id["b"]["keyword_rank"], 2)
+        self.assertEqual(by_id["b"]["vector_rank"], 1)
+        self.assertEqual(by_id["c"]["vector_rank"], 2)
+
+    def test_concept_exclusive_drops_a_clause_gold(self) -> None:
+        definition = leaf(
+            leaf_id="def",
+            leaf_type="definition",
+            locator="第一条",
+            text="自动分析器室是用于分析的专用房间。",
+            score=12,
+        )
+        gold = leaf(
+            leaf_id="gold",
+            leaf_type="clause",
+            locator="第二条",
+            text="缩略语 CTMS 的中文全称是计算机化运输管理系统。",
+            score=12,
+        )
+        with patch.dict(os.environ, {"LNG_CONCEPT_EXCLUSIVE_MODE": "exclusive"}, clear=False):
+            result = answer_from_hits("缩略语 CTMS 的中文全称是什么？", [definition, gold], [])
+        self.assertEqual(
+            [item["leaf_id"] for item in result["output"]["citations"]],
+            ["def"],
+        )
+
+    def test_concept_prefer_keeps_the_clause_gold_behind_the_definition(self) -> None:
+        definition = leaf(
+            leaf_id="def",
+            leaf_type="definition",
+            locator="第一条",
+            text="自动分析器室是用于分析的专用房间。",
+            score=12,
+        )
+        gold = leaf(
+            leaf_id="gold",
+            leaf_type="clause",
+            locator="第二条",
+            text="缩略语 CTMS 的中文全称是计算机化运输管理系统。",
+            score=12,
+        )
+        with patch.dict(os.environ, {"LNG_CONCEPT_EXCLUSIVE_MODE": "prefer"}, clear=False):
+            result = answer_from_hits("缩略语 CTMS 的中文全称是什么？", [definition, gold], [])
+        chosen = [item["leaf_id"] for item in result["output"]["citations"]]
+        self.assertEqual(chosen[0], "def")
+        self.assertIn("gold", chosen)
+
+    def test_legacy_fusion_keeps_the_strong_keyword_cutoff(self) -> None:
+        strong = leaf(leaf_id="other", locator="第三条", text="其他条款。", score=20)
+        weak_gold = leaf(leaf_id="gold", locator="第二条", text="目标条款。", score=6)
+        vector_gold = leaf(leaf_id="gold", locator="第二条", text="目标条款。", path="vector", score=0.8)
+        merged = merge_hits([strong, weak_gold], [vector_gold])
+        with patch.dict(os.environ, {"LNG_FUSION_MODE": "legacy"}, clear=False):
+            chosen = select_citations(merged, "条款规定类", 5, "密封点确定原则")
+        self.assertEqual([item["leaf_id"] for item in chosen], ["other"])
+
+    def test_rrf_fusion_keeps_a_leaf_both_paths_rank_well(self) -> None:
+        strong = leaf(leaf_id="other", locator="第三条", text="其他条款。", score=20)
+        weak_gold = leaf(leaf_id="gold", locator="第二条", text="目标条款。", score=6)
+        vector_gold = leaf(leaf_id="gold", locator="第二条", text="目标条款。", path="vector", score=0.8)
+        merged = merge_hits([strong, weak_gold], [vector_gold])
+        with patch.dict(os.environ, {"LNG_FUSION_MODE": "rrf"}, clear=False):
+            chosen = select_citations(merged, "条款规定类", 5, "密封点确定原则")
+        self.assertEqual([item["leaf_id"] for item in chosen], ["gold", "other"])
+
+    def test_rrf_diagnostics_name_the_fusion_mode(self) -> None:
+        merged = merge_hits([leaf(leaf_id="a")], [])
+        with patch.dict(os.environ, {"LNG_FUSION_MODE": "rrf"}, clear=False):
+            select_citations(merged, "条款规定类", 5, "密封点确定原则")
+        diagnostics = get_last_select_diagnostics()
+        self.assertEqual(diagnostics["fusion_mode"], "rrf")
+        self.assertFalse(diagnostics["strong_hit_truncated"])
+
+    def test_keep_ratio_trims_a_candidate_far_behind_the_best(self) -> None:
+        merged = merge_hits(
+            [leaf(leaf_id="a"), leaf(leaf_id="b", locator="第二条", text="落后的一条。")],
+            [leaf(leaf_id="a", path="vector")],
+        )
+        with patch.dict(
+            os.environ, {"LNG_FUSION_MODE": "rrf", "LNG_FUSION_KEEP_RATIO": "0.9"}, clear=False
+        ):
+            chosen = select_citations(merged, "条款规定类", 5, "密封点确定原则")
+        self.assertEqual([item["leaf_id"] for item in chosen], ["a"])
+
+    def test_keep_ratio_zero_keeps_every_candidate(self) -> None:
+        merged = merge_hits(
+            [leaf(leaf_id="a"), leaf(leaf_id="b", locator="第二条", text="落后的一条。")],
+            [leaf(leaf_id="a", path="vector")],
+        )
+        with patch.dict(
+            os.environ, {"LNG_FUSION_MODE": "rrf", "LNG_FUSION_KEEP_RATIO": "0"}, clear=False
+        ):
+            chosen = select_citations(merged, "条款规定类", 5, "密封点确定原则")
+        self.assertEqual([item["leaf_id"] for item in chosen], ["a", "b"])
+
+    def test_threshold_gate_admits_only_a_confident_vector_leaf(self) -> None:
+        shared = leaf(leaf_id="shared", text="两边都有的条款。", score=8)
+        confident = leaf(leaf_id="confident", locator="第二条", text="高相似向量命中。", path="vector", score=0.9)
+        weak = leaf(leaf_id="weak", locator="第三条", text="低相似向量命中。", path="vector", score=0.4)
+        with patch.dict(
+            os.environ,
+            {"LNG_VECTOR_GATE_MODE": "threshold", "LNG_VECTOR_MIN_SCORE": "0.8"},
+            clear=False,
+        ):
+            kept = filter_vector_hits("条款规定类", [shared], [dict(shared), confident, weak])
+        self.assertEqual([item["leaf_id"] for item in kept], ["shared", "confident"])
+
+    def test_strict_gate_drops_a_vector_only_leaf(self) -> None:
+        shared = leaf(leaf_id="shared", text="两边都有的条款。", score=8)
+        confident = leaf(leaf_id="confident", locator="第二条", text="高相似向量命中。", path="vector", score=0.9)
+        with patch.dict(os.environ, {"LNG_VECTOR_GATE_MODE": "strict"}, clear=False):
+            kept = filter_vector_hits("条款规定类", [shared], [dict(shared), confident])
+        self.assertEqual([item["leaf_id"] for item in kept], ["shared"])
+
+    def test_unknown_switch_values_fall_back_to_the_default(self) -> None:
+        from app.query import concept_exclusive_mode, fusion_mode, vector_gate_mode
+
+        with patch.dict(
+            os.environ,
+            {
+                "LNG_FUSION_MODE": "nonsense",
+                "LNG_CONCEPT_EXCLUSIVE_MODE": "nonsense",
+                "LNG_VECTOR_GATE_MODE": "nonsense",
+            },
+            clear=False,
+        ):
+            self.assertEqual(fusion_mode(), "rrf")
+            self.assertEqual(concept_exclusive_mode(), "prefer")
+            self.assertEqual(vector_gate_mode(), "threshold")
 
 
 if __name__ == "__main__":

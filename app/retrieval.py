@@ -17,6 +17,8 @@ from psycopg.rows import dict_row
 from pymilvus import MilvusClient
 
 from app.config import (
+    DEFAULT_KEYWORD_MODE,
+    DEFAULT_KEYWORD_STRUCTURED,
     DEFAULT_KINGBASE_STATEMENT_TIMEOUT_MS,
     DEFAULT_MILVUS_SEARCH_TIMEOUT_SECONDS,
     load_settings,
@@ -202,12 +204,70 @@ def _public_hit(row: dict[str, Any], *, path: str, score: float) -> dict[str, An
     return hit
 
 
+KEYWORD_MODES = ("legacy", "zh", "bm25")
+
+
+def keyword_mode() -> str:
+    """Read the path 2 engine from `LNG_KEYWORD_MODE`."""
+
+    raw = os.getenv("LNG_KEYWORD_MODE", DEFAULT_KEYWORD_MODE).strip().lower()
+    return raw if raw in KEYWORD_MODES else DEFAULT_KEYWORD_MODE
+
+
+def keyword_structured() -> bool:
+    """Whether the layered modes also apply the parsed clause/value/level filter."""
+
+    raw = os.getenv("LNG_KEYWORD_STRUCTURED", "").strip().lower()
+    if not raw:
+        return DEFAULT_KEYWORD_STRUCTURED
+    return raw in {"1", "true", "yes", "on"}
+
+
+def _layered_keyword_hits(query: str, limit: int, mode: str) -> list[dict[str, Any]] | None:
+    """Run one layered keyword mode, or return None to keep the legacy scorer.
+
+    `None` means the caller must degrade to the legacy string scorer: the
+    question has no indexable token, or the side index has not been built.
+    An empty list is a real answer and is returned as is.
+    """
+
+    from app.keyword_modes.pipeline import KeywordModeIndexMissing, LayeredKeywordSearch
+    from app.keyword_modes.tokenize import content_tokens, unique_tokens
+
+    if not unique_tokens(content_tokens(query)):
+        return None
+
+    if mode == "zh":
+        from app.keyword_modes.zh_mode import ZhTextRank
+
+        strategy: Any = ZhTextRank()
+    else:
+        from app.keyword_modes.bm25_mode import Bm25Rank
+
+        strategy = Bm25Rank()
+    try:
+        hits = LayeredKeywordSearch(strategy).search(
+            query,
+            limit=limit,
+            include_text=True,
+            use_structured=keyword_structured(),
+        )
+    except KeywordModeIndexMissing:
+        return None
+    return [dict(hit, keyword_mode=mode, score=float(hit.get("score") or 0.0)) for hit in hits]
+
+
 def search_keywords(query: str, limit: int = 5) -> list[dict[str, Any]]:
     """Path 2: match title, locator, keywords, limits, and the clause text."""
 
     normalized = query.strip()
     if len(normalized.replace(" ", "")) < 2:
         return []
+    mode = keyword_mode()
+    if mode != "legacy":
+        hits = _layered_keyword_hits(normalized, limit, mode)
+        if hits is not None:
+            return hits
     with connect_kingbase() as connection:
         rows = connection.execute(_KEYWORD_SQL, {"query": normalized, "limit": limit}).fetchall()
     return [_public_hit(row, path="keyword", score=float(row["score"])) for row in rows]

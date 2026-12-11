@@ -10,11 +10,40 @@ from __future__ import annotations
 
 import inspect
 import logging
+import os
 import re
 from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
+
+from app.config import (
+    DEFAULT_CONCEPT_EXCLUSIVE_MODE,
+    DEFAULT_FUSION_KEYWORD_WEIGHT,
+    DEFAULT_FUSION_KEEP_RATIO,
+    DEFAULT_FUSION_MODE,
+    DEFAULT_FUSION_PRIORITY_WEIGHT,
+    DEFAULT_FUSION_RRF_K,
+    DEFAULT_FUSION_VECTOR_WEIGHT,
+    DEFAULT_VECTOR_GATE_MODE,
+    DEFAULT_VECTOR_MIN_SCORE,
+)
+from app.citations import (
+    _BOILERPLATE,
+    _LOWER_BOUND,
+    _PREMISE_SENTENCE,
+    _UPPER_BOUND,
+    _as_decimal,
+    _bound_kind,
+    _citation,
+    _order_for_speech,
+    _quote_block,
+    _stricter,
+    compose_speech,
+    find_conflicts,
+    unquoted_residue,
+)
+from app.fusion import fusion_scores, rank_positions, rows_by_rank
 
 
 logger = logging.getLogger(__name__)
@@ -40,20 +69,6 @@ _CHINESE_DIGITS = {
 _ARTICLE_NUMBER = re.compile(r"第([0-9一二三四五六七八九十百零]+)条")
 _ITEM_NUMBER = re.compile(r"（([0-9一二三四五六七八九十]+)）")
 _METHOD_NUMBER = re.compile(r"方法(\d+)")
-
-_BOILERPLATE = (
-    "库中没有找到与该问题对应的现行条款。",
-    "库中没有对应案例。",
-    "库中无定义。",
-    "库中没有该事项的禁止或豁免条款。",
-    "这个问题交给应急处置。",
-    "这个问题交给实时或统计查询。",
-    "现行文件对同一事项说法不一致，请对照原文判断。",
-    "另一份文件要求较宽。",
-    "知识库暂时不可用。",
-    "本轮问题超出安全知识问答范围。",
-)
-_PREMISE_SENTENCE = re.compile(r"问句里的「[^」]*」在现行原文中没有出处。")
 
 _EMERGENCY_MARKERS = ("这边漏了", "闻到", "着火", "起火", "爆炸了", "有人受伤", "紧急停")
 _REALTIME_MARKERS = ("现在", "本月", "这个月", "今天", "多少吨", "实时", "未关闭", "统计")
@@ -204,8 +219,68 @@ _BOOST_LEAF_TYPES = {
 # vector leaf after its KingbaseES lookup has succeeded.
 _VECTOR_RECALL_ONLY = frozenset({"条款规定类", "数值参数类", "物料设备属性类"})
 
-_LOWER_BOUND = re.compile(r"不低于|不小于|大于等于|不少于|以上")
-_UPPER_BOUND = re.compile(r"不超过|不高于|不大于|小于等于|以下")
+
+def _env_choice(name: str, default: str, allowed: set[str]) -> str:
+    raw = os.getenv(name, default).strip().lower()
+    return raw if raw in allowed else default
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
+def concept_exclusive_mode() -> str:
+    """`exclusive` keeps the definition-only pool, `prefer` keeps every candidate."""
+
+    return _env_choice(
+        "LNG_CONCEPT_EXCLUSIVE_MODE",
+        DEFAULT_CONCEPT_EXCLUSIVE_MODE,
+        {"exclusive", "prefer"},
+    )
+
+
+def fusion_mode() -> str:
+    """`legacy` is the 15-point keyword cutoff, `rrf` is reciprocal rank fusion."""
+
+    return _env_choice("LNG_FUSION_MODE", DEFAULT_FUSION_MODE, {"legacy", "rrf"})
+
+
+def vector_gate_mode() -> str:
+    """`strict` keeps a vector leaf only when path 2 found it too."""
+
+    return _env_choice(
+        "LNG_VECTOR_GATE_MODE",
+        DEFAULT_VECTOR_GATE_MODE,
+        {"strict", "threshold"},
+    )
+
+
+def vector_min_score() -> float:
+    """Cosine floor a vector-only leaf must reach in `threshold` gate mode."""
+
+    return _env_float("LNG_VECTOR_MIN_SCORE", DEFAULT_VECTOR_MIN_SCORE)
+
+
+def _exclusive_leaf_types(question_type: str) -> frozenset[str] | None:
+    """Leaf types a question type narrows to, or None when it narrows nothing."""
+
+    if question_type == "概念原理类" and concept_exclusive_mode() == "prefer":
+        return None
+    return _EXCLUSIVE_LEAF_TYPES.get(question_type)
+
+
+def _priority_leaf_types(question_type: str) -> frozenset[str]:
+    """Leaf types that sort first without removing any candidate."""
+
+    if question_type == "概念原理类" and concept_exclusive_mode() == "prefer":
+        return frozenset({"definition"})
+    return frozenset()
 
 # Chinese frequency / proportion expressions used by numeric-pool admission.
 # Bound-word branches require at least one Chinese digit (``+``), so bare
@@ -512,7 +587,14 @@ def filter_vector_hits(
     if kind not in _VECTOR_RECALL_ONLY:
         return list(vector_hits)
     keyword_ids = {hit.get("leaf_id") for hit in keyword_hits if hit.get("leaf_id")}
-    return [hit for hit in vector_hits if hit.get("leaf_id") in keyword_ids]
+    if vector_gate_mode() == "strict":
+        return [hit for hit in vector_hits if hit.get("leaf_id") in keyword_ids]
+    floor = vector_min_score()
+    return [
+        hit
+        for hit in vector_hits
+        if hit.get("leaf_id") in keyword_ids or float(hit.get("score") or 0.0) >= floor
+    ]
 
 
 def merge_hits(
@@ -540,6 +622,13 @@ def merge_hits(
         if "vector" not in existing["paths"]:
             existing["paths"].append("vector")
         existing["vector_score"] = float(hit.get("score") or 0)
+    # Positions are a property of each path, not of the merged pool, so a
+    # later pool filter cannot distort them.
+    keyword_positions = rank_positions(keyword_hits)
+    vector_positions = rank_positions(vector_hits)
+    for leaf_id, row in merged.items():
+        row["keyword_rank"] = keyword_positions.get(leaf_id)
+        row["vector_rank"] = vector_positions.get(leaf_id)
     return list(merged.values())
 
 
@@ -599,7 +688,7 @@ def select_citations(
             pool = incoming
             fallback_fired.append("negation_all")
     else:
-        exclusive = _EXCLUSIVE_LEAF_TYPES.get(question_type)
+        exclusive = _exclusive_leaf_types(question_type)
         if exclusive is not None:
             preferred = [hit for hit in incoming if hit.get("leaf_type") in exclusive]
             focus = _focus_text(query)
@@ -631,16 +720,27 @@ def select_citations(
             pool = incoming
 
     boost = _BOOST_LEAF_TYPES.get(question_type, frozenset())
+    priority = _priority_leaf_types(question_type)
+    mode = fusion_mode()
     pool.sort(key=lambda hit: _locator_key(str(hit.get("locator") or "")))
-    pool.sort(key=lambda hit: _rank_key(hit, boost), reverse=True)
-    strong = [hit for hit in pool if float(hit.get("keyword_score") or 0) >= _STRONG_KEYWORD_SCORE]
-    ranked = strong or pool
+    if mode == "rrf":
+        scores = _fused_scores(hits, boost, priority)
+        pool.sort(key=lambda hit: -scores.get(str(hit.get("leaf_id") or ""), 0.0))
+        ranked = _competitive(pool, scores)
+        strong_truncated = False
+    else:
+        pool.sort(key=lambda hit: _rank_key(hit, boost, priority), reverse=True)
+        strong = [hit for hit in pool if float(hit.get("keyword_score") or 0) >= _STRONG_KEYWORD_SCORE]
+        ranked = strong or pool
+        strong_truncated = bool(strong) and len(strong) < len(pool)
     chosen = ranked[: max(1, min(limit, MAX_CITATIONS))]
     _SELECT_DIAGNOSTICS.set(
         {
             "fallback_fired": list(fallback_fired),
             "pool_size_after": len(pool),
-            "strong_hit_truncated": bool(strong) and len(strong) < len(pool),
+            "strong_hit_truncated": strong_truncated,
+            "fusion_mode": mode,
+            "concept_exclusive_mode": concept_exclusive_mode(),
             "chosen_leaf_ids": [str(hit.get("leaf_id") or "") for hit in chosen],
         }
     )
@@ -676,7 +776,17 @@ def _locator_key(locator: str) -> tuple[int, int, int, int, str]:
     )
 
 
-def _rank_key(hit: dict[str, Any], boost: frozenset[str]) -> tuple[int, float, float, int]:
+def _rank_key(
+    hit: dict[str, Any],
+    boost: frozenset[str],
+    priority: frozenset[str] = frozenset(),
+) -> tuple[int, int, float, float, int]:
+    """Legacy ordering: strong keyword first, then vector recall, then boost.
+
+    `priority` adds a leading tier that keeps every candidate in the pool.
+    An empty priority keeps the previous order exactly.
+    """
+
     keyword = float(hit.get("keyword_score") or 0)
     vector = float(hit.get("vector_score") or 0)
     strong = keyword >= _STRONG_KEYWORD_SCORE
@@ -684,6 +794,7 @@ def _rank_key(hit: dict[str, Any], boost: frozenset[str]) -> tuple[int, float, f
     both = {"keyword", "vector"} <= paths
     semantic = 0.0 if strong else vector + (0.05 if both else 0.0)
     return (
+        1 if hit.get("leaf_type") in priority else 0,
         1 if strong else 0,
         keyword if strong else 0.0,
         semantic,
@@ -691,150 +802,54 @@ def _rank_key(hit: dict[str, Any], boost: frozenset[str]) -> tuple[int, float, f
     )
 
 
-def _as_decimal(value: Any) -> Decimal | None:
-    if value is None:
-        return None
-    try:
-        return Decimal(str(value).replace("%", "").strip())
-    except (InvalidOperation, ValueError):
-        return None
+def _competitive(pool: list[dict[str, Any]], scores: dict[str, float]) -> list[dict[str, Any]]:
+    """Drop candidates that are far behind the best fused score.
 
-
-def _bound_kind(text: str) -> str | None:
-    if _LOWER_BOUND.search(text):
-        return "lower"
-    if _UPPER_BOUND.search(text):
-        return "upper"
-    return None
-
-
-def _stricter(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any] | None:
-    """Return the stricter leaf when section 7 gives a direction."""
-
-    left_forbid = left.get("obligation") == "shall_not"
-    right_forbid = right.get("obligation") == "shall_not"
-    if left_forbid != right_forbid:
-        return left if left_forbid else right
-
-    kind_left = _bound_kind(left.get("text") or "")
-    kind_right = _bound_kind(right.get("text") or "")
-    number_left = _as_decimal(left.get("limit_value"))
-    number_right = _as_decimal(right.get("limit_value"))
-    if kind_left != kind_right or kind_left is None or number_left is None or number_right is None:
-        return None
-    if kind_left == "lower":
-        return left if number_left >= number_right else right
-    return left if number_left <= number_right else right
-
-
-def find_conflicts(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Detect contradictory limits that share a name and a condition.
-
-    Different conditions are different cases, such as zone 1 and zone 2.
+    The ratio is relative to the best candidate, so it does not depend on
+    either scorer's scale. A ratio of 0 keeps every candidate.
     """
 
-    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for hit in hits:
-        name = hit.get("limit_name")
-        if not name or hit.get("limit_value") in (None, ""):
-            continue
-        condition = (hit.get("limit_condition") or "").strip()
-        groups.setdefault((str(name), condition), []).append(hit)
-
-    conflicts: list[dict[str, Any]] = []
-    for (name, _condition), group in groups.items():
-        values = {str(hit.get("limit_value")) for hit in group}
-        if len(values) < 2:
-            continue
-        levels = {hit.get("level") for hit in group}
-        selected: dict[str, Any] | None = None
-        if len(levels) > 1:
-            selected = group[0]
-            for other in group[1:]:
-                chosen = _stricter(selected, other)
-                if chosen is None:
-                    selected = None
-                    break
-                selected = chosen
-        note = (
-            "采用更严的一条，并引用较宽的一条"
-            if selected is not None
-            else "同一层级或无法判断更严的一条，并列引用"
-        )
-        conflicts.append(
-            {
-                "limit_name": name,
-                "leaf_ids": [hit["leaf_id"] for hit in group],
-                "selected_leaf_id": None if selected is None else selected["leaf_id"],
-                "note": note,
-            }
-        )
-    return conflicts
+    ratio = _env_float("LNG_FUSION_KEEP_RATIO", DEFAULT_FUSION_KEEP_RATIO)
+    if ratio <= 0 or not pool:
+        return pool
+    best = max(scores.get(str(hit.get("leaf_id") or ""), 0.0) for hit in pool)
+    if best <= 0:
+        return pool
+    return [
+        hit
+        for hit in pool
+        if scores.get(str(hit.get("leaf_id") or ""), 0.0) >= best * ratio
+    ]
 
 
-def _quote_block(hit: dict[str, Any]) -> str:
-    return f"{hit['text']}\n出处：《{hit['doc_name']}》{hit['locator']}。"
+def _fused_scores(
+    hits: list[dict[str, Any]],
+    boost: frozenset[str],
+    priority: frozenset[str],
+) -> dict[str, float]:
+    """Reciprocal rank fusion score per leaf id, from the stored path ranks."""
 
-
-def _order_for_speech(hits: list[dict[str, Any]], conflicts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    if not conflicts:
-        return hits
-    conflict = conflicts[0]
-    grouped_ids = set(conflict["leaf_ids"])
-    by_id = {hit["leaf_id"]: hit for hit in hits}
-    group = [by_id[leaf_id] for leaf_id in conflict["leaf_ids"] if leaf_id in by_id]
-    selected_id = conflict["selected_leaf_id"]
-    if selected_id:
-        group.sort(key=lambda hit: 0 if hit["leaf_id"] == selected_id else 1)
-    others = [hit for hit in hits if hit["leaf_id"] not in grouped_ids]
-    return group + others
-
-
-def compose_speech(hits: list[dict[str, Any]], conflicts: list[dict[str, Any]]) -> str:
-    """Place each cited sentence before its source line."""
-
-    ordered = _order_for_speech(hits, conflicts)
-    primary = conflicts[0] if conflicts else None
-    blocks: list[str] = []
-    marked_looser = False
-    for hit in ordered:
-        looser = (
-            primary is not None
-            and primary["selected_leaf_id"]
-            and hit["leaf_id"] in primary["leaf_ids"]
-            and hit["leaf_id"] != primary["selected_leaf_id"]
-        )
-        if looser and not marked_looser:
-            blocks.append("另一份文件要求较宽。")
-            marked_looser = True
-        blocks.append(_quote_block(hit))
-    speech = "\n\n".join(blocks)
-    if primary is not None and not primary["selected_leaf_id"]:
-        speech = "现行文件对同一事项说法不一致，请对照原文判断。\n\n" + speech
-    return speech
-
-
-def unquoted_residue(speech: str, quotes: list[str]) -> str:
-    """Return any speech text that is not a quote, a source line, or boilerplate."""
-
-    kept = [line for line in speech.splitlines() if not line.startswith("出处：")]
-    body = _PREMISE_SENTENCE.sub("", "\n".join(kept))
-    for sentence in _BOILERPLATE:
-        body = body.replace(sentence, "")
-    for quote in sorted(quotes, key=len, reverse=True):
-        body = body.replace(quote, "", 1)
-    return "".join(body.split())
-
-
-def _citation(hit: dict[str, Any]) -> dict[str, str]:
-    return {
-        "leaf_id": hit["leaf_id"],
-        "doc_name": hit["doc_name"],
-        "title_name": str(hit.get("title_name") or ""),
-        "locator": hit["locator"],
-        "quote": hit["text"],
-        "level": hit["level"],
-    }
+    keyword_rows = rows_by_rank(hits, "keyword_rank")
+    vector_rows = rows_by_rank(hits, "vector_rank")
+    if not keyword_rows and not vector_rows:
+        # A caller passed raw rows that never went through merge_hits.
+        keyword_rows = list(hits)
+    wanted = boost | priority
+    priority_ids = [
+        str(hit.get("leaf_id") or "")
+        for hit in hits
+        if hit.get("leaf_id") and hit.get("leaf_type") in wanted
+    ]
+    scores, _order = fusion_scores(
+        keyword_rows,
+        vector_rows,
+        k=int(_env_float("LNG_FUSION_RRF_K", DEFAULT_FUSION_RRF_K)),
+        keyword_weight=_env_float("LNG_FUSION_KEYWORD_WEIGHT", DEFAULT_FUSION_KEYWORD_WEIGHT),
+        vector_weight=_env_float("LNG_FUSION_VECTOR_WEIGHT", DEFAULT_FUSION_VECTOR_WEIGHT),
+        priority_ids=priority_ids,
+        priority_weight=_env_float("LNG_FUSION_PRIORITY_WEIGHT", DEFAULT_FUSION_PRIORITY_WEIGHT),
+    )
+    return scores
 
 
 def _empty_output(question_type: str | None, paths_used: list[str], suggest_intent: str | None) -> dict[str, Any]:

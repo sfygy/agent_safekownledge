@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import unittest
 import tempfile
 from dataclasses import replace
@@ -441,7 +442,8 @@ class GateETest(unittest.TestCase):
             obligation="",
             score=12,
         )
-        concept = answer_from_hits("什么是自动分析器室", [clause], [])
+        with patch.dict(os.environ, {"LNG_CONCEPT_EXCLUSIVE_MODE": "exclusive"}, clear=False):
+            concept = answer_from_hits("什么是自动分析器室", [clause], [])
         self.assertEqual([item["leaf_id"] for item in concept["output"]["citations"]], ["clause-only"])
         self.assertIn("exclusive_clause", get_last_select_diagnostics().get("fallback_fired") or [])
 

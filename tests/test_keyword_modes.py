@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import os
 import unittest
+from unittest.mock import patch
 
 from app.keyword_modes.bm25_mode import BM25_POSTING_SQL, BM25_STATS_SQL, Bm25Rank, score_bm25
-from app.keyword_modes.index_store import compile_leaf, sql_statements
+from app.keyword_modes.index_store import compile_leaf, index_snapshot, sql_statements
 from app.keyword_modes.index_store import SQL_PATH
+from app.keyword_modes.tokenize import active_cutter_name, bigram_tokens
+from scripts.build_keyword_mode_index import build
+from scripts.build_keyword_mode_index import main as build_main
 from app.keyword_modes.pipeline import (
     LAYER1_PREDICATE,
     LEAF_COLUMNS,
@@ -260,6 +265,184 @@ class ModeSqlTest(unittest.TestCase):
         self.assertIn("KB.KB_LEAF_BM25_POSTING", joined)
         self.assertNotIn("REFERENCES", joined)
         self.assertNotIn("FOREIGN KEY", joined)
+
+
+class _FakeResult:
+    def __init__(self, rows: list[dict[str, object]]) -> None:
+        self._rows = rows
+
+    def fetchone(self) -> object:
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self) -> list[dict[str, object]]:
+        return list(self._rows)
+
+
+class _FakeCursor:
+    def __init__(self, connection: "BuildIndexConnection") -> None:
+        self.connection = connection
+
+    def __enter__(self) -> "_FakeCursor":
+        return self
+
+    def __exit__(self, *_exc: object) -> bool:
+        return False
+
+    def executemany(self, sql: str, rows: list[dict[str, object]]) -> None:
+        self.connection.statements.append((sql, rows))
+        self.connection.batches.append((sql, len(rows)))
+
+
+class BuildIndexConnection:
+    """A write connection that answers only what the index build asks."""
+
+    def __init__(self, leaves: list[dict[str, object]], *, database: str = "lng_kb_eval") -> None:
+        self.leaves = leaves
+        self.database = database
+        self.statements: list[tuple[str, object]] = []
+        self.batches: list[tuple[str, int]] = []
+        self.tables: set[str] = set()
+        self.committed = 0
+        self.closed = False
+
+    def execute(self, sql: str, params: object = None) -> _FakeResult:
+        self.statements.append((sql, params))
+        text = " ".join(sql.split())
+        if text.startswith(("CREATE TABLE", "CREATE INDEX", "CREATE SCHEMA")):
+            for name in ("kb.kb_leaf_zh_doc", "kb.kb_leaf_bm25_stat", "kb.kb_leaf_bm25_posting"):
+                if name.split(".")[-1] in text:
+                    self.tables.add(name)
+            return _FakeResult([])
+        if "current_database()" in text:
+            return _FakeResult([{"db": self.database}])
+        if text.startswith("SELECT to_regclass"):
+            name = str(params["name"])  # type: ignore[index]
+            return _FakeResult([{"regclass": name if name in self.tables else None}])
+        if "GROUP BY leaf_type" in text:
+            counts: dict[str, int] = {}
+            for row in self.leaves:
+                kind = str(row["leaf_type"])
+                counts[kind] = counts.get(kind, 0) + 1
+            return _FakeResult([{"leaf_type": key, "n": value} for key, value in sorted(counts.items())])
+        if "pg_constraint" in text:
+            return _FakeResult([{"conname": "uq_kb_leaf_doc_id_locator"}])
+        if "count(DISTINCT leaf_id)" in text:
+            return _FakeResult([{"n": len(self.leaves)}])
+        if "count(*) AS n FROM kb.kb_leaf_" in text:
+            return _FakeResult([{"n": len(self.leaves)}])
+        if "count(*) AS n FROM kb.kb_leaf" in text:
+            return _FakeResult([{"n": len(self.leaves)}])
+        if "FROM kb.kb_leaf" in text and not text.startswith("DELETE"):
+            return _FakeResult(list(self.leaves))
+        return _FakeResult([])
+
+    def cursor(self) -> _FakeCursor:
+        return _FakeCursor(self)
+
+    def commit(self) -> None:
+        self.committed += 1
+
+    def close(self) -> None:
+        self.closed = True
+
+
+BUILD_LEAVES = [
+    {
+        "leaf_id": "leaf-1",
+        "title_name": "密封原则",
+        "locator": "第九条（一）",
+        "keywords": ["密封点"],
+        "limit_name": "氧含量",
+        "leaf_type": "clause",
+        "text": "单独一对法兰为一个密封点。",
+    },
+    {
+        "leaf_id": "leaf-2",
+        "title_name": "术语",
+        "locator": "第一条",
+        "keywords": [],
+        "limit_name": None,
+        "leaf_type": "definition",
+        "text": "逸散性泄漏指气体泄漏。",
+    },
+]
+
+
+class BuildScriptTest(unittest.TestCase):
+    def test_production_database_is_refused_without_the_switch(self) -> None:
+        with patch.dict(os.environ, {"KINGBASE_PASSWORD": "x", "KINGBASE_DB": "lng_kb"}, clear=False):
+            with self.assertRaises(SystemExit):
+                build_main([])
+
+    def test_allow_baseline_needs_the_database_named_explicitly(self) -> None:
+        with patch.dict(os.environ, {"KINGBASE_PASSWORD": "x"}, clear=False):
+            os.environ.pop("KINGBASE_DB", None)
+            with self.assertRaises(SystemExit):
+                build_main(["--allow-baseline"])
+
+    def test_missing_password_stops_before_any_connection(self) -> None:
+        with patch.dict(os.environ, {"KINGBASE_DB": "lng_kb_eval"}, clear=False):
+            os.environ.pop("KINGBASE_PASSWORD", None)
+            with self.assertRaises(SystemExit):
+                build_main([])
+
+    def test_build_opens_a_write_connection_and_commits(self) -> None:
+        connection = BuildIndexConnection(BUILD_LEAVES)
+        with patch.dict(
+            os.environ, {"KINGBASE_PASSWORD": "x", "KINGBASE_DB": "lng_kb_eval"}, clear=False
+        ):
+            with patch(
+                "scripts.build_keyword_mode_index.connect_kingbase", return_value=connection
+            ) as opened:
+                payload = build()
+        self.assertIs(opened.call_args.kwargs["readonly"], False)
+        self.assertEqual(connection.committed, 1)
+        self.assertTrue(connection.closed)
+        self.assertEqual(payload["database"], "lng_kb_eval")
+        self.assertEqual(payload["guard_database"], "lng_kb_eval")
+        self.assertTrue(payload["kb_leaf_unchanged"])
+        self.assertTrue(payload["index_matches_current_leaves"])
+
+    def test_rebuild_is_idempotent_and_never_writes_the_leaf_table(self) -> None:
+        connection = BuildIndexConnection(BUILD_LEAVES)
+        with patch.dict(
+            os.environ, {"KINGBASE_PASSWORD": "x", "KINGBASE_DB": "lng_kb_eval"}, clear=False
+        ):
+            first = build(connection=connection)
+            second = build(connection=connection)
+        self.assertEqual(first["index_after"], second["index_after"])
+        self.assertEqual(first["kb_leaf_after"], second["kb_leaf_after"])
+        deletes = [sql for sql, _params in connection.statements if sql.strip().startswith("DELETE")]
+        self.assertEqual(len(deletes), 6)
+        for sql, _params in connection.statements:
+            text = " ".join(sql.split()).upper()
+            if text.startswith(("DELETE", "INSERT", "UPDATE", "TRUNCATE")):
+                self.assertNotIn("KB.KB_LEAF ", text)
+                self.assertFalse(text.startswith("TRUNCATE"))
+
+    def test_index_snapshot_counts_a_missing_table_as_zero(self) -> None:
+        connection = BuildIndexConnection(BUILD_LEAVES)
+        self.assertEqual(
+            index_snapshot(connection),
+            {
+                "kb_leaf_zh_doc": 0,
+                "kb_leaf_bm25_stat": 0,
+                "kb_leaf_bm25_posting": 0,
+                "kb_leaf_bm25_posting_leaves": 0,
+            },
+        )
+
+    def test_forced_bigram_is_reported(self) -> None:
+        connection = BuildIndexConnection(BUILD_LEAVES)
+        with patch.dict(
+            os.environ, {"KINGBASE_PASSWORD": "x", "KINGBASE_DB": "lng_kb_eval"}, clear=False
+        ):
+            payload = build(connection=connection, cut=bigram_tokens)
+        self.assertEqual(payload["cutter"], "bigram")
+
+    def test_active_cutter_name_follows_the_resolved_segmenter(self) -> None:
+        with patch("app.keyword_modes.tokenize._cutter", bigram_tokens):
+            self.assertEqual(active_cutter_name(), "bigram")
 
 
 if __name__ == "__main__":
