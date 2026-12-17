@@ -33,7 +33,7 @@ from app.storage_mapping import (
 )
 from app.text_embedder import BgeTextEmbedder
 from scripts.load_guards import (
-    PRODUCTION_MILVUS_COLLECTION, formal_leaf_ids, guard_milvus_load, kingbase_database_name,
+    PRODUCTION_MILVUS_COLLECTION, SITE_DATABASES, formal_leaf_ids, guard_milvus_load, kingbase_database_name,
 )
 
 
@@ -82,9 +82,10 @@ def _read_leaves(path: Path) -> list[dict[str, object]]:
 def _verify_production_ids(expected: set[str]) -> None:
     from app.db_connection import connect_kingbase
 
-    if kingbase_database_name() != "agents" or OPENGAUSS_SCHEMA != "safeqa":
-        raise SystemExit("生产集合 clause_chunks 必须核对 agents.safeqa")
-    with connect_kingbase(dbname="agents", row_factory=None) as connection:
+    database = kingbase_database_name()
+    if database not in SITE_DATABASES or OPENGAUSS_SCHEMA != "safeqa":
+        raise SystemExit("生产集合 clause_chunks 必须核对 agents 的 safeqa")
+    with connect_kingbase(dbname=database, row_factory=None) as connection:
         rows = connection.execute(f"SELECT leaf_id FROM {OPENGAUSS_SCHEMA}.kb_leaf").fetchall()
     actual = {row[0] for row in rows}
     if len(rows) != len(expected) or actual != expected:

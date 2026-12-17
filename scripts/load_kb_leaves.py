@@ -22,7 +22,7 @@ from app.db_schema import (
 )
 from app.leaf_schema import LEAF_FIELDS, validate_leaf_record
 from app.storage_mapping import STRING_LIST_FIELDS
-from scripts.load_guards import guard_kingbase_load, kingbase_database_name
+from scripts.load_guards import SITE_DATABASES, guard_kingbase_load, kingbase_database_name
 
 
 DEFAULT_JSONL = ROOT / "artifacts" / "phase2" / "leaves.jsonl"
@@ -263,7 +263,7 @@ def _ensure_database() -> str:
     from app import db_driver as psycopg
 
     target = kingbase_database_name()
-    if target == "agents":
+    if target in SITE_DATABASES:
         return target  # This database is managed by the site DBA.
     try:
         with _connect(target, autocommit=True):
@@ -354,9 +354,9 @@ def main() -> int:
     )
     args = parser.parse_args()
     target_db = guard_kingbase_load(allow_baseline=args.allow_baseline)
-    if target_db == "agents" and OPENGAUSS_SCHEMA == "safeqa":
+    if target_db in SITE_DATABASES and OPENGAUSS_SCHEMA == "safeqa":
         raise SystemExit(
-            "禁止单文档覆盖 agents.safeqa，请使用 scripts/load_eval_documents.py "
+            f"禁止单文档覆盖 {target_db}.safeqa，请使用 scripts/load_eval_documents.py "
             "--bundle-dir formal_903/docs --allow-baseline 校验导入 10 份资料、903 条正式叶子"
         )
     jsonl_path = args.jsonl if args.jsonl.is_absolute() else ROOT / args.jsonl

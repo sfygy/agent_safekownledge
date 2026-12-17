@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.db_schema import OPENGAUSS_SCHEMA
-from scripts.load_guards import formal_leaf_ids, guard_kingbase_load
+from scripts.load_guards import SITE_DATABASES, formal_leaf_ids, guard_kingbase_load
 from scripts.load_kb_leaves import (
     _batch_sql,
     _connect,
@@ -104,7 +104,7 @@ def main() -> int:
             raise SystemExit(f"{jsonl_path} 的 doc_id 与 manifest 不一致")
         batches.append((records, manifest))
 
-    if target_db == "agents" and OPENGAUSS_SCHEMA == "safeqa" and not args.append:
+    if target_db in SITE_DATABASES and OPENGAUSS_SCHEMA == "safeqa" and not args.append:
         formal_leaf_ids(row for rows, _ in batches for row in rows)
 
     schema_sql = read_schema(args.schema if args.schema.is_absolute() else ROOT / args.schema)

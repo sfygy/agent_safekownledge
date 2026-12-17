@@ -1,5 +1,17 @@
 # 在 agents.safeqa 部署知识库和 A2A
 
+本机 A 库迁往 PG 库的建库、导入、复验和回退命令见 [LNG-086 本地迁移与 LNG-088 补验](LNG-086-本地PG迁移.md)。请勿将本地容器命令用于公司环境。
+
+## 会话迁移验收
+
+每次运行 sql/migrate_a2a_sessions.sql 后，核对人工指定的会话归属。PG 模式必须执行以下收尾步骤。迁移脚本重跑时会再次把空串转成 NULL。两者在业务上均表示未绑定。A 模式自动把空串存为 NULL。
+
+~~~sql
+UPDATE safeqa.a2a_tasks SET session_id='' WHERE session_id IS NULL;
+~~~
+
+读取任务时 _load 只认 session_id 列，不再从首条消息推导归属。已解绑的历史任务若携带旧 taskId 和已改绑的会话续跑，预期返回 session_mismatch。验收时还要省略外层 taskId 和 contextId，以同一用户、原 session_id 和新 messageId 续跑，确认命中人工指定的任务。上述报告记录了三条历史任务的验证结果。
+
 ## 驱动与配置
 
 在独立部署环境安装场站提供的 openGauss 7.0.0 版 psycopg2。核对操作系统、CPU 架构、Python ABI 和随包 libpq 的动态库搜索路径。若交付 wheel，用该环境的 python -m pip install 加本地 wheel 路径安装。不要混装同名的社区 psycopg2-binary。以下检查只导入模块。

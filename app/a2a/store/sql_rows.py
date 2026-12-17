@@ -25,19 +25,22 @@ class _RowMapping:
         rows = self._exec(
             """
             SELECT t.id, t.session_id,
-                   CASE WHEN trim(t.session_id) = '' THEN
+                   CASE WHEN t.session_id IS NULL OR length(trim(t.session_id)) = 0 THEN
                        (SELECT m.message_json FROM {messages} m
                         WHERE m.task_id = t.id ORDER BY m.{order} LIMIT 1)
                    END AS first_message
             FROM {tasks} t
             """
         ).fetchall()
+        explicit = {(row["session_id"] or "").strip() for row in rows}
         owners: dict[str, str] = {}
         updates = []
         for row in rows:
-            session = row["session_id"].strip()
+            session = (row["session_id"] or "").strip()
             if not session and row["first_message"]:
                 session = _clean_channel_session(_channel_data(json.loads(row["first_message"])))
+                if session in explicit:
+                    session = ""  # Keep the manually assigned owner.
             if session:
                 if session in owners:
                     raise ValueError(f"Duplicate session_id on tasks {owners[session]} and {row['id']}")
@@ -80,9 +83,7 @@ class _RowMapping:
         ]
         status_json = row["status_message_json"]
         channel = _channel_data(first_message)
-        stored_session = row["session_id"] or (
-            _clean_channel_session(channel) if channel is not None else ""
-        )
+        stored_session = row["session_id"] or ""
         return _Stored(
             task=_Task(
                 id=row["id"],

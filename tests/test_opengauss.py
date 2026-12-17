@@ -55,6 +55,8 @@ def test_site_ddl():
     assert "kb_reader" not in ddl and "safeqa_app" not in ddl
     assert ddl.count("REFERENCES safeqa.a2a_tasks") == 2
     assert "CREATE INDEX safeqa.idx_a2a_messages_task_seq ON safeqa.a2a_messages" in ddl
+    assert "session_id TEXT\n" in ddl
+    assert "WHERE length(session_id) > 0" in ddl
     assert "kb." not in ddl
     assert "obligation varchar(16)," in ddl
     grants = " ".join(ddl.split())
@@ -273,6 +275,35 @@ def test_reader_grants_only_knowledge_objects(monkeypatch, schema):
         f"GRANT SELECT ON TABLE {schema}.{table} TO kb_reader" for table in expected
     }
     assert not any("a2a_" in sql for sql in statements)
+
+
+@pytest.mark.parametrize("allow_baseline", [False, True])
+def test_backup_rejects_import(monkeypatch, allow_baseline):
+    from scripts.load_guards import guard_kingbase_load
+
+    monkeypatch.setenv("OPENGAUSS_DB", "agents_a_backup")
+    monkeypatch.setenv("OPENGAUSS_PASSWORD", "offline")
+    with pytest.raises(SystemExit, match="agents_a_backup"):
+        guard_kingbase_load(allow_baseline=allow_baseline)
+
+
+@pytest.mark.parametrize("database", [" agents_a_backup ", "AGENTS_A_BACKUP", "lng_kb"])
+def test_protected_database_blocks_ingest_and_grants(monkeypatch, database):
+    from app.ingest import ingest_reviewed
+    from scripts import grant_kb_reader
+
+    monkeypatch.setenv("OPENGAUSS_DB", database)
+    with pytest.raises(ValueError, match="Protected database"):
+        ingest_reviewed()
+    with pytest.raises(SystemExit, match="Protected database"):
+        grant_kb_reader.main()
+
+
+def test_site_database_allows_knowledge_write(monkeypatch):
+    from app.site_databases import guard_knowledge_write
+
+    monkeypatch.setenv("OPENGAUSS_DB", "agents")
+    guard_knowledge_write()
 
 
 def test_single_document_cannot_replace_site_bundle(monkeypatch):

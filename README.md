@@ -201,9 +201,9 @@ kubectl -n export-agent port-forward svc/export-agent 8000:8000
 
 导入脚本自带生产保护（`scripts/load_guards.py`）：
 
-- 受保护库为 `agents` 和 `lng_kb`：写入它们必须显式 `--allow-baseline`，且进程环境里已显式设置同名的 `OPENGAUSS_DB`。
+- 本地 `127.0.0.1:54329` 使用 `agents`（PG）。旧 A 库 `agents_a_backup` 默认只读，应用账号已撤销写权限，两个应用账号均无建表或增删改权限。在线审核入库与 kb_reader 授权入口拒绝 agents_a_backup 和 lng_kb，允许 agents。向备份库批量导入时即使带 `--allow-baseline` 也拒绝该库。`agents` 和 `lng_kb` 均为受保护库，写入它们必须显式 `--allow-baseline`，且进程环境里已显式设置同名的 `OPENGAUSS_DB`。
 - 生产集合 `clause_chunks` 同理：必须显式 `--allow-baseline` 且显式 `MILVUS_COLLECTION=clause_chunks`；写入前校验恰好 10 份资料、903 条唯一叶子。
-- `load_kb_leaves.py`（105 条基线）**拒绝写 `agents.safeqa`**：基线只能进非生产库。正式库必须用 `load_eval_documents.py --bundle-dir formal_903/docs --allow-baseline` 导入 903 条正式叶子。
+- `load_kb_leaves.py`（105 条基线）**拒绝写入 `agents.safeqa`**。基线只能进非生产库。正式库必须用 `load_eval_documents.py --bundle-dir formal_903/docs --allow-baseline` 导入 903 条正式叶子。
 - 未设 `MILVUS_COLLECTION` 时向量命令默认指向生产集合 `clause_chunks`，每条导入命令都必须显式带集合名。
 - 所有导入命令必须已设置 `OPENGAUSS_PASSWORD`。
 

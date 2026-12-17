@@ -100,7 +100,7 @@ CREATE TABLE IF NOT EXISTS safeqa.a2a_tasks (
     error_code TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    session_id TEXT NOT NULL DEFAULT ''
+    session_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS safeqa.a2a_messages (
@@ -123,7 +123,8 @@ CREATE TABLE IF NOT EXISTS safeqa.a2a_artifacts (
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'safeqa' AND indexname = 'idx_a2a_tasks_session_id') THEN
-        EXECUTE 'CREATE UNIQUE INDEX safeqa.idx_a2a_tasks_session_id ON safeqa.a2a_tasks (session_id) WHERE session_id <> ''''';
+        -- Internal tasks write '' in PG mode and NULL in A mode.
+        EXECUTE 'CREATE UNIQUE INDEX idx_a2a_tasks_session_id ON safeqa.a2a_tasks (session_id) WHERE length(session_id) > 0';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'safeqa' AND indexname = 'idx_kb_leaf_title_name') THEN
         EXECUTE 'CREATE INDEX safeqa.idx_kb_leaf_title_name ON safeqa.kb_leaf (title_name)';

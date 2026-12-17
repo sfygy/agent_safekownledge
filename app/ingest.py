@@ -16,6 +16,7 @@ from typing import Any
 from app.db_schema import OPENGAUSS_SCHEMA, normalize_leaf_row
 from app.ingest_store import count_leaves, insert_batch, upsert_document, upsert_leaves
 from app.leaf_schema import LEAF_FIELDS, validate_leaf_record
+from app.site_databases import guard_knowledge_write
 from app.storage_mapping import MILVUS_COLLECTION, MILVUS_PRIMARY_KEY, MILVUS_VECTOR_FIELD
 
 
@@ -129,6 +130,7 @@ def ingest_reviewed(
 ) -> dict[str, Any]:
     """Upsert approved leaves and refresh vectors for changed sentences."""
 
+    guard_knowledge_write()
     leaves_file = _within_project(leaves_path or DEFAULT_LEAVES)
     review_file = _within_project(review_path or DEFAULT_REVIEW)
     manifest_file = _within_project(manifest_path or DEFAULT_MANIFEST)

@@ -11,6 +11,7 @@ from app import db_driver as psycopg
 from app.db_driver import sql
 
 from app.db_connection import connect_kingbase
+from app.site_databases import guard_knowledge_write
 
 
 def _statements(path: Path) -> list[str]:
@@ -61,6 +62,10 @@ def _reader_denied(connection: psycopg.Connection, query: str, params: tuple[obj
 
 
 def main() -> int:
+    try:
+        guard_knowledge_write()
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     password = os.getenv("OPENGAUSS_READONLY_PASSWORD", "")
     if not password.strip() or os.getenv("OPENGAUSS_READONLY_USER", "").strip() not in ("", ROLE):
         raise SystemExit("Set OPENGAUSS_READONLY_PASSWORD for kb_reader before provisioning")

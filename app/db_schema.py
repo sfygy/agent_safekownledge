@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 from app.env import _load_dotenv
+from app.site_databases import SITE_DATABASES
 
 _load_dotenv(Path(__file__).resolve().parents[1] / ".env", keys={
     "MILVUS_COLLECTION", "MILVUS_URI",
@@ -28,7 +29,7 @@ OPENGAUSS_SCHEMA = schema_name("OPENGAUSS_SCHEMA", "safeqa")
 
 def site_schema_provisioned() -> bool:
     """The agents database uses the DBA script, including its indexes."""
-    return OPENGAUSS_SCHEMA == "safeqa" and os.getenv("OPENGAUSS_DB", "agents") == "agents"
+    return OPENGAUSS_SCHEMA == "safeqa" and os.getenv("OPENGAUSS_DB", "agents") in SITE_DATABASES
 
 
 def render_kb_ddl(template: str) -> str:

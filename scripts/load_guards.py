@@ -6,8 +6,10 @@ import os
 import re
 from collections.abc import Iterable
 
+from app.site_databases import BACKUP_DATABASE, SITE_DATABASES
+
 PRODUCTION_OPENGAUSS_DB = "agents"
-PROTECTED_DATABASES = {PRODUCTION_OPENGAUSS_DB, "lng_kb"}
+PROTECTED_DATABASES = {*SITE_DATABASES, "lng_kb"}
 PRODUCTION_MILVUS_COLLECTION = "clause_chunks"
 
 
@@ -28,6 +30,8 @@ def kingbase_database_name() -> str:
     name = os.getenv("OPENGAUSS_DB", PRODUCTION_OPENGAUSS_DB)
     if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) is None:
         raise SystemExit("OPENGAUSS_DB 只能包含字母、数字和下划线")
+    if name.lower() == BACKUP_DATABASE:
+        raise SystemExit("agents_a_backup is read-only")
     return name
 
 

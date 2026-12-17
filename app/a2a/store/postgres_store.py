@@ -21,7 +21,7 @@ _POSTGRES_SCHEMA = (
         error_code TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
-        session_id TEXT NOT NULL DEFAULT ''
+        session_id TEXT
     )
     """,
     """
@@ -114,7 +114,12 @@ class PostgresTaskStore(_RelationalTaskStore):
             index = self._conn.execute(
                 "SELECT indexdef FROM pg_indexes WHERE schemaname = %s "
                 "AND tablename = 'a2a_tasks' AND indexname = 'idx_a2a_tasks_session_id' "
-                "AND indexdef LIKE 'CREATE UNIQUE INDEX%%' AND indexdef LIKE '%%(session_id)%%'",
+                "AND indexdef LIKE 'CREATE UNIQUE INDEX%%' AND indexdef LIKE '%%(session_id)%%' "
+                # The original A database stores empty strings as NULL.
+                "AND (indexdef LIKE '%%WHERE (length(session_id) > 0)' "
+                "OR (indexdef LIKE '%%WHERE (session_id IS NOT NULL)' "
+                "AND EXISTS (SELECT 1 FROM pg_settings "
+                "WHERE name = 'sql_compatibility' AND setting = 'A')))",
                 (self._prefix[:-1],),
             ).fetchone()
             if index is None:
@@ -139,7 +144,7 @@ class PostgresTaskStore(_RelationalTaskStore):
             if sqlstate(exc) != "42703":
                 raise
             self._conn.execute(
-                f"ALTER TABLE {self._task_table} ADD COLUMN session_id TEXT NOT NULL DEFAULT ''"
+                f"ALTER TABLE {self._task_table} ADD COLUMN session_id TEXT"
             )
         self._transaction(self._migrate_sessions, write=True)
 
@@ -147,7 +152,7 @@ class PostgresTaskStore(_RelationalTaskStore):
         self._backfill_sessions()
         self._conn.execute(
             f"CREATE UNIQUE INDEX IF NOT EXISTS idx_a2a_tasks_session_id "
-            f"ON {self._task_table} (session_id) WHERE session_id <> ''"
+            f"ON {self._task_table} (session_id) WHERE length(session_id) > 0"
         )
 
     def __repr__(self) -> str:

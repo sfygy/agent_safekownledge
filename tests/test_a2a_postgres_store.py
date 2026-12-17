@@ -193,7 +193,7 @@ class OfflinePostgresConnection:
                     error_code TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
-                    session_id TEXT NOT NULL DEFAULT ''
+                    session_id TEXT
                 )
                 """
         else:
@@ -216,7 +216,7 @@ class PostgresSchemaTest(unittest.TestCase):
         self.assertIn("CREATE TABLE IF NOT EXISTS a2a_messages", joined)
         self.assertIn("seq BIGINT GENERATED ALWAYS AS IDENTITY", joined)
         self.assertIn("CREATE INDEX IF NOT EXISTS idx_a2a_messages_task_seq", joined)
-        self.assertIn("session_id TEXT NOT NULL DEFAULT ''", joined)
+        self.assertRegex(joined, r"session_id TEXT\s*\)")
         self.assertIn("CREATE TABLE IF NOT EXISTS a2a_artifacts", joined)
         self.assertIn("PRIMARY KEY (task_id, seq)", joined)
         self.assertNotIn("psycopg_pool", joined)
@@ -227,6 +227,16 @@ class PostgresTaskStoreContractTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.path = Path(self._tmp.name) / "offline.sqlite"
         self.addCleanup(self._tmp.cleanup)
+
+    def test_explicit_owner_wins_over_unbound_channel_history(self) -> None:
+        with _open(self.path) as store:
+            old = store.begin("old", message=_channel("old", "question", session_id="S"))
+            store._exec("UPDATE {tasks} SET session_id = NULL WHERE id = ?", (old.task.id,))
+            self.assertEqual(store.get(old.task.id).session_id, "")
+            owner = store.begin("new", session_id="S")
+        with _open(self.path) as store:
+            self.assertEqual(store.get(old.task.id).session_id, "")
+            self.assertEqual(store._task_id_by_session("S"), owner.task.id)
 
     def test_concurrent_session_insert_resolves_busy_task(self) -> None:
         with _open(self.path) as store:
