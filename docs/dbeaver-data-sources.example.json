@@ -1,0 +1,31 @@
+{
+  "folders": {},
+  "connections": {
+    "kingbase-lng-kb-readonly": {
+      "provider": "generic",
+      "driver": "kingbase8",
+      "name": "lng_kb 只读",
+      "save-password": false,
+      "configuration": {
+        "host": "127.0.0.1",
+        "port": "54321",
+        "database": "lng_kb",
+        "url": "jdbc:kingbase8://127.0.0.1:54321/lng_kb",
+        "configurationType": "URL",
+        "type": "dev",
+        "auth-model": "native",
+        "user": "kb_reader",
+        "password": "<OPENGAUSS_READONLY_PASSWORD>"
+      }
+    }
+  },
+  "drivers": {
+    "kingbase8": {
+      "name": "KingbaseES",
+      "class": "com.kingbase8.Driver",
+      "url": "jdbc:kingbase8://{host}:{port}/{database}",
+      "port": "54321",
+      "description": "手动加载 kingbase8 JDBC 驱动包。驱动包不提交到仓库。"
+    }
+  }
+}

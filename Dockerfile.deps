@@ -1,0 +1,82 @@
+# =============================================================================
+# lng-safety-kb CI 依赖基础镜像(不常重建)
+#
+# 职责:预装 pyproject.toml + uv.lock 声明的全部运行依赖(含 CPU 版 PyTorch)。
+# 只 COPY 依赖清单、不 COPY 源码,层缓存只在依赖声明变化时失效;
+# 大依赖(torch、pymilvus 拖进来的 pandas/numpy 全家桶、grpcio、transformers、
+# psycopg 二进制等)全部沉淀在这一层。
+#
+# 项目正式运行不用 Docker:服务直接 python 起,openGauss / Milvus 等中间件
+# 独立部署。本镜像只给测试环境 CI 构建与联调使用。
+#
+# 什么时候重建:pyproject.toml / uv.lock 变化、或想升级基础镜像时。
+#
+#   docker build -f Dockerfile.deps -t registry.example.com/lng/lng-deps:py312 .
+#
+# 镜像只在本地构建使用,不推送私仓。内网网络换 pip 源(可选):
+#   docker build --build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple ...
+#
+# 基础镜像 registry.example.com/python:3.12-slim 是私仓里的 python 官方镜像
+# 副本(3.12 的 slim 默认就是 bookworm 底版);镜像在本地构建,不推送。
+# =============================================================================
+# syntax=docker/dockerfile:1
+FROM registry.example.com/python:3.12-slim
+
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+ARG TORCH_CPU_INDEX_URL=https://download.pytorch.org/whl/cpu
+
+ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
+    TORCH_CPU_INDEX_URL=${TORCH_CPU_INDEX_URL} \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_DEFAULT_TIMEOUT=120 \
+    PIP_RETRIES=10 \
+    UV_SYSTEM_PYTHON=1 \
+    UV_LINK_MODE=copy
+
+WORKDIR /app
+
+# libgomp1:torch CPU 与 numpy 的 OpenMP 运行时依赖,slim 镜像默认没有
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install uv==0.9.8
+
+# 按 uv.lock 精确安装,分四步:
+#   1. uv export --frozen 导出运行依赖清单(不含 dev、不含工程自身)
+#   2. 过滤 torch / triton / nvidia-* / cuda-*——torch 必须装 CPU 版,
+#      不能让默认索引把 GPU 全家桶(数 GB)拖进镜像
+#   3. --no-deps 装过滤后的清单(清单是 lock 的完整快照,禁止传递解析——
+#      否则 sentence-transformers 会把 GPU 版 torch 从默认索引拉回来);
+#      torch 只从 PyTorch CPU 索引装、同样 --no-deps(依赖已在快照里),
+#      不能给 extra-index:版本号相同时镜像源上的 GPU 轮子会抢走解析
+#   4. 收尾检查:镜像里不允许存在任何 GPU 包
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv <<EOF
+set -eux
+uv export --frozen --extra runtime --no-dev --no-emit-project --no-emit-package torch --output-file /tmp/requirements.txt
+python - <<'PY'
+from pathlib import Path
+
+source = Path("/tmp/requirements.txt").read_text(encoding="utf-8")
+kept: list[str] = []
+skip = False
+for line in source.splitlines(keepends=True):
+    stripped = line.strip()
+    is_header = bool(stripped) and not stripped.startswith(("#", "--")) and not line[:1].isspace()
+    if is_header:
+        name = stripped.split("==", 1)[0].split("[", 1)[0].split(";", 1)[0].strip().lower()
+        skip = name in {"torch", "triton"} or name.startswith(("nvidia-", "cuda-"))
+    if not skip:
+        kept.append(line)
+Path("/tmp/requirements.cpu.txt").write_text("".join(kept), encoding="utf-8")
+PY
+uv pip install --system --no-deps --index-url "$PIP_INDEX_URL" -r /tmp/requirements.cpu.txt
+uv pip install --system --no-deps "torch==2.15.0" --index-url "$TORCH_CPU_INDEX_URL"
+python -c "import importlib.metadata as m, sys; bad=sorted(d.metadata['Name'] for d in m.distributions() if d.metadata['Name'].lower().startswith(('nvidia-', 'cuda-')) or d.metadata['Name'].lower()=='triton'); sys.exit(0 if not bad else 'GPU packages installed: ' + ', '.join(bad))"
+EOF

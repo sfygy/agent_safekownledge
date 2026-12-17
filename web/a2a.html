@@ -1,0 +1,1249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- a2a-ui-config -->
+  <title>A2A 联调工作台 · 安全经验知识智能体</title>
+  <style>
+    :root {
+      --ink: #e8eef1;
+      --muted: #9eafb7;
+      --subtle: #72858f;
+      --line: #29434d;
+      --panel: #14262e;
+      --panel-strong: #102027;
+      --canvas: #081419;
+      --accent: #5dd4b4;
+      --accent-deep: #2d9f8c;
+      --gold: #e5bb70;
+      --danger: #f08b86;
+      --blue: #8bb9eb;
+      --shadow: 0 18px 45px rgba(0, 0, 0, .2);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 12% 0%, rgba(50, 118, 108, .26), transparent 33rem),
+        radial-gradient(circle at 92% 6%, rgba(48, 80, 111, .2), transparent 28rem),
+        var(--canvas);
+      font: 15px/1.55 "Inter", "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+
+    button, input, textarea { font: inherit; }
+
+    .topbar {
+      padding: 28px clamp(18px, 4vw, 58px) 26px;
+      border-bottom: 1px solid rgba(93, 212, 180, .2);
+      background: rgba(8, 20, 25, .72);
+      backdrop-filter: blur(14px);
+    }
+
+    .eyebrow {
+      color: var(--accent);
+      font: 700 11px/1.2 "IBM Plex Mono", Consolas, monospace;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    .title-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 24px;
+      margin-top: 9px;
+    }
+
+    h1, h2, h3, p { margin-top: 0; }
+
+    h1 {
+      margin-bottom: 2px;
+      font-size: clamp(24px, 4vw, 38px);
+      line-height: 1.12;
+      letter-spacing: -.03em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 16px;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .top-actions a, .small-button, .primary-button, .ghost-button {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--ink);
+      background: rgba(20, 38, 46, .92);
+      padding: 8px 12px;
+      text-decoration: none;
+      cursor: pointer;
+      transition: border-color .18s ease, background .18s ease, transform .18s ease;
+    }
+
+    .top-actions a:hover, .small-button:hover, .ghost-button:hover {
+      border-color: var(--accent-deep);
+      background: #19363d;
+    }
+
+    button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .service-pill, .state-pill, .http-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 5px 10px;
+      color: var(--muted);
+      background: rgba(20, 38, 46, .92);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .service-pill::before, .state-pill::before, .http-pill::before {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--subtle);
+      content: "";
+    }
+
+    .service-pill.ok::before, .state-pill.ok::before, .http-pill.ok::before { background: var(--accent); }
+    .service-pill.bad::before, .state-pill.bad::before, .http-pill.bad::before { background: var(--danger); }
+    .state-pill.warn::before { background: var(--gold); }
+
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 18px;
+      margin-top: 20px;
+      color: var(--subtle);
+      font: 12px/1.4 "IBM Plex Mono", Consolas, monospace;
+    }
+
+    .meta-row strong { color: var(--muted); font-weight: 600; }
+
+    .shell {
+      width: min(1500px, 100%);
+      margin: 0 auto;
+      padding: 24px clamp(14px, 3vw, 42px) 42px;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+
+    .panel {
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(20, 38, 46, .88);
+      box-shadow: var(--shadow);
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 19px 20px 15px;
+      border-bottom: 1px solid rgba(41, 67, 77, .85);
+    }
+
+    .panel-kicker {
+      margin-bottom: 4px;
+      color: var(--accent);
+      font: 700 11px/1.2 "IBM Plex Mono", Consolas, monospace;
+      letter-spacing: .13em;
+    }
+
+    h2 {
+      margin-bottom: 0;
+      font-size: 19px;
+      letter-spacing: -.02em;
+    }
+
+    .panel-note {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .panel-body { padding: 18px 20px 20px; }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .toolbar .small-button {
+      padding: 6px 10px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    label {
+      display: block;
+      margin: 0 0 7px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .question-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      gap: 8px;
+      margin-bottom: 15px;
+    }
+
+    input[type="text"], input[type="password"] {
+      width: 100%;
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 11px;
+      color: var(--ink);
+      background: var(--panel-strong);
+    }
+
+    .small-button {
+      border-color: var(--line);
+    }
+
+    .small-button:disabled {
+      opacity: .45;
+      cursor: default;
+    }
+
+    [hidden] { display: none !important; }
+
+    textarea, pre {
+      width: 100%;
+      border: 1px solid #2c4c57;
+      border-radius: 10px;
+      background: #09191f;
+      color: #d6e6e8;
+      font: 12px/1.55 "IBM Plex Mono", Consolas, "Cascadia Mono", monospace;
+    }
+
+    textarea {
+      min-height: 520px;
+      padding: 15px;
+      resize: vertical;
+      tab-size: 2;
+    }
+
+    pre {
+      min-height: 260px;
+      max-height: 520px;
+      margin: 0;
+      padding: 15px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .request-footer {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 14px;
+      align-items: end;
+      margin-top: 15px;
+    }
+
+    .token-input { min-width: 0; }
+
+    .token-input input {
+      border-color: #2c4c57;
+      background: var(--panel-strong);
+    }
+
+    .token-input small {
+      display: block;
+      margin-top: 5px;
+      color: var(--subtle);
+      font-size: 11px;
+    }
+
+    .primary-button {
+      border-color: var(--accent);
+      color: #06251f;
+      background: var(--accent);
+      font-weight: 750;
+      padding: 10px 18px;
+    }
+
+    .primary-button:hover {
+      border-color: #8be7d0;
+      background: #8be7d0;
+      transform: translateY(-1px);
+    }
+
+    .primary-button:disabled {
+      cursor: wait;
+      opacity: .55;
+      transform: none;
+    }
+
+    .error-line {
+      min-height: 23px;
+      margin: 9px 0 0;
+      color: var(--danger);
+      font-size: 12px;
+    }
+
+    .response-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+
+    .response-empty {
+      min-height: 110px;
+      display: grid;
+      place-items: center;
+      border: 1px dashed #2c4c57;
+      border-radius: 10px;
+      color: var(--subtle);
+      text-align: center;
+      padding: 20px;
+    }
+
+    .summary {
+      display: grid;
+      gap: 15px;
+      margin-bottom: 17px;
+    }
+
+    .summary-empty { color: var(--subtle); }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .stat {
+      min-width: 0;
+      padding: 10px 11px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: rgba(9, 25, 31, .58);
+    }
+
+    .stat-label {
+      display: block;
+      margin-bottom: 2px;
+      color: var(--subtle);
+      font-size: 11px;
+    }
+
+    .stat-value {
+      display: block;
+      overflow: hidden;
+      color: var(--ink);
+      font: 12px/1.4 "IBM Plex Mono", Consolas, monospace;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .business {
+      display: grid;
+      gap: 12px;
+    }
+
+    .business-section {
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: rgba(9, 25, 31, .52);
+    }
+
+    .business-section h3 {
+      margin-bottom: 7px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 650;
+    }
+
+    .text-blocks {
+      display: grid;
+      gap: 10px;
+    }
+
+    .speech,
+    .text-blocks li,
+    .process-list li {
+      margin: 0;
+      color: #e3f2ee;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .text-blocks ul, .text-blocks ol, .process-list {
+      margin: 0;
+      padding-left: 22px;
+    }
+
+    .text-blocks blockquote {
+      margin: 0;
+      padding: 10px 14px;
+      border-left: 3px solid #58cdbd;
+      background: rgba(88, 205, 189, .06);
+    }
+
+    .text-blocks blockquote footer {
+      margin-top: 8px;
+      overflow-wrap: anywhere;
+    }
+
+    .text-blocks .risk-step {
+      margin: 3px 0;
+      padding-left: 6px;
+      border-left: 3px solid var(--danger);
+      color: #ffc0ba;
+    }
+
+    .raw-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 18px 0 8px;
+    }
+
+    .raw-heading h3 {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 650;
+    }
+
+    .protocol-card {
+      margin-top: 18px;
+      padding: 17px 20px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(20, 38, 46, .66);
+    }
+
+    .protocol-card h2 {
+      margin-bottom: 8px;
+      font-size: 15px;
+    }
+
+    .protocol-flow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font: 12px/1.4 "IBM Plex Mono", Consolas, monospace;
+    }
+
+    .protocol-flow span {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 5px 8px;
+      background: var(--panel-strong);
+    }
+
+    .protocol-flow b { color: var(--accent); font-weight: 500; }
+
+
+    .sse-log {
+      max-height: 220px;
+      margin: 0;
+      overflow: auto;
+      padding: 10px;
+      border-radius: 8px;
+      background: rgba(8, 20, 25, .85);
+      color: var(--subtle);
+      font: 11px/1.45 "IBM Plex Mono", Consolas, monospace;
+    }
+
+    #process-output summary {
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 12px;
+      user-select: none;
+    }
+
+    @media (max-width: 980px) {
+      .workspace { grid-template-columns: 1fr; }
+      textarea { min-height: 360px; }
+    }
+
+    @media (max-width: 600px) {
+      .topbar { padding-top: 20px; }
+      .title-row { display: block; }
+      .top-actions { margin-top: 15px; justify-content: flex-start; }
+      .panel-header { display: block; }
+      .response-meta { justify-content: flex-start; margin-top: 10px; }
+      .request-footer { grid-template-columns: 1fr; }
+      .primary-button { width: 100%; }
+      .question-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="eyebrow">A2A 1.0 · HTTP + JSON</div>
+    <div class="title-row">
+      <div>
+        <h1>安全经验知识智能体</h1>
+        <p class="subtitle">A2A 联调工作台</p>
+      </div>
+      <div class="top-actions">
+        <a href="/brain">返回业务模拟</a>
+        <span class="service-pill" id="service-pill">连接检测中</span>
+      </div>
+    </div>
+    <div class="meta-row">
+      <span><strong>入口</strong> POST /message:stream</span>
+      <span><strong>降级</strong> POST /message:send</span>
+      <span><strong>版本</strong> A2A-Version: 1.0</span>
+      <span id="agent-name">Agent Card 读取中</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="workspace">
+      <section class="panel" aria-labelledby="request-title">
+        <div class="panel-header">
+          <div>
+            <div class="panel-kicker">REQUEST · JSON</div>
+            <h2 id="request-title">大脑发送的请求</h2>
+          </div>
+          <div class="toolbar">
+            <button class="small-button" id="format-request" type="button">格式化</button>
+            <button class="small-button" id="copy-request" type="button">复制</button>
+            <button class="small-button" id="reset-request" type="button">恢复模板</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <label for="quick-question">快速生成一条问句</label>
+          <div class="question-row">
+            <input id="quick-question" type="text" maxlength="500" value="发生设备泄漏应该如何处置？">
+            <button class="small-button" id="generate-request" type="button">生成请求</button>
+            <button class="small-button" id="generate-resume" type="button" disabled>生成续跑请求</button>
+          </div>
+
+          <label for="request-json">完整 SendMessageRequest，可直接编辑</label>
+          <textarea id="request-json" spellcheck="false" aria-describedby="request-help"></textarea>
+          <p class="panel-note" id="request-help">问答通过一个 application/json data Part 发送，业务 task_id 可为 null。续跑复用原 A2A Task ID，并生成新的 messageId。</p>
+
+          <div class="request-footer">
+            <div class="token-input">
+              <label for="bearer-token">Bearer Token（可选）</label>
+              <input id="bearer-token" type="password" autocomplete="off" placeholder="服务端配置 A2A_BEARER_TOKEN 时填写">
+            </div>
+            <button class="primary-button" id="send-request" type="button">发送 A2A 请求</button>
+          </div>
+          <p class="error-line" id="request-error" role="alert"></p>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="response-title">
+        <div class="panel-header">
+          <div>
+            <div class="panel-kicker">RESPONSE · JSON</div>
+            <h2 id="response-title">智能体返回的任务</h2>
+          </div>
+          <div class="response-meta">
+            <span class="http-pill" id="http-status">等待请求</span>
+            <span class="state-pill" id="task-state">尚未发送</span>
+            <button class="small-button" id="get-task" type="button" disabled>查询 Task</button>
+            <button class="small-button" id="copy-response" type="button">复制</button>
+            <button class="small-button" id="clear-response" type="button">清空</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div id="response-empty" class="response-empty">发送请求后，这里会显示 Task、Artifact 和业务回答。</div>
+          <div id="response-content" hidden>
+            <p id="response-note" class="panel-note" role="status"></p>
+            <div id="task-summary" class="summary"></div>
+            <div id="process-output" class="business"></div>
+            <div id="business-output" class="business"></div>
+            <div class="raw-heading">
+              <h3>原始响应 JSON</h3>
+              <button class="small-button" id="format-response" type="button">格式化</button>
+            </div>
+            <pre id="response-json" tabindex="0"></pre>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="protocol-card" aria-labelledby="protocol-title">
+      <h2 id="protocol-title">本轮协议路径</h2>
+      <div class="protocol-flow">
+        <span>大脑模拟端</span><b>→</b>
+        <span>POST /message:stream</span><b>→</b>
+        <span>Task</span><b>→</b>
+        <span>statusUpdate</span><b>→</b>
+        <span>Artifact</span><b>→</b>
+        <span>文字块</span>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const UI_CONFIG = (() => {
+      const raw = document.querySelector('meta[name="a2a-ui-config"]')?.getAttribute("content");
+      if (!raw) return {};
+      try {
+        return JSON.parse(raw);
+      } catch (error) {
+        return {};
+      }
+    })();
+    const A2A_BASE = typeof UI_CONFIG.a2aBase === "string"
+      ? UI_CONFIG.a2aBase.trim().replace(/\/+$/, "")
+      : "";
+    function a2aUrl(path) {
+      return A2A_BASE + (path.startsWith("/") ? path : "/" + path);
+    }
+
+    const REQUEST_ENDPOINT = a2aUrl("/message:stream");
+    const DEFAULT_QUESTION = "发生设备泄漏应该如何处置？";
+    const STREAM_LEASE_MS = 90000;
+    const GET_TIMEOUT_MS = 10000;
+    const ROUND_END_STATES = new Set([
+      "TASK_STATE_COMPLETED",
+      "TASK_STATE_FAILED",
+      "TASK_STATE_REJECTED",
+      "TASK_STATE_CANCELED",
+      "TASK_STATE_INPUT_REQUIRED",
+      "TASK_STATE_AUTH_REQUIRED"
+    ]);
+
+    const requestEl = document.getElementById("request-json");
+    const questionEl = document.getElementById("quick-question");
+    const tokenEl = document.getElementById("bearer-token");
+    const requestErrorEl = document.getElementById("request-error");
+    const sendButton = document.getElementById("send-request");
+    const resumeButton = document.getElementById("generate-resume");
+    const queryButton = document.getElementById("get-task");
+    const clearButton = document.getElementById("clear-response");
+    const responseEmptyEl = document.getElementById("response-empty");
+    const responseContentEl = document.getElementById("response-content");
+    const responseEl = document.getElementById("response-json");
+    const responseNoteEl = document.getElementById("response-note");
+    const taskSummaryEl = document.getElementById("task-summary");
+    const processOutputEl = document.getElementById("process-output");
+    const businessOutputEl = document.getElementById("business-output");
+    const httpStatusEl = document.getElementById("http-status");
+    const taskStateEl = document.getElementById("task-state");
+    const servicePillEl = document.getElementById("service-pill");
+    const agentNameEl = document.getElementById("agent-name");
+
+    let round = { task: null, taskId: null, contextId: null, input: null, events: [] };
+    let busy = false;
+
+    function requestTemplate(question, continuation) {
+      const id = window.crypto?.randomUUID?.() ?? Date.now() + "-" + Math.random().toString(36).slice(2);
+      const message = {
+        messageId: "msg-" + id,
+        role: "ROLE_USER",
+        parts: [{
+          mediaType: "application/json",
+          data: {
+            schema: "lng.station.channel.input/v1",
+            session_id: continuation?.input?.session_id ?? "session-" + id,
+            task_id: continuation?.input?.task_id ?? null,
+            user_id: continuation?.input?.user_id ?? "brain-sim",
+            text: question,
+            file: []
+          }
+        }]
+      };
+      if (continuation) {
+        message.taskId = continuation.taskId;
+        message.contextId = continuation.contextId;
+      }
+      return { message };
+    }
+
+    function setRequest(question, continuation) {
+      questionEl.value = question;
+      requestEl.value = JSON.stringify(requestTemplate(question, continuation), null, 2);
+      requestErrorEl.textContent = "";
+    }
+
+    function setPill(element, text, kind) {
+      element.textContent = text;
+      element.classList.remove("ok", "bad", "warn");
+      if (kind) element.classList.add(kind);
+    }
+
+    function syncControls() {
+      sendButton.disabled = busy;
+      clearButton.disabled = busy;
+      queryButton.disabled = busy || !round.taskId;
+      resumeButton.disabled = busy || !round.taskId || round.task?.status.state !== "TASK_STATE_INPUT_REQUIRED";
+      sendButton.textContent = busy ? "正在请求…" : "发送 A2A 请求";
+    }
+
+    function textElement(tag, text, className) {
+      const element = document.createElement(tag);
+      element.textContent = text;
+      if (className) element.className = className;
+      return element;
+    }
+
+    function section(title, content) {
+      const item = document.createElement("section");
+      item.className = "business-section";
+      item.append(textElement("h3", title), content);
+      return item;
+    }
+
+    function stat(label, value) {
+      const item = document.createElement("div");
+      item.className = "stat";
+      const field = textElement("span", value || "—", "stat-value");
+      field.title = value || "—";
+      item.append(textElement("span", label, "stat-label"), field);
+      return item;
+    }
+
+    function jsonData(parts) {
+      if (!Array.isArray(parts) || parts.length !== 1) return null;
+      const part = parts[0];
+      if (part?.mediaType !== "application/json" || "text" in part || "raw" in part || "url" in part) return null;
+      return part.data && typeof part.data === "object" && !Array.isArray(part.data) ? part.data : null;
+    }
+
+    function statusText(status) {
+      const message = status?.message;
+      const data = jsonData(message?.parts);
+      return message?.role === "ROLE_AGENT" && matchesHandle(message.taskId, message.contextId) &&
+        typeof data?.text === "string" ? data.text : "";
+    }
+
+    function mergeArtifacts(previous, incoming) {
+      if (!Array.isArray(incoming)) throw new Error("Task.artifacts 必须为数组。");
+      const artifacts = new Map(previous.map(artifact => [artifact.artifactId, artifact]));
+      for (const artifact of incoming) {
+        if (typeof artifact?.artifactId !== "string" || !artifact.artifactId) {
+          throw new Error("Artifact 缺少 artifactId。");
+        }
+        artifacts.set(artifact.artifactId, artifact);
+      }
+      return Array.from(artifacts.values());
+    }
+
+    function matchesHandle(taskId, contextId) {
+      return (!round.taskId || round.taskId === taskId) && (!round.contextId || round.contextId === contextId);
+    }
+
+    function acceptTask(task) {
+      if (typeof task?.id !== "string" || !task.id || typeof task.contextId !== "string" || !task.contextId ||
+          typeof task.status?.state !== "string" || !matchesHandle(task.id, task.contextId)) {
+        throw new Error("响应缺少有效 Task，或 Task / Context 标识与原句柄不一致。");
+      }
+      const artifacts = mergeArtifacts(round.task?.artifacts ?? [], task.artifacts ?? []);
+      round.taskId = task.id;
+      round.contextId = task.contextId;
+      round.task = { ...task, artifacts };
+    }
+
+    function applyFrame(frame) {
+      const kinds = ["task", "statusUpdate", "artifactUpdate"].filter(key => Object.hasOwn(frame, key));
+      if (kinds.length !== 1 || (!round.events.length && kinds[0] !== "task")) {
+        throw new Error("SSE 首帧必须为 Task，每帧只能包含一种事件。");
+      }
+      const kind = kinds[0];
+      const payload = frame[kind];
+      if (kind === "task") {
+        acceptTask(payload);
+      } else {
+        if (!payload || !matchesHandle(payload.taskId, payload.contextId)) {
+          throw new Error("SSE 事件的 Task / Context 标识不一致。");
+        }
+        if (kind === "statusUpdate") {
+          if (typeof payload.status?.state !== "string") throw new Error("SSE 状态更新缺少 state。");
+          round.task.status = payload.status;
+        } else {
+          if (payload.append === true || payload.lastChunk === false) throw new Error("SSE 必须发送完整 Artifact。");
+          round.task.artifacts = mergeArtifacts(round.task.artifacts, [payload.artifact]);
+        }
+      }
+      round.events.push(frame);
+    }
+
+    function renderProcess() {
+      processOutputEl.replaceChildren();
+      const messages = new Map();
+      const statuses = round.events.map(frame => frame.statusUpdate?.status ?? frame.task?.status);
+      statuses.push(round.task?.status);
+      for (const status of statuses) {
+        const text = statusText(status);
+        if (text && !ROUND_END_STATES.has(status.state)) {
+          messages.set(status.message.messageId, text);
+        }
+      }
+      if (messages.size) {
+        const list = document.createElement("ul");
+        list.className = "process-list";
+        for (const text of messages.values()) list.append(textElement("li", text));
+        processOutputEl.append(section("执行进度", list));
+      }
+      if (round.events.length) {
+        const details = document.createElement("details");
+        details.append(
+          textElement("summary", "SSE 原始事件（" + round.events.length + " 帧）"),
+          textElement("pre", JSON.stringify(round.events, null, 2), "sse-log")
+        );
+        processOutputEl.append(details);
+      }
+    }
+
+    function isTextBlock(block) {
+      if (block?.type !== "text" || typeof block.content !== "string" || !block.content) return false;
+      if (block.style === "numbered") {
+        return Array.isArray(block.steps) && block.steps.every(
+          step => typeof step?.content === "string" && typeof step.risk === "boolean"
+        );
+      }
+      return ["body", "bullets", "emphasis"].includes(block.style) && block.steps == null;
+    }
+
+    function renderTextBlock(block) {
+      if (block.style === "numbered") {
+        const group = document.createElement("div");
+        const list = document.createElement("ol");
+        for (const step of block.steps) {
+          const item = textElement("li", step.content, step.risk ? "risk-step" : "");
+          if (step.risk) item.prepend(textElement("strong", "风险 "));
+          list.append(item);
+        }
+        group.append(textElement("p", block.content, "speech"), list);
+        return group;
+      }
+      if (block.style === "bullets") {
+        const list = document.createElement("ul");
+        for (const line of block.content.split(/\r?\n/)) {
+          if (line.trim()) list.append(textElement("li", line.replace(/^\s*[-*•]\s+/, "")));
+        }
+        return list;
+      }
+      return textElement(block.style === "emphasis" ? "strong" : "p", block.content, "speech");
+    }
+
+    function renderForeignBlock(block) {
+      const group = document.createElement("div");
+      group.className = "foreign-block";
+      group.append(
+        textElement("p", "非文字块，已按 JSON 原文显示。", "panel-note"),
+        textElement("pre", JSON.stringify(block), "sse-log")
+      );
+      return group;
+    }
+
+    function renderBusiness(task) {
+      businessOutputEl.replaceChildren();
+      for (const artifact of task?.artifacts ?? []) {
+        const data = jsonData(artifact.parts);
+        const validTask = data?.task_id === null || (typeof data?.task_id === "string" && data.task_id.trim());
+        if (data?.schema !== "lng.station.channel.output/v1" || !validTask ||
+            !Array.isArray(data.blocks) || !data.blocks.length) {
+          businessOutputEl.append(textElement("p", "Artifact " + artifact.artifactId + " 未通过文字块校验。", "panel-note"));
+          continue;
+        }
+        const blocks = document.createElement("div");
+        blocks.className = "text-blocks";
+        for (const block of data.blocks) {
+          if (isTextBlock(block)) blocks.append(renderTextBlock(block));
+          else if (block?.type === "quote" && typeof block.content === "string" &&
+                   block.content && typeof block.citation === "string" && block.citation) {
+            const quote = document.createElement("blockquote");
+            quote.append(textElement("p", block.content, "speech"),
+                         textElement("footer", block.citation, "panel-note"));
+            blocks.append(quote);
+          }
+          else if (block && typeof block === "object" && !Array.isArray(block) &&
+              typeof block.type === "string" && block.type && block.type !== "text") {
+            blocks.append(renderForeignBlock(block));
+          } else {
+            const rejected = document.createElement("div");
+            rejected.append(textElement("p", "文字块未通过校验。", "panel-note"));
+            if (block && typeof block === "object") rejected.append(textElement("pre", JSON.stringify(block), "sse-log"));
+            blocks.append(rejected);
+          }
+        }
+        const answer = section("文字答复", blocks);
+        answer.dataset.artifactId = artifact.artifactId;
+        businessOutputEl.append(answer);
+      }
+
+      const state = task?.status.state;
+      const text = statusText(task?.status);
+      if (state === "TASK_STATE_INPUT_REQUIRED" && text) {
+        businessOutputEl.append(section("请补充信息", textElement("p", text, "speech")));
+      } else if (ROUND_END_STATES.has(state) && text) {
+        businessOutputEl.append(section("任务消息", textElement("p", text, "speech")));
+      } else if (task && !task.artifacts.length) {
+        const detail = ROUND_END_STATES.has(state) ? "本轮未返回文字产物。" : "等待文字产物。";
+        businessOutputEl.append(textElement("p", detail, "panel-note"));
+      }
+    }
+
+    function renderResponse(httpStatus, started, errorBody) {
+      const task = round.task;
+      responseEmptyEl.hidden = true;
+      responseContentEl.hidden = false;
+      responseEl.textContent = JSON.stringify(errorBody ?? (task ? { task } : {}), null, 2);
+      const ok = httpStatus >= 200 && httpStatus < 300;
+      setPill(httpStatusEl, httpStatus ? "HTTP " + httpStatus : "连接中断", ok ? "ok" : "bad");
+      const state = task?.status.state;
+      setPill(taskStateEl, state ?? "无 Task 快照", state === "TASK_STATE_COMPLETED" ? "ok" : state ? "warn" : "bad");
+      const stats = document.createElement("div");
+      stats.className = "stats";
+      stats.append(
+        stat("A2A Task ID", round.taskId ?? task?.id),
+        stat("Context ID", round.contextId ?? task?.contextId),
+        stat("业务 task_id", round.input?.task_id ?? "null"),
+        stat("Artifact 数", String(task?.artifacts.length ?? 0)),
+        stat("请求耗时", (performance.now() - started).toFixed(0) + " ms")
+      );
+      taskSummaryEl.replaceChildren(stats);
+      renderProcess();
+      renderBusiness(task);
+      if (errorBody) {
+        const text = errorBody.error?.message;
+        const reason = errorBody.error?.details?.find?.(item => typeof item?.reason === "string")?.reason;
+        const detail = [reason, text].filter(Boolean).join(" · ") || "A2A 请求失败";
+        businessOutputEl.append(section("协议错误", textElement("p", detail, "speech")));
+      }
+      syncControls();
+    }
+
+    function clearResponse() {
+      round = { task: null, taskId: null, contextId: null, input: null, events: [] };
+      responseEmptyEl.hidden = false;
+      responseContentEl.hidden = true;
+      responseEl.textContent = "";
+      responseNoteEl.textContent = "";
+      taskSummaryEl.replaceChildren();
+      processOutputEl.replaceChildren();
+      businessOutputEl.replaceChildren();
+      setPill(httpStatusEl, "等待请求", "");
+      setPill(taskStateEl, "尚未发送", "");
+      syncControls();
+    }
+
+    function pullSseLines(buffer, finalPass) {
+      const lines = [];
+      let start = 0;
+      for (let index = 0; index < buffer.length; index += 1) {
+        const char = buffer[index];
+        if (char === "\n") {
+          lines.push(buffer.slice(start, index));
+          start = index + 1;
+        } else if (char === "\r") {
+          const atEnd = index + 1 === buffer.length;
+          if (atEnd && !finalPass) return { lines, rest: buffer.slice(start) };
+          if (!atEnd && buffer[index + 1] === "\n") {
+            lines.push(buffer.slice(start, index));
+            index += 1;
+            start = index + 1;
+          } else {
+            lines.push(buffer.slice(start, index));
+            start = index + 1;
+          }
+        }
+      }
+      return { lines, rest: buffer.slice(start) };
+    }
+
+    async function readStream(response, started, onActivity) {
+      const mediaType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+      if (mediaType !== "text/event-stream" || !response.body) throw new Error("未收到 SSE 响应。");
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let dataLines = [];
+      let reachedEnd = false;
+      const takeFrames = (finalPass) => {
+        const pulled = pullSseLines(buffer, finalPass);
+        buffer = pulled.rest;
+        for (const line of pulled.lines) {
+          if (!line) {
+            if (!dataLines.length) continue;
+            const payload = dataLines.join("\n");
+            dataLines = [];
+            applyFrame(JSON.parse(payload));
+            renderResponse(response.status, started);
+            if (ROUND_END_STATES.has(round.task.status.state)) return true;
+          } else if (line.startsWith("data:")) {
+            dataLines.push(line.slice(5).replace(/^ /, ""));
+          }
+        }
+        return false;
+      };
+      try {
+        while (true) {
+          const part = await reader.read();
+          if (typeof onActivity === "function") onActivity();
+          if (part.done) {
+            reachedEnd = true;
+            return takeFrames(true);
+          }
+          buffer += decoder.decode(part.value, { stream: true });
+          if (takeFrames(false)) return true;
+        }
+      } finally {
+        if (!reachedEnd) {
+          await reader.cancel().catch(() => {});
+        }
+        reader.releaseLock();
+      }
+    }
+
+    function taskHeaders() {
+      const headers = { "A2A-Version": "1.0" };
+      const token = tokenEl.value.trim();
+      if (token) headers.Authorization = "Bearer " + token;
+      return headers;
+    }
+
+    async function errorBody(response) {
+      try {
+        return await response.json();
+      } catch (error) {
+        return { error: { message: "无法解析 HTTP " + response.status + " 的错误响应。" } };
+      }
+    }
+
+    async function queryTask(headers, started, notice) {
+      try {
+        const path = a2aUrl("/tasks/" + encodeURIComponent(round.taskId) + "?historyLength=0");
+        const response = await fetch(path, { headers, signal: AbortSignal.timeout(GET_TIMEOUT_MS) });
+        if (!response.ok) {
+          const error = await errorBody(response);
+          if (response.status === 404) {
+            round.task = null;
+            round.taskId = null;
+            round.contextId = null;
+            round.events = [];
+            responseNoteEl.textContent = "原 Task 句柄已失效。";
+          } else {
+            responseNoteEl.textContent = notice + " 查询失败，可再次查询原 Task。";
+          }
+          renderResponse(response.status, started, error);
+          return;
+        }
+        acceptTask(await response.json());
+        responseNoteEl.textContent = [notice, "已更新原 Task。"].filter(Boolean).join(" ");
+        renderResponse(response.status, started);
+      } catch (error) {
+        responseNoteEl.textContent = notice + " 查询失败，可再次查询原 Task。";
+        renderResponse(0, started, { error: { message: error.message } });
+      }
+    }
+
+    async function sendRequest() {
+      requestErrorEl.textContent = "";
+      let body;
+      try {
+        body = JSON.parse(requestEl.value);
+      } catch (error) {
+        requestErrorEl.textContent = "请求 JSON 格式错误。";
+        return;
+      }
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        requestErrorEl.textContent = "请求体必须是 JSON 对象。";
+        return;
+      }
+      const message = body.message;
+      const taskId = typeof message?.taskId === "string" ? message.taskId || null : null;
+      const previous = taskId && taskId === round.taskId ? round.task : null;
+      round = {
+        taskId,
+        contextId: message?.contextId ?? previous?.contextId ?? null,
+        input: jsonData(message?.parts),
+        task: previous,
+        events: []
+      };
+      responseNoteEl.textContent = "";
+      busy = true;
+      syncControls();
+      const started = performance.now();
+      const headers = taskHeaders();
+      const postHeaders = { ...headers, "Content-Type": "application/json" };
+      const controller = new AbortController();
+      let leaseTimer = 0;
+      let leaseExpired = false;
+      const renewLease = () => {
+        window.clearTimeout(leaseTimer);
+        leaseTimer = window.setTimeout(() => {
+          leaseExpired = true;
+          controller.abort();
+        }, STREAM_LEASE_MS);
+      };
+      const clearLease = () => window.clearTimeout(leaseTimer);
+      renewLease();
+      let notice;
+      try {
+        try {
+          const { configuration, ...streamBody } = body;
+          const response = await fetch(REQUEST_ENDPOINT, {
+            method: "POST",
+            headers: { ...postHeaders, Accept: "text/event-stream" },
+            body: JSON.stringify(streamBody),
+            signal: controller.signal
+          });
+          renewLease();
+          if (response.ok) {
+            if (await readStream(response, started, renewLease)) return;
+            if (!round.taskId) throw new Error("流结束前没有收到 Task 句柄。");
+            notice = "SSE 已结束，本轮状态仍可查询。";
+          } else {
+            const error = await errorBody(response);
+            const unsupported = response.status === 405 || (response.status === 400 &&
+              error?.error?.details?.some?.(item => item?.reason === "UNSUPPORTED_OPERATION"));
+            if (!unsupported || (round.input?.task_id ?? null) !== null) {
+              renderResponse(response.status, started, error);
+              return;
+            }
+            const sent = await fetch(a2aUrl("/message:send"), {
+              method: "POST",
+              headers: postHeaders,
+              body: JSON.stringify({ ...streamBody, configuration: { returnImmediately: true } }),
+              signal: controller.signal
+            });
+            if (!sent.ok) {
+              renderResponse(sent.status, started, await errorBody(sent));
+              return;
+            }
+            acceptTask((await sent.json()).task);
+            notice = "流式操作不可用，已通过 Send 提交。";
+          }
+        } catch (error) {
+          const message = leaseExpired
+            ? "SSE 超过 90 秒没有新数据，已中断。"
+            : (error?.message || "连接中断");
+          if (!round.taskId) {
+            renderResponse(0, started, { error: { message } });
+            return;
+          }
+          notice = leaseExpired ? message : "SSE 读取中断：" + message;
+        } finally {
+          clearLease();
+        }
+        await queryTask(headers, started, notice);
+      } finally {
+        busy = false;
+        syncControls();
+      }
+    }
+
+    async function checkService() {
+      try {
+        const [health, card] = await Promise.all([
+          fetch(a2aUrl("/health")),
+          fetch(a2aUrl("/.well-known/agent-card.json"), { cache: "no-store", headers: { "Cache-Control": "no-store" } })
+        ]);
+        const cardBody = card.ok ? await card.json().catch(() => null) : null;
+        setPill(servicePillEl, health.ok ? "服务在线" : "服务异常", health.ok ? "ok" : "bad");
+        agentNameEl.textContent = cardBody?.name ? "Agent Card · " + cardBody.name : "Agent Card 读取失败";
+      } catch (error) {
+        setPill(servicePillEl, "服务不可达", "bad");
+        agentNameEl.textContent = "Agent Card 读取失败";
+      }
+    }
+
+    async function copyText(value, button) {
+      try {
+        await navigator.clipboard.writeText(value);
+      } catch (error) {
+        const helper = document.createElement("textarea");
+        helper.value = value;
+        helper.style.position = "fixed";
+        helper.style.opacity = "0";
+        document.body.appendChild(helper);
+        helper.select();
+        document.execCommand("copy");
+        helper.remove();
+      }
+      const original = button.textContent;
+      button.textContent = "已复制";
+      window.setTimeout(() => { button.textContent = original; }, 1200);
+    }
+
+    document.getElementById("format-request").addEventListener("click", () => {
+      try {
+        requestEl.value = JSON.stringify(JSON.parse(requestEl.value), null, 2);
+        requestErrorEl.textContent = "";
+      } catch (error) {
+        requestErrorEl.textContent = "请求 JSON 格式错误，无法格式化。";
+      }
+    });
+    document.getElementById("format-response").addEventListener("click", () => {
+      if (responseEl.textContent) {
+        try {
+          responseEl.textContent = JSON.stringify(JSON.parse(responseEl.textContent), null, 2);
+        } catch (error) {
+          requestErrorEl.textContent = "响应内容不是有效 JSON，无法格式化。";
+        }
+      }
+    });
+    document.getElementById("generate-request").addEventListener("click", () => setRequest(questionEl.value.trim() || DEFAULT_QUESTION));
+    document.getElementById("reset-request").addEventListener("click", () => setRequest(DEFAULT_QUESTION));
+    document.getElementById("copy-request").addEventListener("click", event => copyText(requestEl.value, event.currentTarget));
+    document.getElementById("copy-response").addEventListener("click", event => {
+      if (responseEl.textContent) copyText(responseEl.textContent, event.currentTarget);
+    });
+    resumeButton.addEventListener("click", () => {
+      const question = questionEl.value.trim();
+      if (question) {
+        setRequest(question, round);
+      } else {
+        requestErrorEl.textContent = "请在问句框填写补充信息。";
+      }
+    });
+    queryButton.addEventListener("click", async () => {
+      busy = true;
+      syncControls();
+      try {
+        await queryTask(taskHeaders(), performance.now(), "");
+      } finally {
+        busy = false;
+        syncControls();
+      }
+    });
+    clearButton.addEventListener("click", clearResponse);
+    sendButton.addEventListener("click", sendRequest);
+
+    setRequest(DEFAULT_QUESTION);
+    syncControls();
+    checkService();
+  </script>
+</body>
+</html>

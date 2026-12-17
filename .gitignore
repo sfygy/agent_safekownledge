@@ -1,0 +1,31 @@
+.env
+.env.*
+!.env.example
+
+.venv/
+.uv-cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+
+# Local databases and backups
+/data/**/*.sqlite
+/data/**/*.sqlite-wal
+/data/**/*.sqlite-shm
+
+# Raw imports and generated evaluation outputs.
+# Current folders are 处理文件lng_kb and 导入文件lng_kb_eval.
+# The previous folder names stay ignored because scripts still accept them.
+/导入文件/
+/导入文件lng_kb_eval/
+/处理文件/
+/处理文件lng_kb/
+/artifacts/team_eval/
+/artifacts/eval/team_*/
+
+# 测试环境部署清单只在本地使用，不进仓库（镜像也在本地构建）
+/lng-safety-kb.yaml
+
+
