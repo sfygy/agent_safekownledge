@@ -135,6 +135,10 @@ def status_text(code: str, status: dict[str, Any], task_id: str, context_id: str
         "状态消息应包含原 Task 和 Context、ROLE_AGENT、单个 JSON data Part 及 data.text",
     )
     assert data is not None
+    if status["state"] == "TASK_STATE_WORKING":
+        _require(code, data.get("type") == "inner" and bool(data["text"].strip()), "执行进度须标记 inner 并提供非空文字")
+    else:
+        _require(code, data.get("type") != "inner", "非执行中状态不能标记为 inner")
     return data["text"]
 
 
@@ -474,6 +478,7 @@ def check_stream(
     _require(code, _task_state(opening) in OPEN_STATES, "新任务的首帧应正在执行")
     artifacts = {item["artifactId"]: item for item in output_artifacts(code, opening)}
     status = opening["status"]
+    status_text(code, status, task_id, context_id)
     progress = []
     for frame in frames[1:]:
         present = frame.keys() & {"task", "statusUpdate", "artifactUpdate"}

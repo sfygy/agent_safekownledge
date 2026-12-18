@@ -94,13 +94,18 @@ class StreamEvent(BaseModel):
         return self
 
 
-def status_message(*, message_id: str, task_id: str, context_id: str, text: str) -> Message:
+def status_message(
+    *, message_id: str, task_id: str, context_id: str, text: str, state: TaskState
+) -> Message:
+    data = {"text": text}
+    if state is TaskState.WORKING:
+        data["type"] = "inner"
     return Message(
         messageId=message_id,
         role="ROLE_AGENT",
         taskId=task_id,
         contextId=context_id,
-        parts=[Part(data={"text": text}, mediaType=JSON_MEDIA_TYPE)],
+        parts=[Part(data=data, mediaType=JSON_MEDIA_TYPE)],
     )
 
 

@@ -154,7 +154,9 @@ class A2ARouteTest(unittest.TestCase):
         self.assertEqual(task["status"]["state"], "TASK_STATE_WORKING")
         self.assertTrue(task["status"]["message"]["messageId"])
         self.assertEqual(task["status"]["message"]["role"], "ROLE_AGENT")
-        self.assertEqual(task["status"]["message"]["parts"], [_process_part(WORKING_TEXT)])
+        self.assertEqual(task["status"]["message"]["parts"], [
+            {"mediaType": "application/json", "data": {"type": "inner", "text": WORKING_TEXT}}
+        ])
         artifacts = []
         for frame, expected in zip(frames[1:3], [first_output, text_output("按原文回答。")], strict=True):
             update = frame["artifactUpdate"]

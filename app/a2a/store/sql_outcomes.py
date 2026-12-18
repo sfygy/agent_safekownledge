@@ -144,6 +144,7 @@ class _TaskOutcomes:
             message_id=message_id or self._ids(),
             task_id=stored.task.id,
             context_id=stored.task.context_id,
+            state=stored.task.state,
             text=text,
         ))
 

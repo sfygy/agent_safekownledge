@@ -79,18 +79,22 @@ class GateD4StreamCancelTest(unittest.TestCase):
             self.assertTrue(self._retrieve_entered.wait(5))
             streamed_progress = frames[-1]["statusUpdate"]["status"]["message"]["parts"]
             self.assertEqual(streamed_progress[0]["mediaType"], "application/json")
-            self.assertEqual(set(streamed_progress[0]["data"]), {"text"})
+            self.assertEqual(streamed_progress[0]["data"]["type"], "inner")
+            self.assertTrue(streamed_progress[0]["data"]["text"])
 
             after_disconnect = self._client.get(f"/tasks/{task_id}", headers=_headers()).json()
             self.assertEqual(after_disconnect["status"]["state"], "TASK_STATE_WORKING")
             self.assertEqual(after_disconnect["artifacts"], [])
-            self.assertEqual(set(after_disconnect["status"]["message"]["parts"][0]["data"]), {"text"})
+            snapshot = after_disconnect["status"]["message"]["parts"][0]["data"]
+            self.assertEqual(snapshot["type"], "inner")
+            self.assertTrue(snapshot["text"])
             internal = self._service.get(task_id).artifacts
             self.assertTrue(any(item["parts"][0]["data"]["schema"] == "lng.local.task_path/v0" for item in internal))
 
             canceled = self._client.post(f"/tasks/{task_id}:cancel", headers=_headers())
             self.assertEqual(canceled.status_code, 200)
             self.assertEqual(canceled.json()["status"]["state"], "TASK_STATE_CANCELED")
+            self.assertNotIn("type", canceled.json()["status"]["message"]["parts"][0]["data"])
         finally:
             self._release_retrieve.set()
             self.assertTrue(self._run_finished.wait(5), "background run did not exit")

@@ -83,6 +83,7 @@ class _EventStream:
                     message_id=artifact["artifactId"],
                     task_id=view.id,
                     context_id=view.context_id,
+                    state=TaskState.WORKING,
                     text=text,
                 )
                 frames.append(StreamEvent(statusUpdate=TaskStatusUpdateEvent(

@@ -188,10 +188,11 @@ class ProtocolModelTest(unittest.TestCase):
             task_id="task-1",
             context_id="ctx-1",
             text="正在检索安全经验知识。",
+            state=TaskState.WORKING,
         )
         self.assertEqual(message.role, "ROLE_AGENT")
         self.assertEqual(wire_dump(message)["parts"], [
-            {"data": {"text": "正在检索安全经验知识。"}, "mediaType": "application/json"}
+            {"data": {"type": "inner", "text": "正在检索安全经验知识。"}, "mediaType": "application/json"}
         ])
         with self.assertRaises(ValidationError):
             Message(
@@ -216,6 +217,7 @@ class ProtocolModelTest(unittest.TestCase):
                 task_id="task-1",
                 context_id="ctx-1",
                 text=message_id,
+                state=TaskState.WORKING,
             )
             for message_id in ("m1", "m2", "m3")
         ]
