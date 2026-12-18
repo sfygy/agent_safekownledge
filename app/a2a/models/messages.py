@@ -70,8 +70,9 @@ class Message(BaseModel):
         if not self.taskId or not self.contextId:
             raise ValueError("服务端消息必须带 taskId 和 contextId")
         data = _one_json_data_part(self.parts)
-        if not isinstance(data.get("text"), str):
-            raise ValueError("服务端状态消息必须包含 data.text")
+        field = "content" if data.get("type") == "inner" else "text"
+        if not isinstance(data.get(field), str):
+            raise ValueError(f"服务端状态消息必须包含 data.{field}")
         return self
 
 

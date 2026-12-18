@@ -42,7 +42,7 @@ class GateD2ContractTest(unittest.TestCase):
                         **identity,
                         "role": "ROLE_AGENT",
                         "messageId": f"progress-{index}",
-                        "parts": [{"mediaType": "application/json", "data": {"text": text}}],
+                        "parts": [{"mediaType": "application/json", "data": {"type": "inner", "content": text}}],
                     },
                 },
             }})

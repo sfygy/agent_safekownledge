@@ -192,7 +192,7 @@ class ProtocolModelTest(unittest.TestCase):
         )
         self.assertEqual(message.role, "ROLE_AGENT")
         self.assertEqual(wire_dump(message)["parts"], [
-            {"data": {"type": "inner", "text": "正在检索安全经验知识。"}, "mediaType": "application/json"}
+            {"data": {"type": "inner", "content": "正在检索安全经验知识。"}, "mediaType": "application/json"}
         ])
         with self.assertRaises(ValidationError):
             Message(

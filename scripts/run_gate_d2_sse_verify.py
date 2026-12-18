@@ -38,8 +38,11 @@ def verify_sse_body(text: str) -> dict[str, Any]:
                 status = frame["statusUpdate"]["status"]
                 message = status.get("message")
                 if status["state"] == "TASK_STATE_WORKING" and message:
-                    if message["parts"][0]["data"]["text"].strip():
+                    data = message["parts"][0]["data"]
+                    if data.get("type") == "inner" and data["content"].strip():
                         progress.append(index)
+                    else:
+                        errors.append("expected inner progress with nonempty data.content")
     except (ValueError, KeyError, TypeError) as exc:
         errors.append(str(exc))
 
@@ -48,7 +51,7 @@ def verify_sse_body(text: str) -> dict[str, Any]:
     if opening.get("status", {}).get("state") != "TASK_STATE_WORKING":
         errors.append("missing opening WORKING Task with a Task ID and Context ID")
     if len(progress) < 2:
-        errors.append("fewer than two WORKING status messages with data.text")
+        errors.append("fewer than two WORKING status messages with data.content")
     if not artifacts or not progress or progress[0] >= artifacts[0]:
         errors.append("expected process text before a complete channel.output/v1 Artifact")
     closing = frames[-1].get("statusUpdate", {}) if frames else {}

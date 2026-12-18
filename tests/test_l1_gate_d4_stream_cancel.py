@@ -80,14 +80,14 @@ class GateD4StreamCancelTest(unittest.TestCase):
             streamed_progress = frames[-1]["statusUpdate"]["status"]["message"]["parts"]
             self.assertEqual(streamed_progress[0]["mediaType"], "application/json")
             self.assertEqual(streamed_progress[0]["data"]["type"], "inner")
-            self.assertTrue(streamed_progress[0]["data"]["text"])
+            self.assertTrue(streamed_progress[0]["data"]["content"])
 
             after_disconnect = self._client.get(f"/tasks/{task_id}", headers=_headers()).json()
             self.assertEqual(after_disconnect["status"]["state"], "TASK_STATE_WORKING")
             self.assertEqual(after_disconnect["artifacts"], [])
             snapshot = after_disconnect["status"]["message"]["parts"][0]["data"]
             self.assertEqual(snapshot["type"], "inner")
-            self.assertTrue(snapshot["text"])
+            self.assertTrue(snapshot["content"])
             internal = self._service.get(task_id).artifacts
             self.assertTrue(any(item["parts"][0]["data"]["schema"] == "lng.local.task_path/v0" for item in internal))
 

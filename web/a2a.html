@@ -742,8 +742,9 @@
     function statusText(status) {
       const message = status?.message;
       const data = jsonData(message?.parts);
+      const text = data?.type === "inner" ? data.content : data?.text;
       return message?.role === "ROLE_AGENT" && matchesHandle(message.taskId, message.contextId) &&
-        typeof data?.text === "string" ? data.text : "";
+        typeof text === "string" ? text : "";
     }
 
     function mergeArtifacts(previous, incoming) {

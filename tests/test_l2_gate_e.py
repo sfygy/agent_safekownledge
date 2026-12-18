@@ -649,7 +649,7 @@ class GateETest(unittest.TestCase):
         self.assertIn("LNG是液化天然气。", output["blocks"][0]["content"])
         result_index = next(index for index, frame in enumerate(received.frames) if "artifactUpdate" in frame)
         progress = [
-            frame["statusUpdate"]["status"]["message"]["parts"][0]["data"]["text"]
+            frame["statusUpdate"]["status"]["message"]["parts"][0]["data"]["content"]
             for frame in received.frames[1:result_index]
             if "statusUpdate" in frame and frame["statusUpdate"]["status"].get("message")
         ]

@@ -130,15 +130,17 @@ def status_text(code: str, status: dict[str, Any], task_id: str, context_id: str
         message.get("role") == "ROLE_AGENT"
         and bool(message.get("messageId"))
         and (message.get("taskId"), message.get("contextId")) == (task_id, context_id)
-        and data is not None
-        and isinstance(data.get("text"), str),
-        "状态消息应包含原 Task 和 Context、ROLE_AGENT、单个 JSON data Part 及 data.text",
+        and data is not None,
+        "状态消息应包含原 Task 和 Context、ROLE_AGENT、单个 JSON data Part",
     )
     assert data is not None
     if status["state"] == "TASK_STATE_WORKING":
-        _require(code, data.get("type") == "inner" and bool(data["text"].strip()), "执行进度须标记 inner 并提供非空文字")
-    else:
-        _require(code, data.get("type") != "inner", "非执行中状态不能标记为 inner")
+        content = data.get("content")
+        _require(code, data.get("type") == "inner" and "text" not in data, "执行进度须标记 inner 且不带 text")
+        _require(code, isinstance(content, str) and bool(content.strip()), "执行进度须提供非空 data.content")
+        return content
+    _require(code, data.get("type") != "inner", "非执行中状态不能标记为 inner")
+    _require(code, isinstance(data.get("text"), str), "状态消息应包含 data.text")
     return data["text"]
 
 

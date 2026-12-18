@@ -97,9 +97,10 @@ class StreamEvent(BaseModel):
 def status_message(
     *, message_id: str, task_id: str, context_id: str, text: str, state: TaskState
 ) -> Message:
-    data = {"text": text}
     if state is TaskState.WORKING:
-        data["type"] = "inner"
+        data = {"type": "inner", "content": text}
+    else:
+        data = {"text": text}
     return Message(
         messageId=message_id,
         role="ROLE_AGENT",

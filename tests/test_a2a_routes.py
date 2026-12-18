@@ -155,7 +155,7 @@ class A2ARouteTest(unittest.TestCase):
         self.assertTrue(task["status"]["message"]["messageId"])
         self.assertEqual(task["status"]["message"]["role"], "ROLE_AGENT")
         self.assertEqual(task["status"]["message"]["parts"], [
-            {"mediaType": "application/json", "data": {"type": "inner", "text": WORKING_TEXT}}
+            {"mediaType": "application/json", "data": {"type": "inner", "content": WORKING_TEXT}}
         ])
         artifacts = []
         for frame, expected in zip(frames[1:3], [first_output, text_output("按原文回答。")], strict=True):
@@ -504,6 +504,10 @@ class A2ARouteTest(unittest.TestCase):
         self.assertEqual(resumed.status_code, 200)
         resumed_frames = _frames(resumed.text)
         self.assertEqual(resumed_frames[0]["task"]["id"], waiting["id"])
+        self.assertEqual(
+            resumed_frames[0]["task"]["status"]["message"]["parts"][0]["data"],
+            {"type": "inner", "content": WORKING_TEXT},
+        )
         self.assertEqual(resumed_frames[-1]["statusUpdate"]["status"]["state"], "TASK_STATE_INPUT_REQUIRED")
         self.assertEqual(
             resumed_frames[1]["artifactUpdate"]["artifact"]["parts"][0]["data"],
