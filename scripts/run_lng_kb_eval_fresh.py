@@ -18,7 +18,6 @@ from collections import Counter
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
-import tempfile
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,12 +26,12 @@ if str(ROOT) not in sys.path:
 
 from app.db_schema import OPENGAUSS_SCHEMA
 
-DEFAULT_MAIN_ROOT = ROOT
+DEFAULT_MAIN_ROOT = Path(r"G:\实习工作\lng_fastapi")
 DEFAULT_SOURCE = DEFAULT_MAIN_ROOT / "导入文件lng_kb_eval"
 DEFAULT_TEAM_EVAL = DEFAULT_MAIN_ROOT / "artifacts" / "team_eval"
 DEFAULT_ARCHIVE = DEFAULT_MAIN_ROOT / "artifacts" / "eval" / "team_current_full_10_20261207"
-DEFAULT_OUT = Path(tempfile.gettempdir()) / "lng020_eval"
-EVAL_DB = "lng_kb_eval"
+DEFAULT_OUT = Path(r"C:\Users\10650\AppData\Local\Temp\lng020_eval")
+EVAL_DB = "agents"
 EVAL_COLLECTION = "clause_chunks_eval"
 EXPECTED_LEAVES = 903
 DOC_SPECS = (
@@ -77,8 +76,10 @@ def _assert_eval_stores() -> tuple[str, str]:
         raise SystemExit(f"拒绝启动：OPENGAUSS_DB={db!r}，必须是 {EVAL_DB!r}")
     if coll != EVAL_COLLECTION:
         raise SystemExit(f"拒绝启动：MILVUS_COLLECTION={coll!r}，必须是 {EVAL_COLLECTION!r}")
-    if db in ("agents", "lng_kb") or coll == "clause_chunks":
-        raise SystemExit("拒绝启动：指向了生产库或生产集合")
+    if OPENGAUSS_SCHEMA != "safeqa" or os.getenv("OPENGAUSS_SCHEMA", "safeqa") != "safeqa":
+        raise SystemExit("仅允许只读评测 agents.safeqa")
+    if os.getenv("PGOPTIONS") != "-c default_transaction_read_only=on":
+        raise SystemExit("评测要求默认只读事务")
     return db, coll
 
 
@@ -95,7 +96,12 @@ def inventory_leaf_ids() -> tuple[set[str], set[str], dict[str, Any]]:
     from app.retrieval import connect_kingbase
 
     settings = load_settings(ROOT)
-    with connect_kingbase() as connection:
+    with connect_kingbase(readonly=True) as connection:
+        state = connection.execute(
+            "SELECT current_database() AS db, current_setting('transaction_read_only') AS ro"
+        ).fetchone()
+        if state["db"] != EVAL_DB or state["ro"] != "on":
+            raise SystemExit("数据库或只读事务检查失败")
         total_row = connection.execute(f"SELECT COUNT(*) AS n FROM {OPENGAUSS_SCHEMA}.kb_leaf").fetchone()
         rows = connection.execute(
             f"SELECT leaf_id FROM {OPENGAUSS_SCHEMA}.kb_leaf WHERE valid = '现行'"
@@ -116,6 +122,8 @@ def inventory_leaf_ids() -> tuple[set[str], set[str], dict[str, Any]]:
     milvus_ids = {str(row["leaf_id"]) for row in milvus_rows}
     payload = {
         "kingbase_db": EVAL_DB,
+        "opengauss_schema": OPENGAUSS_SCHEMA,
+        "transaction_read_only": state["ro"],
         "milvus_collection": EVAL_COLLECTION,
         "kingbase_total_rows": kingbase_total,
         "kingbase_current_count": len(kb_ids),
