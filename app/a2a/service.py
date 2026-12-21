@@ -27,7 +27,9 @@ from app.a2a.constants import CHANNEL_OUTPUT_SCHEMA, TaskState
 from app.a2a.models import Artifact, ChannelInput, Message, SendMessageRequest, Task, TaskStatus
 from app.a2a.service_types import AGENT_ID, DELEGATE_TEXT, Executor, ServiceError, Submission
 from app.a2a.sse_stream import _EventStream, _artifact_data
+from app.a2a.session_memory import SubjectSelector
 from app.a2a.store import TaskStore
+from app.a2a.store.turns import SessionTurns
 from app.a2a.task_execution import _TaskExecution, _last_message_id, _worker_data_with_l1
 from app.a2a.task_types import MachineError, TaskView
 from app.config import DEFAULT_A2A_SSE_TIMEOUT_SECONDS
@@ -84,6 +86,7 @@ class TaskService(_TaskExecution, _EventStream):
         sse_timeout_seconds: float | None = None,
         ids: Callable[[], str] | None = None,
         settings: Any = None,
+        subject_selector: SubjectSelector | None = None,
     ) -> None:
         self.store = store
         self.executor = executor or knowledge_executor
@@ -96,11 +99,17 @@ class TaskService(_TaskExecution, _EventStream):
         self.sse_timeout_seconds = max(0.0, float(configured_sse))
         self._ids = ids or (lambda: str(uuid.uuid4()))
         self.settings = settings
+        config = getattr(settings, "memory", None)
+        self.turns = SessionTurns(store, config) if config and config.enabled else None
+        self.subject_selector = subject_selector
 
     def submit(self, request: SendMessageRequest) -> Submission:
         message = request.message
         try:
-            channel = ChannelInput.model_validate(message.parts[0].data)
+            payload = message.parts[0].data
+            if self.turns and isinstance(payload, dict) and payload.get("task_id") == "":
+                payload = {**payload, "task_id": None}
+            channel = ChannelInput.model_validate(payload)
             data = channel_to_worker(channel, trace_id=self._ids())
             trace_id, _actor = validate_worker_input(data)
         except ChannelFileNotSupported as exc:
@@ -119,6 +128,7 @@ class TaskService(_TaskExecution, _EventStream):
                 agent_id=AGENT_ID,
                 trace_id=trace_id,
                 message=body,
+                **({"session_memory": True} if self.turns else {}),
             )
         except MachineError as exc:
             raise ServiceError(exc.code, message.taskId) from exc

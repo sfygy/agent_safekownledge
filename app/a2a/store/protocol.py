@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from app.a2a.constants import TaskState
 from app.a2a.models import ChannelOutput
 from app.a2a.task_types import Step, TaskView, _Task
+
+
+# Persist inside finish, then publish any cache update only after commit.
+SaveTurn = Callable[[], Callable[[], None] | None]
 
 
 class TaskStore(Protocol):
@@ -23,6 +28,7 @@ class TaskStore(Protocol):
         agent_id: str | None = None,
         trace_id: str | None = None,
         message: dict | None = None,
+        session_memory: bool = False,
     ) -> Step: ...
 
     def start(self, task_id: str) -> Step: ...
@@ -36,6 +42,7 @@ class TaskStore(Protocol):
         channel_output: ChannelOutput | None = None,
         expected_message_id: str | None = None,
         status_text: str | None = None,
+        save_turn: SaveTurn | None = None,
     ) -> Step: ...
 
     def append_working(

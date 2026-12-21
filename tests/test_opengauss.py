@@ -46,7 +46,7 @@ def test_site_task_store(monkeypatch):
 
 def test_site_ddl():
     ddl = (ROOT / "sql/opengauss_safeqa.sql").read_text(encoding="utf-8")
-    assert ddl.count("CREATE TABLE IF NOT EXISTS safeqa.") == 9
+    assert ddl.count("CREATE TABLE IF NOT EXISTS safeqa.") == 10
     assert ddl.count("CREATE INDEX safeqa.") == 13
     assert ddl.count("CREATE OR REPLACE VIEW safeqa.") == 1
     assert "EXCEPTION WHEN insufficient_privilege" in ddl

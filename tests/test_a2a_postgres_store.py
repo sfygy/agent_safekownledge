@@ -160,7 +160,9 @@ class OfflinePostgresConnection:
         self._conn.close()
 
     def _create_mapped(self, sql: str) -> None:
-        if "a2a_artifacts" in sql:
+        if sql.startswith("CREATE TABLE IF NOT EXISTS session_turns ("):
+            script = sql
+        elif "a2a_artifacts" in sql:
             script = """
                 CREATE TABLE IF NOT EXISTS a2a_artifacts (
                     task_id TEXT NOT NULL REFERENCES a2a_tasks(id),
