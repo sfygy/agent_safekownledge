@@ -135,11 +135,37 @@ def status_text(code: str, status: dict[str, Any], task_id: str, context_id: str
     )
     assert data is not None
     if status["state"] == "TASK_STATE_WORKING":
-        content = data.get("content")
-        _require(code, data.get("type") == "inner" and "text" not in data, "执行进度须标记 inner 且不带 text")
-        _require(code, isinstance(content, str) and bool(content.strip()), "执行进度须提供非空 data.content")
-        return content
-    _require(code, data.get("type") != "inner", "非执行中状态不能标记为 inner")
+        _require(
+            code,
+            data.get("schema") == "lng.station.channel.output/v1",
+            "执行进度须使用 lng.station.channel.output/v1",
+        )
+        blocks = data.get("blocks") if isinstance(data.get("blocks"), list) else []
+        inner = next(
+            (
+                block
+                for block in blocks
+                if isinstance(block, dict) and block.get("type") == "inner"
+            ),
+            None,
+        )
+        content = (inner or {}).get("content") if isinstance(inner, dict) else None
+        text = data.get("text")
+        _require(code, isinstance(text, str) and bool(text.strip()), "执行进度须提供非空 data.text")
+        _require(
+            code,
+            isinstance(content, str) and bool(content.strip()),
+            "执行进度须提供 nonempty type=inner block",
+        )
+        return text
+    _require(
+        code,
+        not (
+            isinstance(data.get("blocks"), list)
+            and any(isinstance(block, dict) and block.get("type") == "inner" for block in data["blocks"])
+        ),
+        "非执行中状态不能带 inner 过程块",
+    )
     _require(code, isinstance(data.get("text"), str), "状态消息应包含 data.text")
     return data["text"]
 

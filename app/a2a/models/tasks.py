@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.a2a.constants import JSON_MEDIA_TYPE, TaskState
+from app.a2a.constants import CHANNEL_OUTPUT_SCHEMA, JSON_MEDIA_TYPE, TaskState
 from app.a2a.models.channel import ChannelOutput
 from app.a2a.models.messages import Message, Part, _one_json_data_part
 
@@ -95,10 +95,22 @@ class StreamEvent(BaseModel):
 
 
 def status_message(
-    *, message_id: str, task_id: str, context_id: str, text: str, state: TaskState
+    *,
+    message_id: str,
+    task_id: str,
+    context_id: str,
+    text: str,
+    state: TaskState,
+    business_task_id: str | None = None,
 ) -> Message:
+    # WORKING progress uses channel.output so the brain can read text/blocks.
     if state is TaskState.WORKING:
-        data = {"type": "inner", "content": text}
+        data: dict[str, Any] = {
+            "schema": CHANNEL_OUTPUT_SCHEMA,
+            "task_id": business_task_id,
+            "text": text,
+            "blocks": [{"type": "inner", "content": text}],
+        }
     else:
         data = {"text": text}
     return Message(

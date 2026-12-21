@@ -151,6 +151,9 @@ class ProtocolModelTest(unittest.TestCase):
         self.assertEqual(session.file, [])
         business = ChannelInput.model_validate({**data, "task_id": "business-1"})
         self.assertEqual(business.task_id, "business-1")
+        for blank in ("", "   "):
+            with self.subTest(task_id=blank):
+                self.assertIsNone(ChannelInput.model_validate({**data, "task_id": blank}).task_id)
 
         del data["task_id"]
         with self.assertRaises(ValidationError):
@@ -159,7 +162,6 @@ class ProtocolModelTest(unittest.TestCase):
     def test_channel_input_rejects_legacy_and_invalid_fields(self) -> None:
         for changes in (
             {"schema": "lng.station.worker.input/v1"},
-            {"task_id": ""},
             {"task_id": 42},
             {"user_id": ""},
             {"session_id": None},
@@ -192,7 +194,15 @@ class ProtocolModelTest(unittest.TestCase):
         )
         self.assertEqual(message.role, "ROLE_AGENT")
         self.assertEqual(wire_dump(message)["parts"], [
-            {"data": {"type": "inner", "content": "正在检索安全经验知识。"}, "mediaType": "application/json"}
+            {
+                "data": {
+                    "schema": "lng.station.channel.output/v1",
+                    "task_id": None,
+                    "text": "正在检索安全经验知识。",
+                    "blocks": [{"type": "inner", "content": "正在检索安全经验知识。"}],
+                },
+                "mediaType": "application/json",
+            }
         ])
         with self.assertRaises(ValidationError):
             Message(

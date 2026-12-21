@@ -329,8 +329,15 @@ class L2FallbackServiceTest(unittest.TestCase):
         self.assertEqual(citations[0]["quote"], self.leaf["text"])
         self.assertEqual(citations[0]["locator"], self.leaf["locator"])
         frames = [wire_dump(event) for event in self.service.iter_events(submitted)]
-        self.assertEqual(frames[1]["statusUpdate"]["status"]["message"]["parts"][0]["data"],
-                         {"type": "inner", "content": artifacts[0]["progress"]["milestone"]})
+        self.assertEqual(
+            frames[1]["statusUpdate"]["status"]["message"]["parts"][0]["data"],
+            {
+                "schema": "lng.station.channel.output/v1",
+                "task_id": None,
+                "text": artifacts[0]["progress"]["milestone"],
+                "blocks": [{"type": "inner", "content": artifacts[0]["progress"]["milestone"]}],
+            },
+        )
         updates = [frame["artifactUpdate"]["artifact"] for frame in frames if "artifactUpdate" in frame]
         self.assertEqual(len(updates), 1)
         self.assertEqual(updates, self.service.as_task(finished).wire()["artifacts"])

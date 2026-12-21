@@ -29,6 +29,14 @@ class ChannelInput(BaseModel):
     text: str | None = Field(default=None, max_length=MAX_QUESTION_LENGTH)
     file: list[ChannelFile] = Field(default_factory=list)
 
+    @field_validator("task_id", mode="before")
+    @classmethod
+    def normalize_blank_task_id(cls, value: Any) -> Any:
+        # Brain session turns send "" (or whitespace); treat as no business task.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @field_validator("session_id")
     @classmethod
     def normalize_session(cls, value: str) -> str:

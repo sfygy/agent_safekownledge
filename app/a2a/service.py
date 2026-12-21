@@ -106,10 +106,7 @@ class TaskService(_TaskExecution, _EventStream):
     def submit(self, request: SendMessageRequest) -> Submission:
         message = request.message
         try:
-            payload = message.parts[0].data
-            if self.turns and isinstance(payload, dict) and payload.get("task_id") == "":
-                payload = {**payload, "task_id": None}
-            channel = ChannelInput.model_validate(payload)
+            channel = ChannelInput.model_validate(message.parts[0].data)
             data = channel_to_worker(channel, trace_id=self._ids())
             trace_id, _actor = validate_worker_input(data)
         except ChannelFileNotSupported as exc:

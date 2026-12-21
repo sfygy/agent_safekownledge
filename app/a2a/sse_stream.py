@@ -85,6 +85,7 @@ class _EventStream:
                     context_id=view.context_id,
                     state=TaskState.WORKING,
                     text=text,
+                    business_task_id=view.business_task_id,
                 )
                 frames.append(StreamEvent(statusUpdate=TaskStatusUpdateEvent(
                     taskId=view.id,

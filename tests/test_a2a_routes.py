@@ -155,7 +155,15 @@ class A2ARouteTest(unittest.TestCase):
         self.assertTrue(task["status"]["message"]["messageId"])
         self.assertEqual(task["status"]["message"]["role"], "ROLE_AGENT")
         self.assertEqual(task["status"]["message"]["parts"], [
-            {"mediaType": "application/json", "data": {"type": "inner", "content": WORKING_TEXT}}
+            {
+                "mediaType": "application/json",
+                "data": {
+                    "schema": "lng.station.channel.output/v1",
+                    "task_id": None,
+                    "text": WORKING_TEXT,
+                    "blocks": [{"type": "inner", "content": WORKING_TEXT}],
+                },
+            }
         ])
         artifacts = []
         for frame, expected in zip(frames[1:3], [first_output, text_output("按原文回答。")], strict=True):
@@ -396,7 +404,6 @@ class A2ARouteTest(unittest.TestCase):
             (no_business_key, "INVALID_ARGUMENT"),
             (mixed_parts, "INVALID_ARGUMENT"),
             (_payload("blank", question="  "), "INVALID_ARGUMENT"),
-            (_payload("blank-business", business_task_id="   "), "INVALID_ARGUMENT"),
             (attachment, "CONTENT_TYPE_NOT_SUPPORTED"),
         ):
             msg_id = payload["message"]["messageId"]
@@ -406,6 +413,19 @@ class A2ARouteTest(unittest.TestCase):
                 self.assertEqual(response.json()["error"]["details"][0]["reason"], reason)
                 with self.assertRaises(MachineError):
                     self.store.get_by_message(msg_id)
+
+    def test_brain_empty_business_task_id_treated_as_session(self) -> None:
+        client = self._client(executor=fake_executor)
+        for message_id, blank in (("empty-biz", ""), ("blank-biz", "   ")):
+            with self.subTest(task_id=blank):
+                response = client.post(
+                    "/message:send",
+                    json=_payload(message_id, question="会话问答", session_id=message_id, business_task_id=blank),
+                    headers=_headers(),
+                )
+                self.assertEqual(response.status_code, 200, response.text)
+                data = response.json()["task"]["artifacts"][-1]["parts"][0]["data"]
+                self.assertIsNone(data["task_id"])
 
     def test_brain_non_empty_business_task_id_streams_sends_and_continues(self) -> None:
         business_id = "c8d2f1bb-2e33-4f01-8b22-77d1e3f5a303"
@@ -506,7 +526,12 @@ class A2ARouteTest(unittest.TestCase):
         self.assertEqual(resumed_frames[0]["task"]["id"], waiting["id"])
         self.assertEqual(
             resumed_frames[0]["task"]["status"]["message"]["parts"][0]["data"],
-            {"type": "inner", "content": WORKING_TEXT},
+            {
+                "schema": "lng.station.channel.output/v1",
+                "task_id": business_id,
+                "text": WORKING_TEXT,
+                "blocks": [{"type": "inner", "content": WORKING_TEXT}],
+            },
         )
         self.assertEqual(resumed_frames[-1]["statusUpdate"]["status"]["state"], "TASK_STATE_INPUT_REQUIRED")
         self.assertEqual(

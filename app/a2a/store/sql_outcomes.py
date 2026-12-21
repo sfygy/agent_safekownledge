@@ -149,12 +149,14 @@ class _TaskOutcomes:
     def _set_channel_status(
         self, stored: _Stored, text: str, *, message_id: str | None = None
     ) -> None:
+        business_task_id = stored.channel["task_id"] if stored.channel is not None else None
         stored.status_message = wire_dump(status_message(
             message_id=message_id or self._ids(),
             task_id=stored.task.id,
             context_id=stored.task.context_id,
             state=stored.task.state,
             text=text,
+            business_task_id=business_task_id,
         ))
 
     def _cancel(self, task_id: str) -> Step:

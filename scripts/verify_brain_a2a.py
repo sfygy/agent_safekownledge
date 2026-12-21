@@ -38,7 +38,7 @@ def check_stream(client: A2AClient, question: str) -> dict[str, Any]:
     artifacts = task["artifacts"]
     require(bool(artifacts), "成功的问答应返回文字产物")
     progress = [
-        frame["statusUpdate"]["status"]["message"]["parts"][0]["data"]["content"]
+        frame["statusUpdate"]["status"]["message"]["parts"][0]["data"]["text"]
         for frame in received.frames
         if "statusUpdate" in frame and frame["statusUpdate"]["status"]["state"] == "TASK_STATE_WORKING"
         and frame["statusUpdate"]["status"].get("message")

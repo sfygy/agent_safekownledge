@@ -39,10 +39,24 @@ def verify_sse_body(text: str) -> dict[str, Any]:
                 message = status.get("message")
                 if status["state"] == "TASK_STATE_WORKING" and message:
                     data = message["parts"][0]["data"]
-                    if data.get("type") == "inner" and data["content"].strip():
+                    blocks = data.get("blocks") if isinstance(data.get("blocks"), list) else []
+                    inner = next(
+                        (
+                            block
+                            for block in blocks
+                            if isinstance(block, dict)
+                            and block.get("type") == "inner"
+                            and str(block.get("content") or "").strip()
+                        ),
+                        None,
+                    )
+                    text = str(data.get("text") or "").strip()
+                    if data.get("schema") == "lng.station.channel.output/v1" and inner and text:
                         progress.append(index)
                     else:
-                        errors.append("expected inner progress with nonempty data.content")
+                        errors.append(
+                            "expected channel.output progress with text and nonempty inner block"
+                        )
     except (ValueError, KeyError, TypeError) as exc:
         errors.append(str(exc))
 
@@ -51,7 +65,7 @@ def verify_sse_body(text: str) -> dict[str, Any]:
     if opening.get("status", {}).get("state") != "TASK_STATE_WORKING":
         errors.append("missing opening WORKING Task with a Task ID and Context ID")
     if len(progress) < 2:
-        errors.append("fewer than two WORKING status messages with data.content")
+        errors.append("fewer than two WORKING status messages with channel.output inner blocks")
     if not artifacts or not progress or progress[0] >= artifacts[0]:
         errors.append("expected process text before a complete channel.output/v1 Artifact")
     closing = frames[-1].get("statusUpdate", {}) if frames else {}

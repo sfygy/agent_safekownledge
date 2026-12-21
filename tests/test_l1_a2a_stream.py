@@ -94,10 +94,27 @@ class L1A2AStreamTest(unittest.TestCase):
             for frame in frames if "statusUpdate" in frame and "message" in frame["statusUpdate"]["status"]
         ]
         opening = frames[0]["task"]["status"]["message"]["parts"][0]["data"]
-        self.assertEqual(opening, {"type": "inner", "content": "正在检索安全经验知识。"})
-        self.assertEqual(milestones, [
-            {"type": "inner", "content": item["progress"]["milestone"]} for item in progress
-        ])
+        self.assertEqual(
+            opening,
+            {
+                "schema": "lng.station.channel.output/v1",
+                "task_id": None,
+                "text": "正在检索安全经验知识。",
+                "blocks": [{"type": "inner", "content": "正在检索安全经验知识。"}],
+            },
+        )
+        self.assertEqual(
+            milestones,
+            [
+                {
+                    "schema": "lng.station.channel.output/v1",
+                    "task_id": None,
+                    "text": item["progress"]["milestone"],
+                    "blocks": [{"type": "inner", "content": item["progress"]["milestone"]}],
+                }
+                for item in progress
+            ],
+        )
 
     def test_emergency_still_invokes_graph_and_reaches_delegate(self) -> None:
         def executor(data: dict) -> WorkerAdaptation:
