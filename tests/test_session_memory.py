@@ -15,6 +15,7 @@ from app.a2a.store import SqliteTaskStore
 from app.a2a.store.turns import SessionTurns, _DDL
 from app.config import load_settings
 from app.configs.memory import MemorySettings, memory_settings
+from app.query.intent import classify_query
 from tests.a2a_fixtures import channel_message
 
 
@@ -134,6 +135,40 @@ def test_cache_lru_expiry_and_write(store, monkeypatch):
     cold = SessionTurns(store, settings(cache_enabled=False, window_turns=1).memory)
     assert cold.recent(a) == ({"n": 2},) and not cold.cache
     assert not SessionTurns(store, settings(token_budget=1).memory).recent(a)
+
+
+@pytest.mark.parametrize("question", ["这个时候怎么办？", "那个星期呢？", "这个标准怎么规定？", "上述条款适用吗？"])
+def test_non_subject_prefix(question):
+    turn = compact_turn("储罐", "储罐", worker())
+    assert rewrite(question, (turn,)) == question
+    assert rewrite("这个怎么维护？", (turn,)) == "储罐怎么维护？"
+
+
+@pytest.mark.parametrize("question", ["这个月检查了多少次？", "它今天检查了吗？", "那，那个设备现在如何？"])
+def test_realtime_scope_preserved(question):
+    turn = compact_turn("储罐", "储罐", worker())
+    result = rewrite(question, (turn,))
+    assert result == question
+    assert classify_query(result).scope == "realtime_query"
+
+
+@pytest.mark.parametrize("prefix", ["那", "那，", "那, "])
+def test_prefixed_two_turn_reference(prefix):
+    latest = compact_turn("阀门", "阀门", worker())
+    earlier = compact_turn("储罐", "储罐", worker())
+    question = prefix + "上上轮的设备呢？"
+    assert rewrite(question, (latest, earlier)) == "储罐呢？"
+    assert rewrite(question, (latest,)) == question
+
+
+def test_memory_read_failure_keeps_answer(store, caplog):
+    seen = []
+    service = service_for(store, seen, ["completed"])
+    store._exec("DROP TABLE session_turns")
+    view = run(service, "m", "它多久检查一次？")
+    assert view.state is TaskState.COMPLETED
+    assert seen[0]["question"] == "它多久检查一次？"
+    assert "session memory read failed: OperationalError" in caplog.text
 
 
 def test_rewrite_and_guard():
