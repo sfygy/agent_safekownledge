@@ -1,0 +1,10 @@
+{
+  "kingbase_db": "lng_kb_eval",
+  "milvus_collection": "clause_chunks_eval",
+  "kingbase_total_rows": 903,
+  "kingbase_current_count": 903,
+  "kingbase_count": 903,
+  "milvus_count": 903,
+  "leaf_id_sets_match": true,
+  "checked_at": "2026-12-10T09:55:23.065809+00:00"
+}
