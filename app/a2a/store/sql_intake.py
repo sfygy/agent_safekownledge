@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from app.a2a.constants import TaskState
 from app.a2a.store.protocol import _Stored
 from app.a2a.store.records import WORKING_TEXT, _channel_data, _message_body, _now
 from app.a2a.task_types import MachineError, Step
@@ -29,6 +30,7 @@ class _TaskIntake:
         agent_id: str | None = None,
         trace_id: str | None = None,
         message: dict | None = None,
+        session_memory: bool = False,
     ) -> Step:
         def accept() -> Step:
             return self._begin(
@@ -39,6 +41,7 @@ class _TaskIntake:
                 agent_id=agent_id,
                 trace_id=trace_id,
                 message=message,
+                session_memory=session_memory,
             )
 
         with self._lock:
@@ -58,11 +61,21 @@ class _TaskIntake:
                     raise
                 return self._transaction(accept, write=True)
 
-    def _task_id_by_session(self, session_id: str) -> str | None:
+    def _task_id_by_session(self, session_id: str, *, release_completed: bool = False) -> str | None:
+        if not release_completed:
+            row = self._exec("SELECT id FROM {tasks} WHERE session_id = ?", (session_id,)).fetchone()
+            return row["id"] if row is not None else None
         row = self._exec(
-            "SELECT id FROM {tasks} WHERE session_id = ?", (session_id,)
+            "SELECT id, state FROM {tasks} WHERE session_id = ?" + self._row_lock_sql,
+            (session_id,),
         ).fetchone()
-        return row["id"] if row is not None else None
+        if row is None:
+            return None
+        if row["state"] != TaskState.COMPLETED.value:
+            return row["id"]
+        # Transfer the unique binding to the new task in the same transaction.
+        self._exec("UPDATE {tasks} SET session_id = ? WHERE id = ?", ("", row["id"]))
+        return None
 
     def start(self, task_id: str) -> Step:
         with self._lock:
@@ -78,6 +91,7 @@ class _TaskIntake:
         agent_id: str | None,
         trace_id: str | None,
         message: dict | None,
+        session_memory: bool,
     ) -> Step:
         existing = self._message_row(message_id)
         if existing is not None:
@@ -86,7 +100,9 @@ class _TaskIntake:
         incoming_session = _channel_session(channel, session_id)
         implicit = not task_id
         if implicit and incoming_session:
-            task_id = self._task_id_by_session(incoming_session)
+            task_id = self._task_id_by_session(
+                incoming_session, release_completed=session_memory and channel is not None
+            )
         if not task_id:
             task = new_submitted_task(
                 self._ids,
@@ -113,7 +129,7 @@ class _TaskIntake:
                 raise MachineError("not_found")
             if incoming_session != stored.session_id:
                 raise MachineError("session_mismatch")
-            if implicit and channel.get("user_id") != stored.channel.get("user_id"):
+            if (implicit or session_memory) and channel.get("user_id") != stored.channel.get("user_id"):
                 raise MachineError("session_mismatch")
             if channel["task_id"] != stored.channel["task_id"]:
                 raise MachineError("business_task_mismatch")

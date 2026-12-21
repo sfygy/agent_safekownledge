@@ -89,6 +89,16 @@ CREATE TABLE IF NOT EXISTS safeqa.kb_leaf_bm25_posting (
     PRIMARY KEY (leaf_id, token, field)
 );
 
+CREATE TABLE IF NOT EXISTS safeqa.session_turns (
+    user_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    turn_no BIGINT NOT NULL,
+    source_message_id TEXT NOT NULL,
+    turn_json TEXT NOT NULL,
+    PRIMARY KEY (user_id, session_id, turn_no),
+    UNIQUE (user_id, session_id, source_message_id)
+);
+
 CREATE TABLE IF NOT EXISTS safeqa.a2a_tasks (
     id TEXT PRIMARY KEY,
     context_id TEXT NOT NULL,
@@ -176,6 +186,7 @@ EXCEPTION WHEN insufficient_privilege THEN
 END;
 $$;
 GRANT USAGE ON SCHEMA safeqa TO agents_user;
+GRANT SELECT, INSERT ON TABLE safeqa.session_turns TO agents_user;
 GRANT SELECT ON TABLE safeqa.v_kb_leaf_overview TO agents_user;
 GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON TABLE
     safeqa.kb_document, safeqa.kb_ingest_batch, safeqa.kb_leaf,

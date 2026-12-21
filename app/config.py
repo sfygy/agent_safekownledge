@@ -7,8 +7,10 @@ only fills keys that are not already present. See ``app.env._load_dotenv``.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+
+from app.configs.memory import MemorySettings, memory_settings
 
 from app.env import _bool_env, _float_env, _int_env, _load_dotenv, _text_env
 
@@ -109,6 +111,8 @@ class Settings:
     l2_step_timeout_seconds: float = DEFAULT_L2_STEP_TIMEOUT_SECONDS
     a2a_sse_timeout_seconds: float = DEFAULT_A2A_SSE_TIMEOUT_SECONDS
 
+    memory: MemorySettings = field(default_factory=lambda: memory_settings(use_env=False))
+
     @property
     def llm_configured(self) -> bool:
         return bool(self.llm_base_url and self.llm_model and self.llm_api_key)
@@ -137,6 +141,7 @@ def load_settings(project_root: Path | None = None) -> Settings:
     )
 
     return Settings(
+        memory=memory_settings(),
         app_name=os.getenv("APP_NAME", "lng-safety-kb"),
         app_env=os.getenv("APP_ENV", "local").strip() or "local",
         llm_base_url=os.getenv("LLM_BASE_URL", ""),

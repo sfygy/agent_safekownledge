@@ -22,7 +22,9 @@ from app.a2a.adapter import (
 from app.a2a.citation_display import InvalidCitation
 from app.a2a.constants import TaskState
 from app.a2a.service_types import DELEGATE_TEXT, SETTLED_STATES, ServiceError
+from app.a2a.session_memory import compact_turn, rewrite
 from app.a2a.task_types import TaskView
+from app.query.context import contextualize_question
 
 logger = logging.getLogger("app.a2a")
 
@@ -64,7 +66,25 @@ class _TaskExecution:
                 return False
 
         run_data = _worker_data_with_l1(data, publish, self.settings, l2_abort=l2_abort)
+        record_turn = self.turns is not None
         try:
+            if self.turns:
+                key = (data["actor"]["user_id"], current.session_id)
+                step_input = dict(data["step_input"])
+                raw = question = step_input["question"]
+                if step_input.get("prior_turn"):
+                    question = contextualize_question(raw, step_input["prior_turn"])
+                else:
+                    try:
+                        history = self.turns.recent(key)
+                    except Exception as exc:
+                        logger.warning("session memory read failed: %s", type(exc).__name__)
+                        # A broken turn table must not roll back the answer at finish.
+                        record_turn = False
+                    else:
+                        question = rewrite(raw, history, self.subject_selector)
+                        step_input["question"] = question
+                run_data["step_input"] = step_input
             adapted = self.executor(run_data)
         except Exception:
             adapted = _failed_adaptation(current.trace_id)
@@ -88,6 +108,10 @@ class _TaskExecution:
                 speech = worker.get("speech")
                 fallback = "请补充问题信息。" if adapted.task_outcome is TaskState.INPUT_REQUIRED else FAILED_SPEECH
                 status_text = speech if isinstance(speech, str) and speech.strip() else fallback
+
+            def save_turn():
+                return self.turns.append(key, message_id, compact_turn(raw, question, worker))
+
             step = self.store.finish(
                 task_id,
                 adapted.task_outcome,
@@ -95,6 +119,7 @@ class _TaskExecution:
                 expected_message_id=message_id,
                 channel_output=output,
                 status_text=status_text,
+                **({"save_turn": save_turn} if record_turn else {}),
             )
         except InvalidCitation as exc:
             logger.error("invalid_citation task_id=%s message_id=%s %s", task_id, message_id, exc)

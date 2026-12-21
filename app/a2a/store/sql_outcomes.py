@@ -6,9 +6,11 @@ Mixed into ``_RelationalTaskStore``; uses its ``_exec``, ``_transaction``,
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from app.a2a.constants import TaskState
 from app.a2a.models import ChannelOutput, status_message, wire_dump
-from app.a2a.store.protocol import _Stored
+from app.a2a.store.protocol import SaveTurn, _Stored
 from app.a2a.store.records import _CANCEL_TEXT, _cancel_message, _now, _reject_secrets
 from app.a2a.task_types import MachineError, Step, TaskView
 from app.a2a.transitions import apply_append, apply_cancel, apply_finish, fail_if_interrupted
@@ -26,13 +28,20 @@ class _TaskOutcomes:
         channel_output: ChannelOutput | None = None,
         expected_message_id: str | None = None,
         status_text: str | None = None,
+        save_turn: SaveTurn | None = None,
     ) -> Step:
         _reject_secrets(artifact)
+
+        def finish_round() -> tuple[Step, Callable[[], None] | None]:
+            step = self._finish(task_id, outcome, artifact, channel_output, status_text, expected_message_id)
+            update_cache = save_turn() if step.effect == "finished" and save_turn else None
+            return step, update_cache
+
         with self._lock:
-            return self._transaction(
-                lambda: self._finish(task_id, outcome, artifact, channel_output, status_text, expected_message_id),
-                write=True,
-            )
+            step, update_cache = self._transaction(finish_round, write=True)
+            if update_cache:
+                update_cache()
+            return step
 
     def append_working(
         self,

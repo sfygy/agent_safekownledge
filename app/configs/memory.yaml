@@ -1,0 +1,6 @@
+enabled: false
+window_turns: 3
+token_budget: 1200
+cache_enabled: true
+cache_ttl_seconds: 300
+cache_capacity: 256
