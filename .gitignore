@@ -29,17 +29,19 @@ dist/
 /lng-safety-kb.yaml
 /选取文件/
 
+/artifacts/eval/fresh_20261218_133840/
 
-artifacts/eval/fresh_20261218_133840/comparison.json
-artifacts/eval/fresh_20261218_133840/inventory_after.json
-artifacts/eval/fresh_20261218_133840/inventory_before.json
-artifacts/eval/fresh_20261218_133840/recall_8/858题_问题与标准条款出处及原文.xlsx
-artifacts/eval/fresh_20261218_133840/recall_8/安全知识问答_858题_Top5条款对照.xlsx
-artifacts/eval/fresh_20261218_133840/recall_8/单轮问答_858题可用性初筛.xlsx
-artifacts/eval/fresh_20261218_133840/recall_8/details.csv
-artifacts/eval/fresh_20261218_133840/recall_8/funnel.jsonl
-artifacts/eval/fresh_20261218_133840/recall_8/report.md
-artifacts/eval/fresh_20261218_133840/recall_8/summary.json
+# 根目录是草稿区，新增草稿不入库
+/*.md
+/*.png
+/*.xlsx
+/*.docx
+
+/.archify/
+/artifacts/v4_audit/
+/docs/inbox.md
+
+# legacy per-file 忽略（12-25 保留待负责人逐裁）
 docs/modules/技术路线反思研讨会/00_证据包.md
 docs/modules/技术路线反思研讨会/01_审查结论与会议纪要.md
 docs/modules/技术路线反思研讨会/02_评测体系方案.md
@@ -48,5 +50,3 @@ docs/modules/评测脚本/口语改写100题/colloquial_100.jsonl
 docs/modules/评测脚本/口语改写100题/details.csv
 docs/modules/评测脚本/口语改写100题/report.md
 docs/modules/评测脚本/知识检索评测/现行知识检索步骤与设计说明.md
-安全知识问答智能体技术实现流程介绍.md
-session_memory_context_engineering_research.md

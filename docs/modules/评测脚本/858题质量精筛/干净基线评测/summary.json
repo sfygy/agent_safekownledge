@@ -1,0 +1,433 @@
+{
+  "settings": {
+    "LNG_MEMORY_ENABLED": false,
+    "L2_PLANNER_ENABLED": false,
+    "L2_EXECUTOR_ENABLED": false,
+    "conclusion_llm": false,
+    "recall_limit": 8,
+    "limit": 5,
+    "PGOPTIONS": "-c default_transaction_read_only=on"
+  },
+  "single_turn": {
+    "全部": {
+      "n": 432,
+      "counts": {
+        "hit@1": 401,
+        "hit@3": 425,
+        "hit@5": 428,
+        "recall@8": 430
+      },
+      "mrr5": 0.9572530864197532,
+      "status": {
+        "completed": 432
+      },
+      "answer_status": {
+        "answered": 431,
+        "out_of_scope": 1
+      },
+      "p50_ms": 37.265,
+      "p95_ms": 50.2045,
+      "hit@1": 0.9282407407407407,
+      "hit@3": 0.9837962962962963,
+      "hit@5": 0.9907407407407407,
+      "recall@8": 0.9953703703703703
+    },
+    "非查表": {
+      "n": 415,
+      "counts": {
+        "hit@1": 387,
+        "hit@3": 408,
+        "hit@5": 411,
+        "recall@8": 413
+      },
+      "mrr5": 0.9591164658634539,
+      "status": {
+        "completed": 415
+      },
+      "answer_status": {
+        "answered": 414,
+        "out_of_scope": 1
+      },
+      "p50_ms": 37.36,
+      "p95_ms": 50.41399999999997,
+      "hit@1": 0.9325301204819277,
+      "hit@3": 0.983132530120482,
+      "hit@5": 0.9903614457831326,
+      "recall@8": 0.9951807228915662
+    },
+    "纯查表": {
+      "n": 17,
+      "counts": {
+        "hit@1": 14,
+        "hit@3": 17,
+        "hit@5": 17,
+        "recall@8": 17
+      },
+      "mrr5": 0.9117647058823529,
+      "status": {
+        "completed": 17
+      },
+      "answer_status": {
+        "answered": 17
+      },
+      "p50_ms": 35.39,
+      "p95_ms": 41.843999999999994,
+      "hit@1": 0.8235294117647058,
+      "hit@3": 1.0,
+      "hit@5": 1.0,
+      "recall@8": 1.0
+    }
+  },
+  "documents": {
+    "国家管网集团固定消防设施管理细则": {
+      "n": 17,
+      "counts": {
+        "hit@1": 13,
+        "hit@3": 15,
+        "hit@5": 17,
+        "recall@8": 17
+      },
+      "mrr5": 0.8401960784313726,
+      "status": {
+        "completed": 17
+      },
+      "answer_status": {
+        "answered": 17
+      },
+      "p50_ms": 40.93,
+      "p95_ms": 1982.8499999999935,
+      "hit@1": 0.7647058823529411,
+      "hit@3": 0.8823529411764706,
+      "hit@5": 1.0,
+      "recall@8": 1.0
+    },
+    "国家管网集团信息化管理暂行办法": {
+      "n": 3,
+      "counts": {
+        "hit@1": 2,
+        "hit@3": 3,
+        "hit@5": 3,
+        "recall@8": 3
+      },
+      "mrr5": 0.8333333333333334,
+      "status": {
+        "completed": 3
+      },
+      "answer_status": {
+        "answered": 3
+      },
+      "p50_ms": 39.29,
+      "p95_ms": 40.07299999999999,
+      "hit@1": 0.6666666666666666,
+      "hit@3": 1.0,
+      "hit@5": 1.0,
+      "recall@8": 1.0
+    },
+    "Q_GGW 02062—2024液化天然气接收站能量计量技术规范": {
+      "n": 16,
+      "counts": {
+        "hit@1": 14,
+        "hit@3": 16,
+        "hit@5": 16,
+        "recall@8": 16
+      },
+      "mrr5": 0.9375,
+      "status": {
+        "completed": 16
+      },
+      "answer_status": {
+        "answered": 16
+      },
+      "p50_ms": 33.54,
+      "p95_ms": 35.9775,
+      "hit@1": 0.875,
+      "hit@3": 1.0,
+      "hit@5": 1.0,
+      "recall@8": 1.0
+    },
+    "Q_GGW 04008.3—2024油气管道安全规范 第3部分：LNG接收站": {
+      "n": 142,
+      "counts": {
+        "hit@1": 138,
+        "hit@3": 142,
+        "hit@5": 142,
+        "recall@8": 142
+      },
+      "mrr5": 0.9859154929577465,
+      "status": {
+        "completed": 142
+      },
+      "answer_status": {
+        "answered": 142
+      },
+      "p50_ms": 38.315,
+      "p95_ms": 89.5694999999998,
+      "hit@1": 0.971830985915493,
+      "hit@3": 1.0,
+      "hit@5": 1.0,
+      "recall@8": 1.0
+    },
+    "深圳LNG接收站资产完整性管理方案-2025年度-V3版-1": {
+      "n": 50,
+      "counts": {
+        "hit@1": 46,
+        "hit@3": 49,
+        "hit@5": 49,
+        "recall@8": 50
+      },
+      "mrr5": 0.95,
+      "status": {
+        "completed": 50
+      },
+      "answer_status": {
+        "answered": 50
+      },
+      "p50_ms": 37.955,
+      "p95_ms": 44.494,
+      "hit@1": 0.92,
+      "hit@3": 0.98,
+      "hit@5": 0.98,
+      "recall@8": 1.0
+    },
+    "SYㄍT 6934-2013 液化天然气(LNG)车辆加注站运行规程": {
+      "n": 23,
+      "counts": {
+        "hit@1": 21,
+        "hit@3": 22,
+        "hit@5": 23,
+        "recall@8": 23
+      },
+      "mrr5": 0.9456521739130435,
+      "status": {
+        "completed": 23
+      },
+      "answer_status": {
+        "answered": 23
+      },
+      "p50_ms": 37.12,
+      "p95_ms": 53.709999999999994,
+      "hit@1": 0.9130434782608695,
+      "hit@3": 0.9565217391304348,
+      "hit@5": 1.0,
+      "recall@8": 1.0
+    },
+    "HG_T 20516-2014 自动分析器室设计规范": {
+      "n": 31,
+      "counts": {
+        "hit@1": 30,
+        "hit@3": 30,
+        "hit@5": 30,
+        "recall@8": 30
+      },
+      "mrr5": 0.967741935483871,
+      "status": {
+        "completed": 31
+      },
+      "answer_status": {
+        "answered": 31
+      },
+      "p50_ms": 34.06,
+      "p95_ms": 40.695,
+      "hit@1": 0.967741935483871,
+      "hit@3": 0.967741935483871,
+      "hit@5": 0.967741935483871,
+      "recall@8": 0.967741935483871
+    },
+    "危险化学品安全管理条例_危险化学品安全管理条例（2013修订）_v2013": {
+      "n": 79,
+      "counts": {
+        "hit@1": 70,
+        "hit@3": 78,
+        "hit@5": 78,
+        "recall@8": 79
+      },
+      "mrr5": 0.9367088607594937,
+      "status": {
+        "completed": 79
+      },
+      "answer_status": {
+        "answered": 79
+      },
+      "p50_ms": 37.14,
+      "p95_ms": 44.145,
+      "hit@1": 0.8860759493670886,
+      "hit@3": 0.9873417721518988,
+      "hit@5": 0.9873417721518988,
+      "recall@8": 1.0
+    },
+    "中华人民共和国安全生产法_安全生产法（2021修正）_v2021": {
+      "n": 71,
+      "counts": {
+        "hit@1": 67,
+        "hit@3": 70,
+        "hit@5": 70,
+        "recall@8": 70
+      },
+      "mrr5": 0.9647887323943662,
+      "status": {
+        "completed": 71
+      },
+      "answer_status": {
+        "answered": 70,
+        "out_of_scope": 1
+      },
+      "p50_ms": 36.99,
+      "p95_ms": 43.614999999999995,
+      "hit@1": 0.9436619718309859,
+      "hit@3": 0.9859154929577465,
+      "hit@5": 0.9859154929577465,
+      "recall@8": 0.9859154929577465
+    }
+  },
+  "clarify": {
+    "n": 46,
+    "intercepted": 0,
+    "rate": 0.0,
+    "status": {
+      "completed": 46
+    },
+    "answer_status": {
+      "answered": 46
+    },
+    "misses": 46,
+    "causes": {
+      "这个指向文件，未匹配设备": 2,
+      "无规则指示词，文件指代不明": 5,
+      "无规则指示词，对象或场景不明": 28,
+      "无规则指示词，查表条件缺失": 2,
+      "无规则指示词，主体与统计时点缺失": 3,
+      "无规则指示词，范围过宽": 6
+    },
+    "types": {
+      "文件指代不明": 7,
+      "对象或场景不明": 28,
+      "查表条件缺失": 2,
+      "主体与统计时点缺失": 3,
+      "范围过宽": 6
+    }
+  },
+  "archive": "artifacts/eval/fresh_20261218_133840/recall_8",
+  "archive_metrics": {
+    "原集": {
+      "n": 858,
+      "counts": {
+        "hit@1": 780,
+        "hit@3": 832,
+        "hit@5": 842
+      },
+      "mrr5": 0.941045066045066,
+      "hit@1": 0.9090909090909091,
+      "hit@3": 0.9696969696969697,
+      "hit@5": 0.9813519813519813
+    },
+    "剔除": {
+      "n": 426,
+      "counts": {
+        "hit@1": 379,
+        "hit@3": 407,
+        "hit@5": 414
+      },
+      "mrr5": 0.9246087636932707,
+      "hit@1": 0.8896713615023474,
+      "hit@3": 0.9553990610328639,
+      "hit@5": 0.971830985915493
+    },
+    "保留": {
+      "n": 432,
+      "counts": {
+        "hit@1": 401,
+        "hit@3": 425,
+        "hit@5": 428
+      },
+      "mrr5": 0.9572530864197532,
+      "hit@1": 0.9282407407407407,
+      "hit@3": 0.9837962962962963,
+      "hit@5": 0.9907407407407407
+    }
+  },
+  "identical_top5": 432,
+  "miss_ids": [
+    "doc-91503884f174dcb5-003",
+    "doc-750249f487def28b-002",
+    "doc-7c95798a1bd2cce6-032",
+    "doc-40d676b33d2003f7-089"
+  ],
+  "leak_ids": [
+    "doc-dd66b536697feabe-002",
+    "doc-dd66b536697feabe-038",
+    "doc-0f5980277309f30f-002",
+    "doc-0f5980277309f30f-014",
+    "doc-0f5980277309f30f-015",
+    "doc-0f5980277309f30f-016",
+    "doc-0f5980277309f30f-017",
+    "doc-0f5980277309f30f-018",
+    "doc-0f5980277309f30f-019",
+    "doc-0f5980277309f30f-020",
+    "doc-0f5980277309f30f-021",
+    "doc-0f5980277309f30f-024",
+    "doc-0f5980277309f30f-036",
+    "doc-82ff7190009d2c3e-001",
+    "doc-82ff7190009d2c3e-003",
+    "doc-82ff7190009d2c3e-004",
+    "doc-82ff7190009d2c3e-010",
+    "doc-82ff7190009d2c3e-050",
+    "doc-82ff7190009d2c3e-053",
+    "doc-b0faa1bdfd0a8f51-008",
+    "doc-b0faa1bdfd0a8f51-138",
+    "doc-b0faa1bdfd0a8f51-202",
+    "doc-b0faa1bdfd0a8f51-209",
+    "doc-b0faa1bdfd0a8f51-210",
+    "doc-b0faa1bdfd0a8f51-220",
+    "doc-89ae87a7cd8f0c65-003",
+    "doc-89ae87a7cd8f0c65-028",
+    "doc-91503884f174dcb5-038",
+    "doc-91503884f174dcb5-040",
+    "doc-91503884f174dcb5-114",
+    "doc-e9389c7270f09673-010",
+    "doc-e9389c7270f09673-020",
+    "doc-e9389c7270f09673-035",
+    "doc-e9389c7270f09673-036",
+    "doc-e9389c7270f09673-037",
+    "doc-e9389c7270f09673-042",
+    "doc-750249f487def28b-017",
+    "doc-750249f487def28b-023",
+    "doc-750249f487def28b-029",
+    "doc-750249f487def28b-034",
+    "doc-750249f487def28b-048",
+    "doc-750249f487def28b-051",
+    "doc-750249f487def28b-052",
+    "doc-7c95798a1bd2cce6-054",
+    "doc-40d676b33d2003f7-082",
+    "doc-40d676b33d2003f7-119"
+  ],
+  "before": {
+    "kingbase_db": "agents",
+    "opengauss_schema": "safeqa",
+    "transaction_read_only": "on",
+    "milvus_collection": "clause_chunks_eval",
+    "kingbase_total_rows": 903,
+    "kingbase_current_count": 903,
+    "kingbase_count": 903,
+    "milvus_count": 903,
+    "leaf_id_sets_match": true,
+    "checked_at": "2026-12-22T09:10:39.949641+00:00",
+    "turns": {
+      "safeqa.session_turns": 0
+    }
+  },
+  "after": {
+    "kingbase_db": "agents",
+    "opengauss_schema": "safeqa",
+    "transaction_read_only": "on",
+    "milvus_collection": "clause_chunks_eval",
+    "kingbase_total_rows": 903,
+    "kingbase_current_count": 903,
+    "kingbase_count": 903,
+    "milvus_count": 903,
+    "leaf_id_sets_match": true,
+    "checked_at": "2026-12-22T09:11:45.862759+00:00",
+    "turns": {
+      "safeqa.session_turns": 0
+    }
+  }
+}
