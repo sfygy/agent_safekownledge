@@ -30,7 +30,7 @@ DEFAULT_QUESTIONS = ROOT / "处理文件lng_kb" / "泄漏细则测试用例.json
 LEGACY_QUESTIONS = ROOT / "处理文件" / DEFAULT_QUESTIONS.name
 if not DEFAULT_QUESTIONS.is_file() and LEGACY_QUESTIONS.is_file():
     DEFAULT_QUESTIONS = LEGACY_QUESTIONS
-DEFAULT_DOC = ROOT / "docs" / "modules" / "评测脚本" / "评测脚本" / "gate1_G1.0_数据契约确认.md"
+DEFAULT_DOC = ROOT / "docs" / "modules" / "评测" / "Gate1数据契约与MVP" / "gate1_G1.0_数据契约确认.md"
 
 MANIFEST_SOURCE_KEYS = ("doc_id", "doc_name", "level", "valid", "sha256", "pages")
 
@@ -504,7 +504,7 @@ def main() -> int:
         type=Path,
         nargs="?",
         const=DEFAULT_DOC,
-        help="写入 G1.0 确认 Markdown（默认 docs/modules/评测脚本/评测脚本/gate1_G1.0_数据契约确认.md）",
+        help="写入 G1.0 确认 Markdown（默认 docs/modules/评测/Gate1数据契约与MVP/gate1_G1.0_数据契约确认.md）",
     )
     args = parser.parse_args()
 

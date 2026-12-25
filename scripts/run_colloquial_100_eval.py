@@ -17,7 +17,7 @@ sys.dont_write_bytecode = True
 import run_lng_kb_eval_fresh as fresh
 
 ROOT = fresh.ROOT
-OUT = ROOT / "docs/modules/评测脚本/口语改写100题"
+OUT = ROOT / "docs/architecture/评测/基准/口语改写100题"
 SOURCE = ROOT / "artifacts/eval/fresh_20261218_133840/recall_8/details.csv"
 PAIRS = OUT / "colloquial_100.jsonl"
 VARIANTS = {"original": "原题", "colloquial": "口语"}

@@ -19,8 +19,8 @@ if str(ROOT) not in sys.path:
 from app.config import load_settings
 
 
-DESIGN_DIR = ROOT / "docs" / "architecture" / "总建设方案"
-TEMPLATE_DIR = DESIGN_DIR / "问题模板示例"
+DESIGN_DIR = ROOT / "docs" / "architecture"
+TEMPLATE_DIR = ROOT / "docs" / "00_输入" / "上游资料"
 SOURCE_PDF = ROOT / "处理文件lng_kb" / "国家管网集团站场设备设施泄漏管理细则.pdf"
 # A checkout of the docs-only change still carries the original data path.
 LEGACY_SOURCE_PDF = ROOT / "处理文件" / SOURCE_PDF.name
@@ -31,8 +31,9 @@ ARTIFACT_DIR = ROOT / "artifacts" / "phase1"
 
 REQUIRED_FILES = {
     "security_agent_design": DESIGN_DIR / "安全经验知识库智能体设计.md",
-    "langgraph_design": DESIGN_DIR / "LangGraph主图设计.md",
-    "platform_architecture": DESIGN_DIR / "智能LNG接收站智能化平台技术架构_V1.4.pptx",
+    "langgraph_design": TEMPLATE_DIR / "LangGraph主图设计.md",
+    # V1.4 已失效，仅核验历史输入包完整性。
+    "platform_architecture": TEMPLATE_DIR / "智能LNG接收站智能化平台技术架构_V1.4.pptx",
     "question_examples": TEMPLATE_DIR / "LNG接收站问答问题类型示例.xlsx",
     "knowledge_template": TEMPLATE_DIR / "LNG接收站知识库资料整理模板.xlsx",
     "weagent_plugin_design": DESIGN_DIR / "WeAgent自定义插件编写说明.md",

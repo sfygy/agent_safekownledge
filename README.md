@@ -1,6 +1,6 @@
 # 安全经验知识库智能体：运行与测试说明
 
-**场站 openGauss 7.0.0** 请按[部署指引](docs/modules/openGauss迁移/README.md)安装场站驱动，使用 `.env.example` 的 `127.0.0.1:54329/agents`、`agents_user` 和 `safeqa`，另行注入 `OPENGAUSS_PASSWORD`。设置 `A2A_STORE_BACKEND=opengauss` 可复用主账号，`A2A_OPENGAUSS_DSN` 留空即可。
+**场站 openGauss 7.0.0** 请按[部署指引](docs/modules/部署/README.md)安装场站驱动，使用 `.env.example` 的 `127.0.0.1:54329/agents`、`agents_user` 和 `safeqa`，另行注入 `OPENGAUSS_PASSWORD`。设置 `A2A_STORE_BACKEND=opengauss` 可复用主账号，`A2A_OPENGAUSS_DSN` 留空即可。
 
 **升级已有 A2A 任务库** 前请备份并停写。由模式所有者先执行 [会话绑定迁移](sql/migrate_a2a_sessions.sql)，自定义模式需替换脚本中的 `safeqa`。新库使用 [初始化脚本](sql/opengauss_safeqa.sql)。服务启动只检查预建模式，不执行 DDL。请将旧的 `A2A_POSTGRES_DSN` 和 `A2A_POSTGRES_SCHEMA` 改为 `A2A_OPENGAUSS_DSN` 和 `A2A_OPENGAUSS_SCHEMA`。本地 SQLite 需显式设置 `A2A_STORE_BACKEND=sqlite`，首次打开自动回填。重复绑定导致迁移回滚，请核对历史任务归属后再重试。历史空会话没有可恢复的绑定，仍可按 Task ID 查询，新请求需提供非空会话。
 

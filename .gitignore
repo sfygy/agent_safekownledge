@@ -46,7 +46,4 @@ docs/modules/技术路线反思研讨会/00_证据包.md
 docs/modules/技术路线反思研讨会/01_审查结论与会议纪要.md
 docs/modules/技术路线反思研讨会/02_评测体系方案.md
 docs/modules/技术路线反思研讨会/03_实验清单与最小调整方案.md
-docs/modules/评测脚本/口语改写100题/colloquial_100.jsonl
-docs/modules/评测脚本/口语改写100题/details.csv
-docs/modules/评测脚本/口语改写100题/report.md
-docs/modules/评测脚本/知识检索评测/现行知识检索步骤与设计说明.md
+docs/modules/评测/知识检索评测/现行知识检索步骤与设计说明.md
