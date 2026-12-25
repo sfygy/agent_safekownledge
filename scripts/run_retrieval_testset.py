@@ -1,7 +1,7 @@
 """Run the PLAN.MD retrieval test against the live safety-experience agent.
 
 Scope is the first ten knowledge types plus the seven phrasing styles in
-处理文件/泄漏细则测试用例.jsonl. Pending cross-file cases stay out.
+处理文件lng_kb/泄漏细则测试用例.jsonl. Pending cross-file cases stay out.
 """
 
 from __future__ import annotations
@@ -16,7 +16,11 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CASES_PATH = ROOT / "处理文件" / "泄漏细则测试用例.jsonl"
+CASES_PATH = ROOT / "处理文件lng_kb" / "泄漏细则测试用例.jsonl"
+# LNG-121: keep the pre-move data path usable in an older checkout.
+LEGACY_CASES_PATH = ROOT / "处理文件" / CASES_PATH.name
+if not CASES_PATH.is_file() and LEGACY_CASES_PATH.is_file():
+    CASES_PATH = LEGACY_CASES_PATH
 LEAVES_PATH = ROOT / "artifacts" / "phase2" / "leaves.jsonl"
 OUTPUT_PATH = ROOT / "artifacts" / "phase2" / "retrieval_test_report.json"
 ENDPOINT = "http://127.0.0.1:8000/v1/agent/safety_experience_kb/invoke"

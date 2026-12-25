@@ -12,8 +12,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 from scripts.confirm_g1_data_contract import DEFAULT_QUESTIONS, _read_questions, validate_contract
 
+# LNG-121: 数据文件被 .gitignore 排除，不随仓库分发；缺失时跳过而非 FileNotFoundError。
+QUESTIONS_DATA_SKIP_REASON = (
+    "数据文件被 .gitignore 排除（处理文件lng_kb/泄漏细则测试用例.jsonl 不随仓库分发）；"
+    "恢复配方见 docs/modules/部署/TASK.md 第 16 行"
+)
+
 
 class G1DataContractPlaceholderTests(unittest.TestCase):
+    @unittest.skipUnless(DEFAULT_QUESTIONS.is_file(), QUESTIONS_DATA_SKIP_REASON)
     def test_placeholder_mapping_buckets(self) -> None:
         report, exit_code = validate_contract(
             leaves_path=ROOT / "artifacts" / "phase2" / "leaves.jsonl",
@@ -34,6 +41,7 @@ from unittest.mock import patch
 
 
 class G1FormalExitTests(unittest.TestCase):
+    @unittest.skipUnless(DEFAULT_QUESTIONS.is_file(), QUESTIONS_DATA_SKIP_REASON)
     def test_formal_batch_exit_zero_with_unmapped(self) -> None:
         with patch(
             "scripts.confirm_g1_data_contract._is_example_placeholder",

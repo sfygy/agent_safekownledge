@@ -18,7 +18,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT_DIR = ROOT / "处理文件"
+OUT_DIR = ROOT / "处理文件lng_kb"
 DOC_NAME = "国家管网集团站场设备设施泄漏管理细则"
 DOC_LEVEL = "集团级"
 

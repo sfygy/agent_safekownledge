@@ -15,7 +15,11 @@ from app.leaf_schema import validate_leaf_record
 from app.leaf_splitter import leaf_field_order, split_pdf
 
 
-DEFAULT_PDF = ROOT / "处理文件" / "国家管网集团站场设备设施泄漏管理细则.pdf"
+DEFAULT_PDF = ROOT / "处理文件lng_kb" / "国家管网集团站场设备设施泄漏管理细则.pdf"
+# LNG-121: keep the pre-move data path usable in an older checkout.
+LEGACY_PDF = ROOT / "处理文件" / DEFAULT_PDF.name
+if not DEFAULT_PDF.is_file() and LEGACY_PDF.is_file():
+    DEFAULT_PDF = LEGACY_PDF
 DEFAULT_OUTPUT_DIR = ROOT / "artifacts" / "phase2"
 
 
