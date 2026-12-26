@@ -27,7 +27,6 @@ main
 ## 本层文档清单
 
 - 本 README
-- [TASK.md](TASK.md)
 - [Gate1数据契约与MVP/gate1_G1.0_数据契约确认.md](Gate1数据契约与MVP/gate1_G1.0_数据契约确认.md)
 - [Gate1数据契约与MVP/gate1_G1.1_实施记录.md](Gate1数据契约与MVP/gate1_G1.1_实施记录.md)
 - [Gate1数据契约与MVP/gate1_G1.2_实施记录.md](Gate1数据契约与MVP/gate1_G1.2_实施记录.md)

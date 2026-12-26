@@ -15,7 +15,7 @@ from scripts.confirm_g1_data_contract import DEFAULT_QUESTIONS, _read_questions,
 # LNG-121: 数据文件被 .gitignore 排除，不随仓库分发；缺失时跳过而非 FileNotFoundError。
 QUESTIONS_DATA_SKIP_REASON = (
     "数据文件被 .gitignore 排除（处理文件lng_kb/泄漏细则测试用例.jsonl 不随仓库分发）；"
-    "恢复配方见 docs/modules/部署/TASK.md 第 16 行"
+    "恢复配方见根目录 agent.md「恢复泄漏细则用例」"
 )
 
 

@@ -33,6 +33,9 @@ dist/
 
 # 根目录是草稿区，新增草稿不入库
 /*.md
+!/agent.md
+!/project.md
+!/module.md
 /*.png
 /*.xlsx
 /*.docx

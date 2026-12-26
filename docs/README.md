@@ -134,7 +134,6 @@
 | `modules/README.md` | `modules/README.md` | 保留 |
 | `modules/openGauss迁移/LNG-086-本地PG迁移.md` | `modules/部署/LNG-086-本地PG迁移.md` | 迁移 |
 | `modules/openGauss迁移/README.md` | `modules/部署/README.md` | 迁移 |
-| `modules/openGauss迁移/TASK.md` | `modules/部署/TASK.md` | 迁移 |
 | `modules/openGauss迁移/create_local_pg.py` | `modules/部署/create_local_pg.py` | 迁移 |
 | `modules/交互L1/README.md` | `modules/接口/README.md` | 并入索引 |
 | `modules/交互L2/L2建设/Gate_L2-F_验收记录.md` | `modules/接口/Gate_L2-F_验收记录.md` | 迁移 |
@@ -151,7 +150,6 @@
 | `modules/交互L2/智能大脑联调接口与测试.md` | `modules/接口/智能大脑联调接口与测试.md` | 迁移 |
 | `modules/代码治理/红线审计-20261225.md` | `modules/治理/红线审计-20261225.md` | 迁移 |
 | `modules/代码结构治理/README.md` | `modules/治理/README.md` | 迁移 |
-| `modules/代码结构治理/TASK.md` | `modules/治理/TASK.md` | 迁移 |
 | `modules/代码结构治理/代码结构治理与可维护性重构_执行指导.md` | `modules/治理/代码结构治理与可维护性重构_执行指导.md` | 迁移 |
 | `modules/代码结构治理/第1批交付说明.md` | `modules/治理/第1批交付说明.md` | 迁移 |
 | `modules/会话记忆与缓存/TASK.md` | `modules/记忆/TASK.md` | 迁移 |
@@ -174,10 +172,8 @@
 | `modules/接口梳理/L2交互搭建后/新版A2A协议迁移差异与一期实施方案.md` | `modules/接口/新版A2A协议迁移差异与一期实施方案.md` | 迁移 |
 | `modules/接口梳理/L2交互搭建后/智能大脑与安全知识智能体A2A接口说明.md` | `modules/接口/智能大脑与安全知识智能体A2A接口说明.md` | 迁移 |
 | `modules/接口梳理/L2交互搭建后/智能大脑联调接口与测试.md` | `modules/接口/智能大脑联调接口与测试.md` | 去重 |
-| `modules/接口梳理/TASK.md` | `modules/接口/TASK.md` | 迁移 |
 | `modules/检索评测/审查-评测口径核对-20261225.md` | `modules/评测/审查-评测口径核对-20261225.md` | 迁移 |
 | `modules/评测脚本/README.md` | `modules/评测/README.md` | 迁移 |
-| `modules/评测脚本/TASK.md` | `modules/评测/TASK.md` | 迁移 |
 | `modules/评测脚本/安全知识问答智能体执行路径与检索效果.md` | `archive/评测/安全知识问答智能体执行路径与检索效果.md` | 迁移 |
 | `modules/评测脚本/知识检索评测/lng-019-021/LNG-019_design.md` | `modules/评测/知识检索评测/lng-019-021/LNG-019_design.md` | 迁移 |
 | `modules/评测脚本/知识检索评测/lng-019-021/LNG-019_review.md` | `modules/评测/知识检索评测/lng-019-021/LNG-019_review.md` | 迁移 |
