@@ -46,7 +46,7 @@ def test_site_task_store(monkeypatch):
 
 def test_site_ddl():
     ddl = (ROOT / "sql/opengauss_safeqa.sql").read_text(encoding="utf-8")
-    assert ddl.count("CREATE TABLE IF NOT EXISTS safeqa.") == 10
+    assert ddl.count("CREATE TABLE IF NOT EXISTS safeqa.") == 12
     assert ddl.count("CREATE INDEX safeqa.") == 13
     assert ddl.count("CREATE OR REPLACE VIEW safeqa.") == 1
     assert "EXCEPTION WHEN insufficient_privilege" in ddl
@@ -270,6 +270,7 @@ def test_reader_grants_only_knowledge_objects(monkeypatch, schema):
     expected = {
         "kb_leaf", "kb_document", "kb_ingest_batch", "v_kb_leaf_overview",
         "kb_leaf_zh_doc", "kb_leaf_bm25_stat", "kb_leaf_bm25_posting",
+        "kb_chunk_raw", "kb_chunk_leaf_map",
     }
     assert {sql for sql in statements if sql.startswith("GRANT SELECT")} == {
         f"GRANT SELECT ON TABLE {schema}.{table} TO kb_reader" for table in expected

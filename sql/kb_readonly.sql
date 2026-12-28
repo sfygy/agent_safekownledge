@@ -18,3 +18,8 @@ REVOKE ALL ON TABLE kb.kb_leaf_bm25_stat FROM kb_reader;
 GRANT SELECT ON TABLE kb.kb_leaf_bm25_stat TO kb_reader;
 REVOKE ALL ON TABLE kb.kb_leaf_bm25_posting FROM kb_reader;
 GRANT SELECT ON TABLE kb.kb_leaf_bm25_posting TO kb_reader;
+
+REVOKE ALL ON TABLE kb.kb_chunk_raw FROM kb_reader;
+GRANT SELECT ON TABLE kb.kb_chunk_raw TO kb_reader;
+REVOKE ALL ON TABLE kb.kb_chunk_leaf_map FROM kb_reader;
+GRANT SELECT ON TABLE kb.kb_chunk_leaf_map TO kb_reader;
