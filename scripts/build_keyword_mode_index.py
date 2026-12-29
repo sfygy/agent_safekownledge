@@ -2,7 +2,7 @@
 
 This never rewrites kb_leaf. It creates and refills only the three
 decoupled side tables from sql/keyword_modes.sql, from the current
-(``valid = '现行'``) leaves. Run it again after a leaf reload; until then the
+leaves (including 待确认 in safeqa_v4). Run it again after a leaf reload; until then the
 modes still read the previous tokens.
 
 The target database is whatever OPENGAUSS_DB names, reported back from the
@@ -70,6 +70,11 @@ def build(
     finally:
         if own_connection:
             connection.close()
+    v4 = OPENGAUSS_SCHEMA == "safeqa_v4"
+    expected = after_leaves["kb_leaf_total" if v4 else "kb_leaf_current"]
+    matched = after_index["kb_leaf_zh_doc"] == expected and after_index["kb_leaf_bm25_stat"] == expected
+    if v4:
+        matched = matched and after_index["kb_leaf_bm25_posting_leaves"] == expected
     return {
         "database": str(live_db["db"]),
         "guard_database": target_db,
@@ -81,11 +86,7 @@ def build(
         "kb_leaf_before": before_leaves,
         "kb_leaf_after": after_leaves,
         "kb_leaf_unchanged": before_leaves == after_leaves,
-        # The build indexes exactly the valid = '现行' leaves, so both side
-        # tables must hold kb_leaf_current rows even when the database also
-        # carries repealed leaves.
-        "index_matches_current_leaves": after_index["kb_leaf_zh_doc"] == after_leaves["kb_leaf_current"]
-        and after_index["kb_leaf_bm25_stat"] == after_leaves["kb_leaf_current"],
+        "index_matches_current_leaves": matched,
     }
 
 

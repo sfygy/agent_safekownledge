@@ -57,7 +57,7 @@ def index_snapshot(connection: Any) -> dict[str, int]:
 
 def table_exists(connection: Any, name: str) -> bool:
     probe = "SELECT to_regclass(%(name)s) AS regclass"
-    if site_schema_provisioned():
+    if site_schema_provisioned() or OPENGAUSS_SCHEMA == "safeqa_v4":
         probe = """
             SELECT c.oid AS regclass FROM pg_class c
             JOIN pg_namespace n ON n.oid = c.relnamespace

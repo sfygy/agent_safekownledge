@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:
 from app.db_schema import OPENGAUSS_SCHEMA
 from scripts.load_guards import SITE_DATABASES, formal_leaf_ids, guard_kingbase_load
 from scripts.load_kb_leaves import (
+    reload_sql,
     _batch_sql,
     _connect,
     _document_sql,
@@ -123,7 +124,7 @@ def main() -> int:
     with _connect(target, autocommit=False) as connection:
         before = int(connection.execute(f"SELECT count(*) FROM {OPENGAUSS_SCHEMA}.kb_leaf").fetchone()[0])
         if not args.append:
-            connection.execute(f"TRUNCATE TABLE {OPENGAUSS_SCHEMA}.kb_leaf, {OPENGAUSS_SCHEMA}.kb_ingest_batch, {OPENGAUSS_SCHEMA}.kb_document")
+            connection.execute(reload_sql(connection))
             before = 0
         loaded = 0
         for records, manifest in batches:

@@ -1,7 +1,7 @@
 -- Optional indexes for the layered keyword modes.
 -- The live string scorer reads kb.kb_leaf only and never queries these tables.
--- No foreign key points at kb.kb_leaf, so the existing leaf reload can still
--- TRUNCATE kb.kb_leaf without touching this script.
+-- These indexes have no leaf FK. Include kb_chunk_leaf_map in the same
+-- TRUNCATE as kb_leaf when installed, then rebuild these three tables.
 
 CREATE SCHEMA IF NOT EXISTS kb;
 
