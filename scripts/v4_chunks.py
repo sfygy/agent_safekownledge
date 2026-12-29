@@ -1,6 +1,7 @@
 """Normalize delivered fields, validate the complete forest, then route chunks."""
 
 import hashlib
+import logging
 import json
 from collections import defaultdict
 from pathlib import Path
@@ -126,7 +127,7 @@ def make_leaf(chunk, locator, rules):
     return leaf
 
 
-def route(chunks: list[Chunk], rules: V4Rules):
+def route(chunks: list[Chunk], rules: V4Rules, *, warnings=None):
     validate_batch(chunks)
     reasons = {c.chunk_id: exclusion(c, rules) for c in chunks}
     parents = {c.parent_id for c in chunks if not reasons[c.chunk_id]}
@@ -140,6 +141,13 @@ def route(chunks: list[Chunk], rules: V4Rules):
             reason = "skipped_parent_only"
         leaf = {}
         if not reason:
+            if not chunk.locator.strip() and chunk.block_type.strip() in rules.warn_missing_locator_block_types:
+                logging.getLogger(__name__).warning(
+                    "missing locator doc_id=%s chunk_id=%s source_file=%s block_type=%s heading_path=%s",
+                    chunk.doc_id, chunk.chunk_id, chunk.source_file, chunk.block_type, chunk.heading_path,
+                )
+                if warnings is not None:
+                    warnings.append(chunk.chunk_id)
             base = chunk.locator if chunk.locator.strip() else chunk.chunk_id
             key = (chunk.doc_id, base)
             locator = base

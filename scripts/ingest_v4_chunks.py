@@ -54,7 +54,8 @@ def ingest(connection, chunks):
     if OPENGAUSS_SCHEMA != "safeqa_v4":
         raise ValueError("OPENGAUSS_SCHEMA must be safeqa_v4")
     rules = load_rules()
-    leaves, mappings = route(chunks, rules)
+    warnings = []
+    leaves, mappings = route(chunks, rules, warnings=warnings)
     docs = list(documents(chunks, rules))
     batch = digest(sorted(doc["source_sha256"] for doc in docs))
     raw = [dict(c.model_dump(), batch_id=batch) for c in chunks]
@@ -66,6 +67,7 @@ def ingest(connection, chunks):
         insert(cursor, "kb_chunk_leaf_map", mappings)
     return {
         "batch_id": batch,
+        "missing_locator_warnings": len(warnings),
         "documents": len(docs),
         "chunks": len(raw),
         "leaves": len(leaves),

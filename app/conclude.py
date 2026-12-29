@@ -1,6 +1,6 @@
 """Write one grounded conclusion from the citations already chosen.
 
-The model sees only the question and those citations. A conclusion that adds a
+The model also sees bounded parent context for mapped citations. A conclusion that adds a
 number, an article label, or an obligation word missing from the citations is
 discarded, and the original quoted speech stays.
 """
@@ -13,12 +13,13 @@ import re
 import urllib.request
 from typing import Any, Callable
 
+from app.v4_sidecar import selected_context
 from app.config import Settings, load_settings
 
 
 _ARTICLE = re.compile(r"第[0-9一二三四五六七八九十百零]+条")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
-_OBLIGATIONS = ("严禁", "不得", "禁止", "应当")
+_OBLIGATIONS = ("必须", "严禁", "不得", "禁止", "应当")
 _MAX_CONCLUSION = 300
 
 Complete = Callable[[list[dict[str, str]]], str]
@@ -60,21 +61,23 @@ def chat_complete(settings: Settings, messages: list[dict[str, str]]) -> str:
     return "" if message is None else str(message)
 
 
-def messages_for(query: str, citations: list[dict[str, Any]]) -> list[dict[str, str]]:
-    """Prompt with the question and the selected original sentences only."""
+def messages_for(query: str, citations: list[dict[str, Any]], parents=()) -> list[dict[str, str]]:
+    """Use the same parent evidence as the grounding check."""
 
     lines = []
     for index, item in enumerate(citations, start=1):
         lines.append(
             f"{index}. {item.get('quote') or ''}\n出处：《{item.get('doc_name') or ''}》{item.get('locator') or ''}。"
         )
+    if parents:
+        lines.extend(["父块适用条件（仅辅助判断，不替换子块引用）：", *parents])
     evidence = "\n".join(lines)
     return [
         {
             "role": "system",
             "content": (
                 "你只根据给出的原文写一句中文结论，用来放在引用前面。"
-                "不要引入原文没有的数字、条款号或义务词（严禁、不得、禁止、应当）。"
+                "不要引入原文没有的数字、条款号或义务词（必须、严禁、不得、禁止、应当）。"
                 "不要写出处，不要复述整段原文。"
             ),
         },
@@ -91,7 +94,7 @@ def clean_conclusion(raw: str) -> str:
     return text.strip("「」\"'")
 
 
-def conclusion_supported(conclusion: str, citations: list[dict[str, Any]]) -> bool:
+def conclusion_supported(conclusion: str, citations: list[dict[str, Any]], parents=()) -> bool:
     """Require every number, article label, and obligation word to come from a citation."""
 
     if not conclusion or len(conclusion) > _MAX_CONCLUSION:
@@ -100,7 +103,8 @@ def conclusion_supported(conclusion: str, citations: list[dict[str, Any]]) -> bo
         f"{item.get('quote') or ''}\n{item.get('doc_name') or ''}\n{item.get('locator') or ''}\n{item.get('title_name') or ''}"
         for item in citations
     )
-    if any(number not in evidence for number in _NUMBER.findall(conclusion)):
+    evidence = "\n".join([evidence, *parents])
+    if not set(_NUMBER.findall(conclusion)) <= set(_NUMBER.findall(evidence)):
         return False
     if any(label not in evidence for label in _ARTICLE.findall(conclusion)):
         return False
@@ -123,12 +127,13 @@ def attach_conclusion(result: dict[str, Any], query: str, complete: Complete) ->
     if not isinstance(citations, list) or not citations:
         return result
     try:
-        raw = complete(messages_for(query, citations))
+        parents = selected_context(citations)
+        raw = complete(messages_for(query, citations, parents))
     except Exception as exc:
         logging.getLogger(__name__).warning("conclusion_call_failed error=%s", type(exc).__name__)
         return result
     conclusion = clean_conclusion(raw)
-    if not conclusion_supported(conclusion, citations):
+    if not conclusion_supported(conclusion, citations, parents):
         logging.getLogger(__name__).warning("conclusion_rejected length=%d", len(conclusion))
         return result
     updated = dict(result)

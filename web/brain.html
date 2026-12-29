@@ -461,7 +461,12 @@
         const card = document.createElement("article");
         card.className = "cite";
         const title = document.createElement("h3");
-        title.textContent = [item.doc_name || "未命名文件", item.title_name, item.locator || "无定位"].filter(Boolean).join(" · ");
+        const name = item.doc_name || "未命名文件";
+        const headings = item.has_v4_map ? [...(item.heading_path || [])] : [item.title_name];
+        if (item.has_v4_map && [name, name.replace(/\.[^.]+$/, "")].includes(headings[0])) headings.shift();
+        const locator = item.has_v4_map ? item.raw_locator : item.locator || "无定位";
+        const page = Number.isInteger(item.page_no) && item.page_no > 0 ? `第${item.page_no}页` : "";
+        title.textContent = [name, ...headings, headings.includes(locator) ? "" : locator, page].filter(Boolean).join(" · ");
         const meta = document.createElement("div");
         meta.className = "meta";
         meta.textContent = [item.leaf_id, item.level].filter(Boolean).join(" · ");

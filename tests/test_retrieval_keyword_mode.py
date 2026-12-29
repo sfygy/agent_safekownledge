@@ -30,6 +30,8 @@ class _LegacyConnection:
         self.calls: list[tuple[str, object]] = []
 
     def execute(self, sql: str, params: object = None) -> _Result:
+        if "AS available" in sql:
+            return _Result([{"available": False}])
         self.calls.append((sql, params))
         return _Result(self.rows)
 
@@ -60,6 +62,8 @@ class _SideIndexConnection:
         self.calls: list[tuple[str, object]] = []
 
     def execute(self, sql: str, params: object = None) -> _Result:
+        if "AS available" in sql:
+            return _Result([{"available": False}])
         self.calls.append((sql, params))
         if "NOT EXISTS" not in sql:
             return _Result(self.legacy_rows)

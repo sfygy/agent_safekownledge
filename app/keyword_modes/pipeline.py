@@ -12,10 +12,12 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from typing import Any, Protocol
 
+from app.v4_sidecar import enrich
 from app.db_schema import OPENGAUSS_SCHEMA, normalize_leaf_row
 from app.keyword_modes.index_audit import table_exists
 from app.keyword_modes.filters import (
     # Re-exported so callers keep importing the layer-1 pieces from here.
+    allowed_sql,
     LAYER1_PREDICATE,
     StructuredFilter,
     _EXACT_SQL,
@@ -47,7 +49,7 @@ LEAF_COLUMNS = (
 _LOAD_SQL = f"""
 SELECT {{columns}}
 FROM {OPENGAUSS_SCHEMA}.kb_leaf
-WHERE valid = %(valid)s AND leaf_id = ANY(%(ids)s)
+WHERE {allowed_sql()} AND (%(valid)s::text IS NULL OR valid = %(valid)s) AND leaf_id = ANY(%(ids)s)
 """.format(columns=", ".join(LEAF_COLUMNS))
 
 
@@ -98,7 +100,7 @@ def _exact_ids(connection: Any, structured: StructuredFilter, limit: int) -> lis
     return [(str(row["leaf_id"]), float(row["score"])) for row in rows]
 
 
-def _load_leaves(connection: Any, leaf_ids: list[str], valid: str) -> dict[str, dict[str, Any]]:
+def _load_leaves(connection: Any, leaf_ids: list[str], valid: str | None) -> dict[str, dict[str, Any]]:
     if not leaf_ids:
         return {}
     rows = connection.execute(_LOAD_SQL, {"ids": leaf_ids, "valid": valid}).fetchall()
@@ -178,7 +180,7 @@ class LayeredKeywordSearch:
         self,
         connection: Any,
         ranked: list[tuple[str, float]],
-        valid: str,
+        valid: str | None,
     ) -> list[dict[str, Any]]:
         ordered: list[str] = []
         scores: dict[str, float] = {}
@@ -194,4 +196,5 @@ class LayeredKeywordSearch:
             if row is None:
                 continue
             hits.append(_public_hit(row, mode=self.strategy.name, score=scores[leaf_id]))
+        enrich(connection, hits)
         return hits

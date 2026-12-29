@@ -1,4 +1,4 @@
-"""Path 3 vector search: Milvus recall, then a KingbaseES ``valid='现行'`` re-read.
+"""Path 3 vector search: Milvus recall, then a KingbaseES ``allowed status`` re-read.
 
 Vector hits only supply leaf ids; the sentence returned to the caller is
 always the KingbaseES original text. A vector hit whose leaf id is missing

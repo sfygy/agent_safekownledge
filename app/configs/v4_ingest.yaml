@@ -24,5 +24,9 @@ block_type_to_leaf_type:
   section: clause
 default_level: 待确认
 default_question_types: ["条款规定类"]
+warn_missing_locator_block_types: ["clause"]
+allowed_retrieval_valid_statuses: ["现行", "待确认"]
+parent_max_depth: 3
+parent_total_char_budget: 2400
 embed_token_warn_limit: 500
 embed_token_hard_limit: 512

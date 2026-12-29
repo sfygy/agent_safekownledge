@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from app.keyword_modes.filters import allowed_sql
 from app.db_schema import OPENGAUSS_SCHEMA
 from app import db_driver as psycopg
 
@@ -27,7 +28,7 @@ _SIDE_INDEX_TABLES = {"zh": f"{OPENGAUSS_SCHEMA}.kb_leaf_zh_doc", "bm25": f"{OPE
 _STALE_SIDE_INDEX_SQL = f"""
 SELECT leaf.leaf_id
 FROM {OPENGAUSS_SCHEMA}.kb_leaf AS leaf
-WHERE leaf.valid = '现行'
+WHERE {allowed_sql("leaf.valid")}
   AND NOT EXISTS (
       SELECT 1 FROM {{side_table}} AS side WHERE side.leaf_id = leaf.leaf_id
   )

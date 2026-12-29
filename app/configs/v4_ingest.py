@@ -9,6 +9,10 @@ from app.leaf_schema import LEAF_TYPES, QUESTION_TYPES
 class V4Rules(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
+    warn_missing_locator_block_types: list[str]
+    allowed_retrieval_valid_statuses: list[str] = Field(min_length=1)
+    parent_max_depth: int = Field(ge=0, le=20)
+    parent_total_char_budget: int = Field(ge=0)
     excluded_statuses: list[str] = Field(min_length=1)
     ignore_derived_false_for_non_active: bool
     non_citable_block_types: list[str] = Field(min_length=1)
@@ -28,6 +32,8 @@ class V4Rules(BaseModel):
             raise ValueError("unsupported question type")
         if not self.default_level.strip() or any(not s.strip() for s in self.excluded_statuses):
             raise ValueError("blank level or status")
+        if not set(self.allowed_retrieval_valid_statuses) <= {"现行", "待确认"}:
+            raise ValueError("only non-repealed statuses may be retrieved")
         return self
 
 

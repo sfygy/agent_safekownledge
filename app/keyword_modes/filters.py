@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from app.configs.v4_ingest import load_rules
 from app.db_schema import OPENGAUSS_SCHEMA
 
 _CLAUSE_RE = re.compile(
@@ -19,11 +20,25 @@ _VALUE_RE = re.compile(
 _LEVELS = ("分公司级", "集团级", "公司级", "企业级", "站场级", "站队级")
 _UNIT_ALIASES = {"％": "%"}
 
-LAYER1_PREDICATE = """
-leaf.valid = %(valid)s
+_ALLOWED = load_rules().allowed_retrieval_valid_statuses
+_SPLIT_LOCATOR = (
+    "OR regexp_replace(leaf.locator, '#p[0-9]+$', '') = %(locator)s"
+    if OPENGAUSS_SCHEMA == "safeqa_v4" else ""
+)
+
+
+def allowed_sql(column="valid"):
+    # Values are restricted to the closed, non-repealed enum by V4Rules.
+    return "(" + " OR ".join(f"{column} = '{status}'" for status in _ALLOWED) + ")"
+
+
+LAYER1_PREDICATE = f"""
+{allowed_sql("leaf.valid")}
+AND (%(valid)s::text IS NULL OR leaf.valid = %(valid)s)
 AND (
     %(locator)s::text IS NULL
     OR leaf.locator = %(locator)s
+    {_SPLIT_LOCATOR}
     OR (%(locator_prefix)s::text IS NOT NULL AND leaf.locator LIKE %(locator_prefix)s)
 )
 AND (%(limit_value)s::text IS NULL OR leaf.limit_value = %(limit_value)s)
@@ -54,7 +69,7 @@ class StructuredFilter:
     post: str | None = None
     work_type: str | None = None
     level: str | None = None
-    valid: str = "现行"
+    valid: str | None = None
 
     @property
     def locator_prefix(self) -> str | None:
@@ -113,7 +128,13 @@ def parse_structured(query: str) -> StructuredFilter:
     if value_match:
         limit_value = value_match.group("value")
         limit_unit = _UNIT_ALIASES.get(value_match.group("unit"), value_match.group("unit"))
-    valid = "废止" if "废止" in query and "现行" not in query else "现行"
+    valid = None
+    if "废止" in query and "现行" not in query:
+        valid = "废止"
+    elif "现行" in query:
+        valid = "现行"
+    elif "待确认" in query:
+        valid = "待确认"
     return StructuredFilter(
         locator=locator,
         limit_value=limit_value,
