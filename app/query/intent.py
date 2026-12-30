@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 
 from app.query.question_types import question_type_for
-from app.query.rules import _EMERGENCY_MARKERS, _KNOWLEDGE_CUES, _REALTIME_MARKERS
+from app.query.rules import _EMERGENCY_MARKERS, _KNOWLEDGE_CUES, _REALTIME_CONTEXT, _REALTIME_MARKERS
 
 _CONTROL_PATTERNS = (
     re.compile(
@@ -59,7 +59,22 @@ def _is_equipment_control(compact: str) -> bool:
     folded = _folded_latin(compact)
     if not any(pattern.search(folded) for pattern in _CONTROL_PATTERNS):
         return False
+    # A statistics exception must not let a combined device command through.
+    if any(marker in compact for marker in _REALTIME_CONTEXT):
+        return True
     return not any(cue in compact for cue in _KNOWLEDGE_CUES)
+
+
+def _is_realtime(compact: str) -> bool:
+    for marker in _REALTIME_MARKERS:
+        if marker not in compact:
+            continue
+        context = _REALTIME_CONTEXT.get(marker)
+        if context is None or any(cue in compact for cue in context.data):
+            return True
+        if not any(cue in compact for cue in context.knowledge):
+            return True
+    return False
 
 
 def classify_query(query: str) -> QueryIntent:
@@ -68,7 +83,7 @@ def classify_query(query: str) -> QueryIntent:
     compact = _compact(query.strip())
     if any(marker in compact for marker in _EMERGENCY_MARKERS):
         return QueryIntent("emergency", None, "emergency")
-    if any(marker in compact for marker in _REALTIME_MARKERS):
+    if _is_realtime(compact):
         return QueryIntent("realtime_query", None, "realtime_query")
     if _is_equipment_control(compact):
         return QueryIntent("equipment_control", None, "equipment_control")

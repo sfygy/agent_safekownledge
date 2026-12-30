@@ -21,6 +21,7 @@ _RECALL_FLOOR = _CONFIG.selection.recall_floor
 
 _EMERGENCY_MARKERS = tuple(_CONFIG.intent.emergency_markers)
 _REALTIME_MARKERS = tuple(_CONFIG.intent.realtime_markers)
+_REALTIME_CONTEXT = _CONFIG.intent.realtime_context
 # A how-to, a limit, or a rule question can name a valve or DCS and still stay
 # inside knowledge Q&A. These cues outrank a matched control pattern. A bare
 # “应” is not a cue: it also matches 响应, 对应 and 供应. 泄漏, 应急, 检查 and

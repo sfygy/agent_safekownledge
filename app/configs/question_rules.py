@@ -89,6 +89,13 @@ class PathRules(BaseModel):
     path1_always: TermList
 
 
+class RealtimeContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    knowledge: TermList
+    data: TermList
+
+
 class IntentCues(BaseModel):
     """Scope markers and the fixed out-of-scope sentences."""
 
@@ -96,11 +103,18 @@ class IntentCues(BaseModel):
 
     emergency_markers: TermList
     realtime_markers: TermList
+    realtime_context: dict[str, RealtimeContext] = Field(default_factory=dict)
     knowledge_cues: TermList
     opening_question_cues: TermList
     full_question_cues: TermList
     equipment_hints: TermList
     out_of_scope_speech: dict[OutOfScopeRoute, str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _known_markers(self) -> "IntentCues":
+        if self.realtime_context.keys() - set(self.realtime_markers):
+            raise ValueError("realtime_context 只能配置已有的 realtime_markers")
+        return self
 
 
 class QuestionTypeRule(BaseModel):

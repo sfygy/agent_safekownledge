@@ -46,6 +46,22 @@ def _complete_limit(hit: dict[str, Any]) -> bool:
     return all(hit.get(name) not in (None, "") for name in ("limit_value", "limit_unit", "limit_condition"))
 
 
+def _numeric_pool(incoming: list[dict[str, Any]], fallback_fired: list[str]) -> list[dict[str, Any]]:
+    complete = [hit for hit in incoming if _complete_limit(hit)]
+    if complete:
+        return complete
+    numbered = [hit for hit in incoming if has_numeric_expression(str(hit.get("text") or ""))]
+    if not numbered:
+        fallback_fired.append("numeric_all")
+        return incoming
+    # A digit alone is weak evidence for enumeration or scope questions.
+    # Keep the shared leader only if it also survived explicit constraints.
+    for hit in incoming:
+        if hit.get("keyword_rank") == hit.get("vector_rank") == 1 and hit not in numbered:
+            numbered.append(hit)
+    return numbered
+
+
 def _focus_text(query: str) -> str:
     compact = _compact(query)
     for marker in ("什么是", "什么意思", "指的是", "的含义", "含义", "的定义", "定义"):
@@ -117,15 +133,7 @@ def select_citations(
                     pool = incoming
                     fallback_fired.append("exclusive_all")
         elif question_type == "数值参数类":
-            complete = [hit for hit in incoming if _complete_limit(hit)]
-            numbered = [hit for hit in incoming if has_numeric_expression(str(hit.get("text") or ""))]
-            if complete:
-                pool = complete
-            elif numbered:
-                pool = numbered
-            else:
-                pool = incoming
-                fallback_fired.append("numeric_all")
+            pool = _numeric_pool(incoming, fallback_fired)
         else:
             pool = incoming
 
