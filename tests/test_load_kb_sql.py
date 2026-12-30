@@ -58,3 +58,22 @@ def test_data_statements_include_one_insert_per_leaf() -> None:
     assert len(statements) == 4
     assert "先关阀；再上报" in statements[-1]
     assert ";" not in statements[-1]
+
+
+def test_explicit_reload_tables():
+    from unittest.mock import Mock
+    from scripts.load_kb_leaves import reload_sql
+
+    connection = Mock()
+    installed = [("kb_chunk_raw",), ("kb_chunk_leaf_map",), ("kb_figure_assets",)]
+    for exists in (False, True):
+        connection.execute.return_value.fetchall.return_value = installed if exists else []
+        sql = reload_sql(connection)
+        assert ("kb_chunk_leaf_map" in sql) == exists
+        assert "CASCADE" not in sql
+        assert sql.count(",") == 2 + 2 * int(exists)
+        assert ("kb_figure_assets" in sql) == exists
+    connection.execute.return_value.fetchall.return_value = installed[:2]
+    transition = reload_sql(connection, include_raw=True)
+    assert "kb_chunk_raw" in transition and "kb_chunk_leaf_map" in transition
+    assert "kb_figure_assets" not in transition

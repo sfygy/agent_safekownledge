@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.db_schema import (
-    OPENGAUSS_SCHEMA, render_kb_ddl, require_text, site_schema_provisioned,
+    OPENGAUSS_SCHEMA, installed_sidecars, render_kb_ddl, require_text, site_schema_provisioned,
     validate_document_text, validate_leaf_text,
 )
 from app.leaf_schema import LEAF_FIELDS, validate_leaf_record
@@ -223,24 +223,24 @@ def _insert_sql(records: list[dict[str, object]]) -> list[str]:
     ]
 
 
-def _build_sql(schema_sql: str, records: list[dict[str, object]], manifest: dict[str, object]) -> str:
-    return "\n".join(
-        [
-            render_kb_ddl(schema_sql).rstrip(),
-            "BEGIN;",
-            f"TRUNCATE TABLE {OPENGAUSS_SCHEMA}.kb_leaf, {OPENGAUSS_SCHEMA}.kb_ingest_batch, {OPENGAUSS_SCHEMA}.kb_document;",
-            _document_sql(manifest),
-            _batch_sql(records, manifest),
-            *_insert_sql(records),
-            "COMMIT;",
-            "",
-        ]
-    )
+def reload_sql(connection, *, include_raw=False):
+    tables = ["kb_leaf", "kb_ingest_batch", "kb_document"]
+    if connection is not None:
+        installed = installed_sidecars(connection, OPENGAUSS_SCHEMA)
+        if include_raw and "kb_chunk_leaf_map" not in installed:
+            raise ValueError("missing kb_chunk_leaf_map")
+        if "kb_chunk_leaf_map" in installed:
+            tables.insert(0, "kb_chunk_leaf_map")
+        if "kb_figure_assets" in installed:
+            tables.insert(0, "kb_figure_assets")
+    if include_raw:
+        tables.append("kb_chunk_raw")
+    return "TRUNCATE TABLE " + ", ".join(f"{OPENGAUSS_SCHEMA}.{name}" for name in tables)
 
 
-def _data_statements(records: list[dict[str, object]], manifest: dict[str, object]) -> list[str]:
+def _data_statements(records: list[dict[str, object]], manifest: dict[str, object], connection=None) -> list[str]:
     statements = [
-        f"TRUNCATE TABLE {OPENGAUSS_SCHEMA}.kb_leaf, {OPENGAUSS_SCHEMA}.kb_ingest_batch, {OPENGAUSS_SCHEMA}.kb_document",
+        reload_sql(connection),
         _document_sql(manifest).rstrip(";"),
         _batch_sql(records, manifest).rstrip(";"),
     ]
@@ -315,7 +315,7 @@ def _load_via_psycopg(
             apply_migration=apply_migration,
         )
     with _connect(target, autocommit=False) as connection:
-        for statement in _data_statements(records, manifest):
+        for statement in _data_statements(records, manifest, connection):
             connection.execute(statement)
         loaded = commit_and_count_leaves(connection)
     print(loaded)

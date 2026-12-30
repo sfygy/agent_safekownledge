@@ -64,3 +64,31 @@ def require_text(**fields: object) -> None:
     for name, value in fields.items():
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{name} must be non-empty text")
+
+
+SIDECARS = ("kb_chunk_raw", "kb_chunk_leaf_map", "kb_figure_assets")
+
+
+def installed_sidecars(connection, schema: str) -> set[str]:
+    """Support both tuple and dict cursors used by the import scripts."""
+    rows = connection.execute(
+        "SELECT table_name FROM information_schema.tables "
+        "WHERE table_schema = %s AND table_name = ANY(%s)",
+        (schema, list(SIDECARS)),
+    ).fetchall()
+    return {row["table_name"] if isinstance(row, dict) else row[0] for row in rows}
+
+
+def has_v4_links(connection) -> bool:
+    """Optional 004 capability. Never require an upgrade at service startup."""
+    row = connection.execute(
+        """SELECT count(*) = 2 AND EXISTS (
+               SELECT 1 FROM information_schema.tables
+               WHERE table_schema = %s AND table_name = 'kb_figure_assets'
+           ) AS ready
+           FROM information_schema.columns
+           WHERE table_schema = %s AND table_name = 'kb_chunk_raw'
+             AND column_name IN ('related_table_ids', 'related_figure_ids')""",
+        (OPENGAUSS_SCHEMA, OPENGAUSS_SCHEMA),
+    ).fetchone()
+    return row["ready"]

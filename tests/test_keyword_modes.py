@@ -50,6 +50,9 @@ class ScriptedConnection:
         self.calls: list[tuple[str, object]] = []
 
     def execute(self, sql: str, params: object = None) -> ScriptedConnection:
+        if "AS available" in sql:
+            self._result = {"available": False}
+            return self
         self.calls.append((sql, params))
         self._result = self.results.pop(0)
         return self

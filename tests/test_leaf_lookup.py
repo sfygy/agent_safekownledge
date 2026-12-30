@@ -20,11 +20,11 @@ class LeafLookupTest(unittest.TestCase):
         rows = map(json.loads, leaves.read_text(encoding="utf-8").splitlines())
         row = next(record for record in rows if record["locator"] == "第三条（二）")
         execute = connect.return_value.__enter__.return_value.execute
-        execute.return_value.fetchone.return_value = row
+        execute.return_value.fetchone.side_effect = [row, {"available": False}]
         client = TestClient(app)
         response = client.get(f"/v1/kb/leaves/{row['leaf_id']}")
         self.assertEqual(response.status_code, 200)
-        query, params = execute.call_args.args
+        query, params = execute.call_args_list[0].args
         self.assertIn(f"FROM {OPENGAUSS_SCHEMA}.kb_leaf", query)
         self.assertIn("valid = '现行'", query)
         self.assertEqual(params, {"leaf_id": row["leaf_id"]})

@@ -11,6 +11,8 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from app.v4_sidecar import enrich
+from app.keyword_modes.filters import allowed_sql
 from app.db_schema import OPENGAUSS_SCHEMA
 from app.config import DEFAULT_KEYWORD_MODE, DEFAULT_KEYWORD_STRUCTURED
 from app.retrieval.leaves import LEAF_COLUMNS, _public_hit
@@ -54,7 +56,7 @@ WITH matched AS (
         ) AS score
     FROM {OPENGAUSS_SCHEMA}.kb_leaf
     CROSS JOIN (SELECT replace(%(query)s, ' ', '') AS q) AS query_text
-    WHERE valid = '现行'
+    WHERE {allowed_sql()}
 )
 SELECT {{columns}}, matched.score
 FROM matched
@@ -99,4 +101,6 @@ def search_keywords(query: str, limit: int = 5) -> list[dict[str, Any]]:
             return hits
     with connect_kingbase() as connection:
         rows = connection.execute(_KEYWORD_SQL, {"query": normalized, "limit": limit}).fetchall()
-    return [_public_hit(row, path="keyword", score=float(row["score"])) for row in rows]
+        hits = [_public_hit(row, path="keyword", score=float(row["score"])) for row in rows]
+        enrich(connection, hits)
+        return hits

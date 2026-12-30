@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.citation_fields import position
 from app.query.composer import _completed
 from app.query.parts import _allocate_citations, _citation_rows, _merge_ontology
 
@@ -21,7 +22,7 @@ def _speech_for_kept(part: dict[str, Any], kept_ids: list[str]) -> str:
         return ""
     if len(kept) == len(citations):
         return str(part.get("speech") or "")
-    blocks = [f"{item.get('quote') or ''}\n出处：《{item.get('doc_name') or ''}》{item.get('locator') or ''}。" for item in kept]
+    blocks = [f"{item.get('quote') or ''}\n出处：《{item.get('doc_name') or ''}》{position(item)}。" for item in kept]
     return "\n\n".join(blocks)
 
 

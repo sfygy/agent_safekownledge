@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.v4_sidecar import enrich
+from app.keyword_modes.filters import allowed_sql
 from app.db_schema import OPENGAUSS_SCHEMA, normalize_leaf_row
 from app.storage_mapping import OPENGAUSS_LEAF_FIELDS
 
@@ -32,19 +34,22 @@ LEAF_COLUMNS = (
 _BY_IDS_SQL = f"""
 SELECT {{columns}}
 FROM {OPENGAUSS_SCHEMA}.kb_leaf
-WHERE valid = '现行' AND leaf_id = ANY(%(ids)s)
+WHERE {allowed_sql()} AND leaf_id = ANY(%(ids)s)
 """.format(columns=", ".join(LEAF_COLUMNS))
 
 _CURRENT_LEAF_SQL = f"""
 SELECT {{columns}}
 FROM {OPENGAUSS_SCHEMA}.kb_leaf
-WHERE leaf_id = %(leaf_id)s AND valid = '现行'
+WHERE leaf_id = %(leaf_id)s AND {allowed_sql()}
 """.format(columns=", ".join(OPENGAUSS_LEAF_FIELDS))
 
 
 def _public_hit(row: dict[str, Any], *, path: str, score: float) -> dict[str, Any]:
     row = normalize_leaf_row(row)
     hit = {column: row[column] for column in LEAF_COLUMNS}
+    if row.get("has_v4_map"):
+        from app.citation_fields import display_fields
+        hit.update(display_fields(row))
     hit["path"] = path
     hit["score"] = score
     return hit
@@ -57,6 +62,7 @@ def fetch_leaves(leaf_ids: list[str]) -> dict[str, dict[str, Any]]:
         return {}
     with connect_kingbase() as connection:
         rows = connection.execute(_BY_IDS_SQL, {"ids": leaf_ids}).fetchall()
+        enrich(connection, rows)
     return {row["leaf_id"]: normalize_leaf_row(row) for row in rows}
 
 
@@ -70,6 +76,8 @@ def get_current_leaf(leaf_id: str) -> dict[str, Any] | None:
         return None
     with connect_kingbase() as connection:
         row = connection.execute(_CURRENT_LEAF_SQL, {"leaf_id": normalized}).fetchone()
+        if row:
+            enrich(connection, [row])
     if row is None:
         return None
     return normalize_leaf_row({column: row[column] for column in OPENGAUSS_LEAF_FIELDS})

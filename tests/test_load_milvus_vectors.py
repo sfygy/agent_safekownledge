@@ -74,14 +74,21 @@ def production(monkeypatch, tmp_path):
     ]
     rows = [(record["leaf_id"],) for record in records]
     monkeypatch.setattr(loader, "_read_leaves", lambda path: records)
-    connect = MagicMock()
-    connect.return_value.__enter__.return_value.execute.return_value.fetchall.return_value = rows
-    monkeypatch.setattr(db_connection, "connect_kingbase", connect)
+
+    def connection(**kwargs):
+        db = MagicMock()
+        cursor = db.__enter__.return_value.execute.return_value
+        cursor.fetchall.return_value = rows if "row_factory" in kwargs else [{"leaf_id": key} for key, in rows]
+        cursor.fetchone.return_value = {"regclass": 1}
+        return db
+
+    monkeypatch.setattr(db_connection, "connect_kingbase", connection)
     embedder = MagicMock()
     embedder.return_value.encode.return_value = [[0.0] * MILVUS_VECTOR_DIMENSION] * len(records)
     monkeypatch.setattr(loader, "BgeTextEmbedder", embedder)
     client = MagicMock()
     client.search.return_value = [[{"entity": records[0]}]]
+    client.query_iterator.side_effect = lambda **kwargs: MagicMock(next=MagicMock(side_effect=[records, []]))
     client.get_collection_stats.return_value = {"row_count": len(records)}
     monkeypatch.setattr(loader, "MilvusClient", MagicMock(return_value=client))
     monkeypatch.setattr(loader, "_kingbase_text", lambda leaf_id: RECORD["text"])
@@ -123,8 +130,8 @@ def test_matching_production_ids_allow_rebuild(production):
     assert client.search.call_args.kwargs["collection_name"] == staging
     assert [name for name, _, _ in client.method_calls] == [
         "has_collection", "has_collection", "drop_collection", "create_schema", "prepare_index_params",
-        "create_collection", "insert", "flush", "get_collection_stats", "search",
-        "has_collection", "drop_collection", "rename_collection",
+        "create_collection", "insert", "flush", "query_iterator", "get_collection_stats", "search",
+        "has_collection", "drop_collection", "rename_collection", "query_iterator",
     ]
     assert client.drop_collection.call_args_list == [call(staging), call("clause_chunks")]
     client.rename_collection.assert_called_once_with(old_name=staging, new_name="clause_chunks")
@@ -209,3 +216,51 @@ def test_append_does_not_replace_collection(production, monkeypatch):
     assert client.insert.call_args.args[0] == "clause_chunks_eval"
     client.drop_collection.assert_not_called()
     client.rename_collection.assert_not_called()
+
+
+@pytest.mark.parametrize("source", ["kb_leaf", "kb_leaf_zh_doc", "kb_leaf_bm25_stat", "vectors"])
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_leaf_id_mismatch(monkeypatch, source, change):
+    from scripts.v4_vectors import verify_leaf_ids
+
+    def rows(table):
+        ids = ["a", "b"]
+        if source == table:
+            ids = ["a"] if change == "missing" else ["a", "b", "c"]
+        return [{"leaf_id": key} for key in ids]
+
+    db = MagicMock()
+    monkeypatch.setattr("app.db_connection.connect_kingbase", lambda **kwargs: db)
+    monkeypatch.setattr("app.keyword_modes.index_audit.table_exists", lambda *_: True)
+    db.__enter__.return_value.execute.side_effect = lambda sql: MagicMock(
+        fetchall=MagicMock(return_value=rows(sql.split(".")[-1]))
+    )
+    client = MagicMock()
+    iterator = client.query_iterator.return_value
+    iterator.next.side_effect = [rows("vectors"), []]
+    with pytest.raises(SystemExit, match="leaf_id mismatch.*missing=.*extra=") as error:
+        verify_leaf_ids(client, "vectors")
+    assert source in str(error.value)
+    iterator.close.assert_called_once()
+
+
+def test_absent_indexes_and_multiple_batches(production, monkeypatch, capsys):
+    from scripts.v4_vectors import verify_leaf_ids
+
+    _, records, _, client = production
+    monkeypatch.setattr("app.keyword_modes.index_audit.table_exists", lambda *_: False)
+    client.query_iterator.side_effect = None
+    client.query_iterator.return_value.next.side_effect = [records[:500], records[500:], []]
+    assert verify_leaf_ids(client, "vectors") == {"vectors": 903}
+    assert capsys.readouterr().err.count("skip absent table") == 2
+
+
+def test_stale_staging_ids_block_publish(production):
+    loader, records, _, client = production
+    client.query_iterator.side_effect = None
+    swapped = records[:-1] + [dict(records[-1], leaf_id="stale")]
+    client.query_iterator.return_value.next.side_effect = [swapped, []]
+    with pytest.raises(SystemExit, match="missing=1 .*extra=1 .*stale"):
+        loader.main()
+    client.rename_collection.assert_not_called()
+    assert call("clause_chunks") not in client.drop_collection.call_args_list

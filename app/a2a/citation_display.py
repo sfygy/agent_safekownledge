@@ -2,6 +2,8 @@
 
 import re
 
+from app.citation_fields import position
+
 
 class InvalidCitation(ValueError):
     """Public diagnostic containing only a citation index and field name."""
@@ -75,6 +77,12 @@ def _numbered_path(title: str, number: str, standard: bool) -> list[str]:
         unit = "章" if number.isdigit() else "条"
         number = f"第{number}{unit}"
     return [*parents, f"{number} {caption}".rstrip()]
+
+
+def citation_line(item):
+    if item.get("has_v4_map"):
+        return f"出处：{_display_document(item['doc_name'])}{position(item)}"
+    return source_line(item["doc_name"], item["locator"], item.get("title_name") or "")
 
 
 def source_line(name: str, locator: str, title_name: str = "") -> str:

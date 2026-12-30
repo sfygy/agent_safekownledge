@@ -32,6 +32,7 @@ from app.storage_mapping import (
     MILVUS_VECTOR_SOURCE_FIELD,
 )
 from app.text_embedder import BgeTextEmbedder
+from scripts.v4_vectors import audit_tokens, read_v4_leaves, verify_leaf_ids
 from scripts.load_guards import (
     PRODUCTION_MILVUS_COLLECTION, SITE_DATABASES, formal_leaf_ids, guard_milvus_load, kingbase_database_name,
 )
@@ -127,6 +128,7 @@ def _write_and_verify(client, collection, records, vectors, expected_count: int)
     )
     if hasattr(client, "flush"):
         client.flush(collection)
+    verify_leaf_ids(client, collection)
     stats = client.get_collection_stats(collection)
     count = int(stats["row_count"])
     if count != expected_count:
@@ -140,6 +142,11 @@ def _write_and_verify(client, collection, records, vectors, expected_count: int)
     )
     hit_id = hits[0][0]["entity"][MILVUS_PRIMARY_KEY]
     source_text = _kingbase_text(hit_id)
+    if collection.startswith("clause_chunks_v4") and hit_id != sample["leaf_id"]:
+        # Identical passages at distinct locations can tie at rank one.
+        matching = next((r for r in records if r["leaf_id"] == hit_id), None)
+        if matching and matching["text"] == sample["text"]:
+            sample = matching
     if hit_id != sample["leaf_id"] or source_text != sample["text"]:
         raise SystemExit("vector hit did not match the openGauss leaf text")
     return count, hit_id
@@ -186,7 +193,7 @@ def _rebuild(client: MilvusClient, collection: str, records, vectors) -> tuple[i
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--jsonl", type=Path, default=DEFAULT_JSONL)
+    parser.add_argument("--jsonl", type=Path, default=None)
     parser.add_argument(
         "--allow-baseline",
         action="store_true",
@@ -206,13 +213,21 @@ def main() -> int:
     args = parser.parse_args()
     settings = load_settings(ROOT)
     collection = guard_milvus_load(allow_baseline=args.allow_baseline)
-    jsonl_path = args.jsonl if args.jsonl.is_absolute() else ROOT / args.jsonl
-    records = _read_leaves(jsonl_path)
+    v4 = OPENGAUSS_SCHEMA == "safeqa_v4" or collection == "clause_chunks_v4"
+    if v4:
+        if args.jsonl or args.append:
+            raise SystemExit("v4 rebuilds from the complete safeqa_v4 leaf pool")
+        records = read_v4_leaves(collection)
+    else:
+        records = _read_leaves(ROOT / (args.jsonl or DEFAULT_JSONL))
     if not records:
         raise SystemExit("没有可导入的叶子")
     expected = formal_leaf_ids(records) if collection == PRODUCTION_MILVUS_COLLECTION else None
     embedder = BgeTextEmbedder(Path(settings.bge_model_path))
-    vectors = embedder.encode([build_embedding_text(record, args.embedding_text) for record in records])
+    texts = [build_embedding_text(record, args.embedding_text) for record in records]
+    if v4:
+        audit_tokens(embedder.tokenizer, records, texts)
+    vectors = embedder.encode(texts)
     if len(vectors) != len(records):
         raise SystemExit("向量数量与叶子数量不一致")
     dimension_errors = vector_dimension_errors(vectors)
@@ -242,6 +257,7 @@ def main() -> int:
         count, hit_id = _write_and_verify(client, collection, records, vectors, before + len(records))
     else:
         count, hit_id = _rebuild(client, collection, records, vectors)
+        verify_leaf_ids(client, collection)
     print(
         json.dumps(
             {

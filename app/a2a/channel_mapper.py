@@ -6,7 +6,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from app.a2a.citation_display import InvalidCitation, source_line
+from app.a2a.citation_display import InvalidCitation, citation_line
 from app.a2a.constants import (
     CHANNEL_OUTPUT_SCHEMA,
     INTERIM_WORKER_STATUS,
@@ -116,13 +116,15 @@ def _answer_blocks(worker: Mapping[str, Any]) -> list[TextBlock | QuoteBlock]:
         if not isinstance(item, Mapping):
             raise InvalidCitation(f"第 {index} 条引用格式错误，应为对象。")
         for field in ("quote", "doc_name", "locator"):
+            if field == "locator" and item.get("has_v4_map"):
+                continue
             value = item.get(field)
             if not isinstance(value, str) or not value.strip():
                 raise InvalidCitation(f"第 {index} 条引用的 {field} 缺失或不是非空字符串。")
         blocks.append(QuoteBlock(
             type="quote",
             content=item["quote"],
-            citation=source_line(item["doc_name"], item["locator"], item.get("title_name") or ""),
+            citation=citation_line(item),
         ))
     return blocks
 

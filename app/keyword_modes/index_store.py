@@ -101,7 +101,7 @@ def compile_leaf(leaf: Mapping[str, Any], *, cut: Any = None) -> LeafIndex:
 
 
 def apply_ddl(connection: Any, script: str | None = None) -> None:
-    if script is None and site_schema_provisioned():
+    if script is None and (site_schema_provisioned() or OPENGAUSS_SCHEMA == "safeqa_v4"):
         return
     text = script if script is not None else SQL_PATH.read_text(encoding="utf-8")
     for statement in sql_statements(render_kb_ddl(text)):
@@ -164,17 +164,18 @@ def write_index(connection: Any, compiled: list[LeafIndex]) -> dict[str, int]:
 def build_keyword_mode_index(connection: Any, *, cut: Any = None) -> dict[str, int]:
     """Create the side tables and refill them from the current leaves.
 
-    Only ``valid = '现行'`` leaves are indexed, the same predicate the live
-    modes filter on, so the side tables reconcile with ``kb_leaf_current``
-    even when the database also holds repealed leaves.
+    The isolated v4 import also admits pending leaves.
     """
 
     apply_ddl(connection)
+    predicate = "valid = '现行'"
+    if OPENGAUSS_SCHEMA == "safeqa_v4":
+        predicate = "valid IN ('现行', '待确认')"
     rows = connection.execute(
         f"""
         SELECT leaf_id, title_name, locator, keywords, limit_name, text
         FROM {OPENGAUSS_SCHEMA}.kb_leaf
-        WHERE valid = '现行'
+        WHERE {predicate}
         """
     ).fetchall()
     compiled = [compile_leaf(row, cut=cut) for row in rows]

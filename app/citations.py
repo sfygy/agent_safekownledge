@@ -11,6 +11,8 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from app.citation_fields import display_fields, position
+
 
 _BOILERPLATE = (
     "库中没有找到与该问题对应的现行条款。",
@@ -112,7 +114,7 @@ def find_conflicts(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _quote_block(hit: dict[str, Any]) -> str:
-    return f"{hit['text']}\n出处：《{hit['doc_name']}》{hit['locator']}。"
+    return f"{hit['text']}\n出处：《{hit['doc_name']}》{position(hit)}。"
 
 
 def _order_for_speech(hits: list[dict[str, Any]], conflicts: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -173,12 +175,11 @@ def unquoted_residue(speech: str, quotes: list[str]) -> str:
     return "".join(body.split())
 
 
-def _citation(hit: dict[str, Any]) -> dict[str, str]:
+def _citation(hit: dict[str, Any]) -> dict[str, Any]:
     return {
         "leaf_id": hit["leaf_id"],
         "doc_name": hit["doc_name"],
-        "title_name": str(hit.get("title_name") or ""),
-        "locator": hit["locator"],
+        **display_fields(hit),
         "quote": hit["text"],
         "level": hit["level"],
     }

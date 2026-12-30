@@ -46,7 +46,7 @@ def test_site_task_store(monkeypatch):
 
 def test_site_ddl():
     ddl = (ROOT / "sql/opengauss_safeqa.sql").read_text(encoding="utf-8")
-    assert ddl.count("CREATE TABLE IF NOT EXISTS safeqa.") == 10
+    assert ddl.count("CREATE TABLE IF NOT EXISTS safeqa.") == 13
     assert ddl.count("CREATE INDEX safeqa.") == 13
     assert ddl.count("CREATE OR REPLACE VIEW safeqa.") == 1
     assert "EXCEPTION WHEN insufficient_privilege" in ddl
@@ -104,6 +104,7 @@ def test_null_obligation_round_trip(monkeypatch):
     connection = MagicMock()
     monkeypatch.setattr("app.retrieval.connect_kingbase", lambda: connection)
     cursor = connection.__enter__.return_value.execute.return_value
+    monkeypatch.setattr("app.v4_sidecar.has_sidecar", lambda _: False)
     cursor.fetchone.return_value = row
     cursor.fetchall.return_value = [row]
     assert get_current_leaf(leaf_id)["obligation"] == ""
@@ -265,11 +266,13 @@ def test_reader_grants_only_knowledge_objects(monkeypatch, schema):
 
     monkeypatch.setattr(db_schema, "OPENGAUSS_SCHEMA", schema)
     connection = MagicMock()
+    connection.execute.return_value.fetchall.return_value = [(name,) for name in db_schema.SIDECARS]
     grant_kb_reader._ensure_role(connection, "offline")
     statements = [str(call.args[0]) for call in connection.execute.call_args_list]
     expected = {
         "kb_leaf", "kb_document", "kb_ingest_batch", "v_kb_leaf_overview",
         "kb_leaf_zh_doc", "kb_leaf_bm25_stat", "kb_leaf_bm25_posting",
+        "kb_chunk_raw", "kb_chunk_leaf_map", "kb_figure_assets",
     }
     assert {sql for sql in statements if sql.startswith("GRANT SELECT")} == {
         f"GRANT SELECT ON TABLE {schema}.{table} TO kb_reader" for table in expected
