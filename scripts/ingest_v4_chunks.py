@@ -95,9 +95,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jsonl", type=Path, required=True)
     parser.add_argument("--figures", type=Path)
+    parser.add_argument("--figures-root", type=Path)
     args = parser.parse_args()
+    if args.figures_root and not args.figures:
+        parser.error("--figures-root requires --figures")
     chunks = read_chunks(args.jsonl)
-    figures = read_figures(args.figures) if args.figures else {}
+    figures = read_figures(args.figures, args.figures_root) if args.figures else {}
     with connect_kingbase(readonly=False, dbname=kingbase_database_name()) as connection:
         result = ingest(connection, chunks, figures)
     print(json.dumps(result, ensure_ascii=False))

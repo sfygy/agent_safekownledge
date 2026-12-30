@@ -35,8 +35,17 @@ class Figure(BaseModel):
     images: list[Image] = Field(min_length=1)
 
 
-def read_figures(path):
-    return TypeAdapter(dict[str, Figure]).validate_json(path.read_text(encoding="utf-8-sig"))
+def read_figures(path, root=None):
+    figures = TypeAdapter(dict[str, Figure]).validate_json(path.read_text(encoding="utf-8-sig"))
+    base = (root or path.parent).resolve(strict=True)
+    if not base.is_dir():
+        raise NotADirectoryError(base)
+    for figure in figures.values():
+        for image in figure.images:
+            target = base.joinpath(*PureWindowsPath(image.file).parts).resolve()
+            if not target.is_relative_to(base) or not target.is_file():
+                raise ValueError(f"missing or unsafe image: {figure.chunk_id} {image.file}")
+    return figures
 
 
 def figure_rows(chunks, figures):

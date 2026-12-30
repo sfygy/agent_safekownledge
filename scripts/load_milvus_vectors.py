@@ -32,7 +32,7 @@ from app.storage_mapping import (
     MILVUS_VECTOR_SOURCE_FIELD,
 )
 from app.text_embedder import BgeTextEmbedder
-from scripts.v4_vectors import audit_tokens, read_v4_leaves
+from scripts.v4_vectors import audit_tokens, read_v4_leaves, verify_leaf_ids
 from scripts.load_guards import (
     PRODUCTION_MILVUS_COLLECTION, SITE_DATABASES, formal_leaf_ids, guard_milvus_load, kingbase_database_name,
 )
@@ -128,6 +128,7 @@ def _write_and_verify(client, collection, records, vectors, expected_count: int)
     )
     if hasattr(client, "flush"):
         client.flush(collection)
+    verify_leaf_ids(client, collection)
     stats = client.get_collection_stats(collection)
     count = int(stats["row_count"])
     if count != expected_count:
@@ -256,6 +257,7 @@ def main() -> int:
         count, hit_id = _write_and_verify(client, collection, records, vectors, before + len(records))
     else:
         count, hit_id = _rebuild(client, collection, records, vectors)
+        verify_leaf_ids(client, collection)
     print(
         json.dumps(
             {

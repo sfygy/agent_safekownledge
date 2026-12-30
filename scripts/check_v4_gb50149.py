@@ -1,6 +1,8 @@
 """Read-only GB50149 or legacy smoke test. Run with python -m scripts.check_v4_gb50149."""
 
+import argparse
 import hashlib
+from pathlib import Path
 import json
 import os
 from unittest.mock import patch
@@ -17,12 +19,15 @@ from app.db_connection import connect_kingbase
 from app.db_schema import OPENGAUSS_SCHEMA
 from app.knowledge_routes import router
 from app.storage_mapping import MILVUS_COLLECTION
+from scripts.v4_figures import read_figures
+from scripts.v4_vectors import verify_leaf_ids
 
 
 def reconcile(v4):
     expected = 2 if v4 else 903
     settings = load_settings()
     client = MilvusClient(uri=settings.milvus_uri, token=settings.milvus_token or None)
+    print("verified leaf_ids", verify_leaf_ids(client, MILVUS_COLLECTION))
     vectors = client.query(MILVUS_COLLECTION, filter="", limit=5000,
                            output_fields=["leaf_id", "vector"], consistency_level="Strong")
     vectors.sort(key=lambda row: row["leaf_id"])
@@ -86,6 +91,7 @@ def check_api(v4):
     for figure in figures:
         for image in figure["images"]:
             assert image["file"] not in prompt and image["sha256"] not in prompt
+    assert tables[0]["prompt_included"]
     assert tables[0]["text"] in prompt and output["conclusion"] == conclusion
     assert not conclusion_supported(conclusion, citations)
     assert not conclusion_supported("半径123456", citations, tables=[tables[0]["text"]])
@@ -99,5 +105,15 @@ if __name__ == "__main__":
         raise SystemExit("Set the matching v4 or legacy schema and collection")
     os.environ["L2_PLANNER_ENABLED"] = "false"
     v4 = OPENGAUSS_SCHEMA == "safeqa_v4"
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--figures", type=Path)
+    parser.add_argument("--figures-root", type=Path)
+    args = parser.parse_args()
+    if args.figures_root and not args.figures:
+        parser.error("--figures-root requires --figures")
+    if args.figures:
+        figures = read_figures(args.figures, args.figures_root)
+        assert set(figures) == {"BZGF-9999#0002", "BZGF-9999#0003"}
+        print("verified disk figures", len(figures))
     reconcile(v4)
     check_api(v4)

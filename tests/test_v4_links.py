@@ -45,6 +45,8 @@ def test_bad_chunk(bad):
 
 
 def assets(tmp_path, **patch):
+    (tmp_path / "figures").mkdir()
+    (tmp_path / IMAGE["file"]).write_bytes(b"image")
     path = tmp_path / "figures.json"
     path.write_text(json.dumps({"f": FIGURE, "g": dict(FIGURE, **{"chunk_id": "g", "part": 2, **patch})}),
                     "utf-8-sig")
@@ -77,38 +79,43 @@ def test_whole_tables_only():
         dict(doc_id="other" if key == "x" else "d", chunk_id=key, text=key * 2) for key in "cbaxz"
     ]
     rules = load_rules()
-    rules.table_total_char_budget = 5
-    assert [r["chunk_id"] for r in v4_sidecar.related_tables(db, roots, rules)] == ["a", "b"]
+    rules.max_table_prompt_chars = 5
+    tables = v4_sidecar.related_tables(db, roots, rules)
+    assert [r["chunk_id"] for r in tables] == ["a", "b", "z"]
+    assert [r["prompt_included"] for r in tables] == [True, True, False]
     assert db.execute.call_args.args[1][0] == ["x", "a", "b", "z"]
     rules.table_max_count = 1
     assert len(v4_sidecar.related_tables(db, roots, rules)) == 1
 
 
+@pytest.mark.parametrize("size", [3000, 3001, 100000])
 @pytest.mark.parametrize("ready", [False, True])
 @pytest.mark.parametrize("model", [False, True])
-def test_answer_boundary(monkeypatch, ready, model):
+def test_answer_boundary(monkeypatch, ready, model, size, caplog):
     db = MagicMock()
     monkeypatch.setattr("app.retrieval.connect_kingbase", lambda: db)
     cursor = db.__enter__.return_value.execute.return_value
     cursor.fetchone.return_value = {"ready": ready}
     root = dict(BASE, leaf_id="l", parent_id=None, related_table_ids=["t"], related_figure_ids=["f", "f"])
-    table = dict(doc_id="d", chunk_id="t", text="半径150")
+    table = dict(doc_id="d", chunk_id="t", text="半径150".ljust(size, "甲"))
     figure = dict(FIGURE, doc_id="d")
     cursor.fetchall.side_effect = [[root], [table], [figure, dict(figure, doc_id="other")]]
     citation = dict(leaf_id="l", has_v4_map=True, quote="正文")
     result = dict(status="completed", output=dict(citations=[citation], answer_status="answered"))
     complete = MagicMock(return_value="半径150")
     output = attach_conclusion(result, "问题", complete if model else None)["output"]
-    assert ("conclusion" in output) == (ready and model)
+    included = ready and model and size <= 3000
+    assert ("conclusion" in output) == included
+    assert ("table_prompt_budget_exceeded" in caplog.text) == (ready and model and size > 3000)
     if ready:
-        assert output["related_tables"] == [table]
+        assert output["related_tables"] == [dict(table, prompt_included=included)]
         assert output["related_figures"] == [figure]
     else:
         assert "related_tables" not in output
         assert cursor.fetchall.call_count == 1
     if model:
         prompt = str(complete.call_args)
-        assert ("半径150" in prompt) == ready
+        assert ("半径150" in prompt) == included
         assert "figures/" not in prompt and "图题" not in prompt
     assert not conclusion_supported("半径151", [citation], tables=[table["text"]])
 
@@ -121,3 +128,56 @@ def test_004_parity():
     assert migration.split("GRANT")[0].strip() in (sql / "kb_leaf.sql").read_text("utf8")
     assert migration.count("text[] NOT NULL DEFAULT ARRAY[]::text[]") == 2
     assert "idx_kb_figure_assets_doc_id" in migration
+
+
+@pytest.mark.parametrize("file", ["missing.jpg", "folder", "../outside.jpg", "/tmp/img", r"C:\img.jpg"])
+def test_invalid_disk_assets_precede_connection(tmp_path, monkeypatch, file):
+    from scripts import ingest_v4_chunks as loader
+
+    (tmp_path / "folder").mkdir()
+    chunks = tmp_path / "chunks.json"
+    chunks.write_text(json.dumps([BASE]))
+    path = tmp_path / "figures.json"
+    path.write_text(json.dumps({"f": dict(FIGURE, images=[dict(IMAGE, file=file)])}))
+    connect = MagicMock()
+    monkeypatch.setattr(loader, "connect_kingbase", connect)
+    monkeypatch.setattr("sys.argv", ["load", "--jsonl", str(chunks), "--figures", str(path)])
+    with pytest.raises(ValueError):
+        loader.main()
+    connect.assert_not_called()
+
+
+def test_image_root_override_and_reload(tmp_path, monkeypatch):
+    from scripts import ingest_v4_chunks as loader
+
+    root = tmp_path / "assets"
+    (root / "figures").mkdir(parents=True)
+    (root / IMAGE["file"]).write_bytes(b"image")
+    path = tmp_path / "figures.json"
+    path.write_text(json.dumps({"f": FIGURE}))
+    with pytest.raises(ValueError):
+        read_figures(path)
+    figures = read_figures(path, root)
+    monkeypatch.setattr(loader, "OPENGAUSS_SCHEMA", "safeqa_v4")
+    monkeypatch.setattr("scripts.load_kb_leaves.OPENGAUSS_SCHEMA", "safeqa_v4")
+    db = MagicMock()
+    db.execute.return_value.fetchall.return_value = [("kb_chunk_leaf_map",), ("kb_figure_assets",)]
+    stored = []
+
+    def execute(sql, *args):
+        if sql.startswith("TRUNCATE"):
+            assert "safeqa_v4.kb_figure_assets" in sql and "CASCADE" not in sql
+            stored.clear()
+        return db.execute.return_value
+
+    def insert(sql, rows):
+        if "kb_figure_assets" in sql:
+            stored.extend(rows)
+
+    db.execute.side_effect = execute
+    db.cursor.return_value.__enter__.return_value.executemany.side_effect = insert
+    image = Chunk(**dict(BASE, chunk_id="f", block_type="image_index"))
+    loader.ingest(db, [Chunk(**BASE), image], figures)
+    assert len(stored) == 1
+    loader.ingest(db, [Chunk(**BASE)])
+    assert stored == []

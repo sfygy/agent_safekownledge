@@ -131,10 +131,10 @@ def attach_conclusion(result: dict[str, Any], query: str, complete: Complete | N
     output = dict(output)
     result = {**result, "output": output}
     try:
-        parents = selected_context(citations, output, include_parents=complete is not None)
+        parents = selected_context(citations, output, use_prompt=complete is not None)
         if complete is None:
             return result
-        tables = [row["text"] for row in output.get("related_tables", [])]
+        tables = [row["text"] for row in output.get("related_tables", []) if row["prompt_included"]]
         raw = complete(messages_for(query, citations, parents, tables))
     except Exception as exc:
         logging.getLogger(__name__).warning("conclusion_call_failed error=%s", type(exc).__name__)

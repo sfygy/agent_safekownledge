@@ -1,5 +1,6 @@
 """Batch sidecar reads for verified hits and final answer evidence."""
 
+import logging
 from functools import lru_cache
 from time import monotonic
 
@@ -89,7 +90,7 @@ def parent_texts(connection, roots, rules):
     return texts
 
 
-def related_tables(connection, roots, rules):
+def related_tables(connection, roots, rules, *, use_prompt=True):
     seen = {(r["doc_id"], r["chunk_id"]) for r in roots}
     keys = []
     for root in roots:
@@ -98,27 +99,34 @@ def related_tables(connection, roots, rules):
             if key not in seen:
                 keys.append(key)
                 seen.add(key)
-    remaining = rules.table_total_char_budget
-    if not keys or not remaining or not rules.table_max_count:
+    remaining = rules.max_table_prompt_chars
+    if not keys or not rules.table_max_count:
         return []
     rows = connection.execute(
         f"""SELECT r.doc_id, r.chunk_id, r.locator, r.page_no, r.text
             FROM {OPENGAUSS_SCHEMA}.kb_chunk_raw r
             JOIN {OPENGAUSS_SCHEMA}.kb_chunk_leaf_map m ON m.chunk_id = r.chunk_id
             WHERE r.chunk_id = ANY(%s) AND trim(r.block_type) = 'table_block'
-              AND m.mapping_status IN ('mapped','skipped_parent_only')
-              AND length(r.text) <= %s""",
-        ([key[1] for key in keys], remaining),
+              AND m.mapping_status IN ('mapped','skipped_parent_only')""",
+        ([key[1] for key in keys],),
     ).fetchall()
     found = {(row["doc_id"], row["chunk_id"]): row for row in rows}
     tables = []
     for key in keys:
         row = found.get(key)
-        if row and len(row["text"]) <= remaining:
-            tables.append(row)
-            remaining -= len(row["text"])
-            if len(tables) == rules.table_max_count:
-                break
+        if not row:
+            continue
+        size = len(row["text"])
+        included = use_prompt and size <= remaining
+        if included:
+            remaining -= size
+        elif use_prompt:
+            logging.getLogger(__name__).warning(
+                "table_prompt_budget_exceeded chunk_id=%s chars=%d remaining=%d", key[1], size, remaining
+            )
+        tables.append(dict(row, prompt_included=included))
+        if len(tables) == rules.table_max_count:
+            break
     return tables
 
 
@@ -137,7 +145,7 @@ def related_figures(connection, roots):
     return [row for row in rows if (row["doc_id"], row["chunk_id"]) in keys]
 
 
-def selected_context(citations, output=None, *, include_parents=True):
+def selected_context(citations, output=None, *, use_prompt=True):
     from app.retrieval import connect_kingbase
 
     chosen = {item["leaf_id"]: item["quote"] for item in citations if item.get("has_v4_map")}
@@ -149,7 +157,7 @@ def selected_context(citations, output=None, *, include_parents=True):
         roots = [mapped[key] for key, quote in chosen.items()
                  if key in mapped and mapped[key]["text"] == quote]
         if links:
-            tables = related_tables(connection, roots, _policy())
+            tables = related_tables(connection, roots, _policy(), use_prompt=use_prompt)
             figures = related_figures(connection, roots)
             output.update(related_tables=tables, related_figures=figures)
-        return parent_texts(connection, roots, _policy()) if include_parents else []
+        return parent_texts(connection, roots, _policy()) if use_prompt else []
