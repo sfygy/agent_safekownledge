@@ -29,7 +29,7 @@ class DBeaverExampleTest(unittest.TestCase):
         self.assertNotIn("ALL TABLES IN SCHEMA", grant)
         self.assertNotIn("ALTER DEFAULT PRIVILEGES", grant)
         self.assertNotIn("a2a_", grant)
-        self.assertEqual(grant.count("GRANT SELECT ON TABLE kb."), 9)
+        self.assertEqual(grant.count("GRANT SELECT ON TABLE kb."), 10)
         self.assertIn("kb.v_kb_leaf_overview", queries)
         self.assertIn("第三条（二）", queries)
         self.assertIn("kb-safety-2026-c6bfc482a961", queries)

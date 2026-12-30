@@ -1,6 +1,6 @@
 -- Optional indexes for the layered keyword modes.
 -- The live string scorer reads kb.kb_leaf only and never queries these tables.
--- These indexes have no leaf FK. Include kb_chunk_leaf_map in the same
+-- These indexes have no leaf FK. Include kb_figure_assets and kb_chunk_leaf_map in the same
 -- TRUNCATE as kb_leaf when installed, then rebuild these three tables.
 
 CREATE SCHEMA IF NOT EXISTS kb;

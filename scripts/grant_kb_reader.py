@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 
-from app.db_schema import OPENGAUSS_SCHEMA, render_kb_ddl
+from app.db_schema import OPENGAUSS_SCHEMA, SIDECARS, installed_sidecars, render_kb_ddl
 from app import db_driver as psycopg
 from app.db_driver import sql
 
@@ -43,7 +43,10 @@ def _ensure_role(connection: psycopg.Connection, password: str) -> str:
         raise RuntimeError(f"role statement failed: {psycopg.sqlstate(exc)}") from None
     database = sql.Identifier(os.getenv("OPENGAUSS_DB", "agents"))
     connection.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO kb_reader").format(database))
+    missing = set(SIDECARS) - installed_sidecars(connection, OPENGAUSS_SCHEMA)
     for grant in _statements(GRANT_SQL):
+        if any(f"TABLE kb.{table} " in grant for table in missing):
+            continue
         if not grant.startswith("GRANT CONNECT"):
             connection.execute(render_kb_ddl(grant))
     return action

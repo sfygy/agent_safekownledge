@@ -127,12 +127,13 @@ def test_local_sandbox():
             )
             indexes = db.execute(
                 "SELECT indexname FROM pg_indexes WHERE schemaname='safeqa_v4' "
-                "AND tablename IN ('kb_chunk_raw','kb_chunk_leaf_map')"
+                "AND tablename IN ('kb_chunk_raw','kb_chunk_leaf_map','kb_figure_assets')"
             ).fetchall()
+            links = read_sql("migrations/004_v4_table_figure_links.sql")
             assert {row[0] for row in indexes if row[0].startswith("idx_")} == set(
-                re.findall(r"CREATE INDEX IF NOT EXISTS (\w+)", read_sql(MIGRATION))
+                re.findall(r"CREATE INDEX IF NOT EXISTS (\w+)", read_sql(MIGRATION) + links)
             )
-            for table in (RAW, MAP):
+            for table in (RAW, MAP, "kb_figure_assets"):
                 for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"):
                     assert db.execute("SELECT has_table_privilege(%s, %s)",
                                       ("safeqa_v4." + table, privilege)).fetchone()[0]
@@ -163,7 +164,7 @@ def test_local_sandbox():
                        r.heading_path,r.business_domains,r.locator,m.raw_locator,l.leaf_id,l.locator
                 FROM kb_chunk_raw r JOIN kb_chunk_leaf_map m USING (chunk_id)
                 LEFT JOIN kb_leaf l ON l.leaf_id=m.leaf_id AND l.locator=m.leaf_locator
-                ORDER BY r.chunk_id
+                WHERE r.doc_id = 'd' ORDER BY r.chunk_id
             """).fetchall() == [
                 ("ext#1", " one ", None, None, None, [], [], "A", "A", "l1", "A#p1"),
                 ("ext#2", "two", True, None, "2024-05", [], [], "A", "A", "l2", "A#p2"),
@@ -173,6 +174,9 @@ def test_local_sandbox():
                 SELECT leaf_id, leaf_locator, mapping_status FROM kb_chunk_leaf_map
                 WHERE chunk_id='parent'
             """).fetchone() == (None, None, "skipped_parent_only")
+            assert db.execute("""
+                SELECT related_table_ids, related_figure_ids FROM kb_chunk_raw WHERE chunk_id='parent'
+            """).fetchone() == ([], [])
             for assignment, state in [
                 ("leaf_id='missing'", "23503"), ("chunk_id='missing'", "23503"),
                 ("mapping_status='  '", "23514"),

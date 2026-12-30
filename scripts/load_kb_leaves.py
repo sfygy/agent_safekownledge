@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.db_schema import (
-    OPENGAUSS_SCHEMA, render_kb_ddl, require_text, site_schema_provisioned,
+    OPENGAUSS_SCHEMA, installed_sidecars, render_kb_ddl, require_text, site_schema_provisioned,
     validate_document_text, validate_leaf_text,
 )
 from app.leaf_schema import LEAF_FIELDS, validate_leaf_record
@@ -226,15 +226,13 @@ def _insert_sql(records: list[dict[str, object]]) -> list[str]:
 def reload_sql(connection, *, include_raw=False):
     tables = ["kb_leaf", "kb_ingest_batch", "kb_document"]
     if connection is not None:
-        mapping = connection.execute(
-            "SELECT 1 FROM information_schema.tables "
-            "WHERE table_schema = %s AND table_name = 'kb_chunk_leaf_map'",
-            (OPENGAUSS_SCHEMA,),
-        ).fetchone()
-        if mapping:
-            tables.insert(0, "kb_chunk_leaf_map")
-        elif include_raw:
+        installed = installed_sidecars(connection, OPENGAUSS_SCHEMA)
+        if include_raw and "kb_chunk_leaf_map" not in installed:
             raise ValueError("missing kb_chunk_leaf_map")
+        if "kb_chunk_leaf_map" in installed:
+            tables.insert(0, "kb_chunk_leaf_map")
+        if "kb_figure_assets" in installed:
+            tables.insert(0, "kb_figure_assets")
     if include_raw:
         tables.append("kb_chunk_raw")
     return "TRUNCATE TABLE " + ", ".join(f"{OPENGAUSS_SCHEMA}.{name}" for name in tables)

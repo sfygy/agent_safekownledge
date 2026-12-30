@@ -11,6 +11,8 @@ class V4Rules(BaseModel):
 
     warn_missing_locator_block_types: list[str]
     allowed_retrieval_valid_statuses: list[str] = Field(min_length=1)
+    table_max_count: int = Field(ge=0, le=20)
+    table_total_char_budget: int = Field(ge=0)
     parent_max_depth: int = Field(ge=0, le=20)
     parent_total_char_budget: int = Field(ge=0)
     excluded_statuses: list[str] = Field(min_length=1)

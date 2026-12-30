@@ -64,6 +64,7 @@ def answer_question(
     if demo.enabled:
         return demo.answer(query, prior_turn)
 
+    from app.conclude import attach_conclusion
     from app.l1.reporter import reporter_or_null
     from app.question_pipeline import understand_question
 
@@ -109,10 +110,8 @@ def answer_question(
             l1=l1,
         )
     answer_started = False
-    if conclude is not None:
-        from app.conclude import attach_conclusion
 
-        result = attach_conclusion(result, query, conclude)
+    result = attach_conclusion(result, query, conclude)
     if (
         l1 is not None
         and plan.route == "knowledge"

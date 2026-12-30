@@ -24,6 +24,7 @@ def test_missing_locator_warning_and_no_internal_key(caplog, monkeypatch):
     monkeypatch.setattr(ingest_v4_chunks, "OPENGAUSS_SCHEMA", "safeqa_v4")
     monkeypatch.setattr("scripts.load_kb_leaves.OPENGAUSS_SCHEMA", "safeqa_v4")
     connection = MagicMock()
+    connection.execute.return_value.fetchall.return_value = [{"table_name": "kb_chunk_leaf_map"}]
     result = ingest_v4_chunks.ingest(connection, [chunk])
     writes = connection.cursor.return_value.__enter__.return_value.executemany.call_args_list
     assert writes[2].args[1][0][4] == key
@@ -68,7 +69,7 @@ def test_parent_chain_and_budget():
 
 def test_parent_support(monkeypatch):
     parents = ["第二十四条 温度达到35度必须巡查。", "严禁停用。"]
-    monkeypatch.setattr("app.conclude.selected_context", lambda _: parents)
+    monkeypatch.setattr("app.conclude.selected_context", lambda *args, **kwargs: parents)
     citation = _citation(hit(locator="内部", raw_locator="（二）"))
     result = {"status": "completed", "speech": "检查压力表。",
               "output": {"answer_status": "answered", "citations": [citation]}}

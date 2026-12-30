@@ -23,3 +23,5 @@ REVOKE ALL ON TABLE kb.kb_chunk_raw FROM kb_reader;
 GRANT SELECT ON TABLE kb.kb_chunk_raw TO kb_reader;
 REVOKE ALL ON TABLE kb.kb_chunk_leaf_map FROM kb_reader;
 GRANT SELECT ON TABLE kb.kb_chunk_leaf_map TO kb_reader;
+REVOKE ALL ON TABLE kb.kb_figure_assets FROM kb_reader;
+GRANT SELECT ON TABLE kb.kb_figure_assets TO kb_reader;

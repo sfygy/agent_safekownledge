@@ -1,6 +1,6 @@
 """Write one grounded conclusion from the citations already chosen.
 
-The model also sees bounded parent context for mapped citations. A conclusion that adds a
+The model also sees bounded parent and table context for mapped citations. A conclusion that adds a
 number, an article label, or an obligation word missing from the citations is
 discarded, and the original quoted speech stays.
 """
@@ -61,7 +61,7 @@ def chat_complete(settings: Settings, messages: list[dict[str, str]]) -> str:
     return "" if message is None else str(message)
 
 
-def messages_for(query: str, citations: list[dict[str, Any]], parents=()) -> list[dict[str, str]]:
+def messages_for(query: str, citations: list[dict[str, Any]], parents=(), tables=()) -> list[dict[str, str]]:
     """Use the same parent evidence as the grounding check."""
 
     lines = []
@@ -71,6 +71,8 @@ def messages_for(query: str, citations: list[dict[str, Any]], parents=()) -> lis
         )
     if parents:
         lines.extend(["父块适用条件（仅辅助判断，不替换子块引用）：", *parents])
+    if tables:
+        lines.extend(["关联整表原文：", *tables])
     evidence = "\n".join(lines)
     return [
         {
@@ -94,7 +96,7 @@ def clean_conclusion(raw: str) -> str:
     return text.strip("「」\"'")
 
 
-def conclusion_supported(conclusion: str, citations: list[dict[str, Any]], parents=()) -> bool:
+def conclusion_supported(conclusion: str, citations: list[dict[str, Any]], parents=(), tables=()) -> bool:
     """Require every number, article label, and obligation word to come from a citation."""
 
     if not conclusion or len(conclusion) > _MAX_CONCLUSION:
@@ -103,7 +105,7 @@ def conclusion_supported(conclusion: str, citations: list[dict[str, Any]], paren
         f"{item.get('quote') or ''}\n{item.get('doc_name') or ''}\n{item.get('locator') or ''}\n{item.get('title_name') or ''}"
         for item in citations
     )
-    evidence = "\n".join([evidence, *parents])
+    evidence = "\n".join([evidence, *parents, *tables])
     if not set(_NUMBER.findall(conclusion)) <= set(_NUMBER.findall(evidence)):
         return False
     if any(label not in evidence for label in _ARTICLE.findall(conclusion)):
@@ -113,8 +115,8 @@ def conclusion_supported(conclusion: str, citations: list[dict[str, Any]], paren
     return True
 
 
-def attach_conclusion(result: dict[str, Any], query: str, complete: Complete) -> dict[str, Any]:
-    """Prepend a checked conclusion. Failures leave the quoted speech unchanged."""
+def attach_conclusion(result: dict[str, Any], query: str, complete: Complete | None) -> dict[str, Any]:
+    """Attach linked assets even without a model. Only verified text supports conclusions."""
 
     if result.get("status") != "completed":
         return result
@@ -126,19 +128,21 @@ def attach_conclusion(result: dict[str, Any], query: str, complete: Complete) ->
     citations = output.get("citations")
     if not isinstance(citations, list) or not citations:
         return result
+    output = dict(output)
+    result = {**result, "output": output}
     try:
-        parents = selected_context(citations)
-        raw = complete(messages_for(query, citations, parents))
+        parents = selected_context(citations, output, include_parents=complete is not None)
+        if complete is None:
+            return result
+        tables = [row["text"] for row in output.get("related_tables", [])]
+        raw = complete(messages_for(query, citations, parents, tables))
     except Exception as exc:
         logging.getLogger(__name__).warning("conclusion_call_failed error=%s", type(exc).__name__)
         return result
     conclusion = clean_conclusion(raw)
-    if not conclusion_supported(conclusion, citations, parents):
+    if not conclusion_supported(conclusion, citations, parents, tables):
         logging.getLogger(__name__).warning("conclusion_rejected length=%d", len(conclusion))
         return result
-    updated = dict(result)
-    updated_output = dict(output)
-    updated_output["conclusion"] = conclusion
-    updated["output"] = updated_output
-    updated["speech"] = conclusion + "\n\n" + str(result.get("speech") or "")
-    return updated
+    output["conclusion"] = conclusion
+    result["speech"] = conclusion + "\n\n" + str(result.get("speech") or "")
+    return result

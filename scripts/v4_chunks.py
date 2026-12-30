@@ -41,6 +41,34 @@ class Chunk(BaseModel):
     business_domains: list[str] = []
     notes: str | None = None
     rule_version: str | None = None
+    related_table_ids: list[str] = []
+    related_figure_ids: list[str] = []
+
+    @field_validator("locator", "related_table_ids", "related_figure_ids", mode="before")
+    @classmethod
+    def null_defaults(cls, value, info):
+        if value is None:
+            return "" if info.field_name == "locator" else []
+        return value
+
+    @field_validator("related_table_ids", "related_figure_ids")
+    @classmethod
+    def unique_links(cls, values):
+        return list(dict.fromkeys(value.strip() for value in values if value.strip()))
+
+    @field_validator("page_no", "ledger_row", mode="before")
+    @classmethod
+    def decimal_integer(cls, value):
+        if isinstance(value, str) and value.strip().isdecimal():
+            return int(value)
+        return value
+
+    @field_validator("citable_as_source", mode="before")
+    @classmethod
+    def boolean_literal(cls, value):
+        if isinstance(value, str):
+            return {"true": True, "false": False}.get(value.strip().lower(), value)
+        return value
 
     @field_validator("chunk_id", "doc_id", "source_file", "block_type", "text")
     @classmethod

@@ -88,6 +88,7 @@ def test_ingest_writes_full_batch_only_in_v4(monkeypatch):
     from scripts import ingest_v4_chunks as loader
 
     connection = MagicMock()
+    connection.execute.return_value.fetchall.return_value = [{"table_name": "kb_chunk_leaf_map"}]
     chunks = [Chunk(**row) for row in sample()]
     monkeypatch.setattr(loader, "OPENGAUSS_SCHEMA", "safeqa")
     with pytest.raises(ValueError, match="safeqa_v4"):
@@ -100,7 +101,7 @@ def test_ingest_writes_full_batch_only_in_v4(monkeypatch):
     assert "safeqa_v4.kb_chunk_raw" in connection.execute.call_args.args[0]
     writes = connection.cursor.return_value.__enter__.return_value.executemany.call_args_list
     assert [len(call.args[1]) for call in writes] == [2, 22, 11, 22]
-    assert [len(call.args[1][0]) for call in writes] == [6, 26, 23, 6]
+    assert [len(call.args[1][0]) for call in writes] == [6, 28, 23, 6]
     assert "%s::jsonb" in writes[2].args[0]
 
 
